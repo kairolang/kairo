@@ -34,6 +34,8 @@
 ffi "c++" import "Native/Types.hh"
 ffi "c++" import "vector"
 
+import API::EnvNames::EnvNames
+import API::FS::LinkFS
 import AST::ASTSupport::*
 import AST::Context::ASTContext::*
 import AST::Context::DeclContext::*
@@ -1463,15 +1465,22 @@ pub class Formatter {
     /// P::{x}` without braces names the MODULE `P/x` when that file exists,
     /// so the braces stay. Checked against the file's directory, every
     /// directory above it (the tree roots are among them), their `Lib/`, and
-    /// the -I roots: more places checked only keeps more braces.
-    priv fn _module_exists(self, const segs: string) -> bool {
-        var rel: string = ""
-        var i:   usize  = 0
-        var run: usize  = 0  // start of the segment being copied
+    /// the -I roots: more places checked only keeps more braces. A file can
+    /// also be a module by its pin, wherever it lies, so a `plain` import
+    /// (no `self::` or `module::`, which a pin never answers) asks the
+    /// compiler's resolver too, over the checkout that holds the file. The home
+    /// directory is never walked: as a checkout (dotfiles) it is no project,
+    /// and reading it whole takes unbounded time.
+    priv fn _module_exists(self, const segs: string, plain: bool) -> bool {
+        var parts: [string]
+        var rel:   string   = ""
+        var i:     usize    = 0
+        var run:   usize    = 0  // start of the segment being copied
         while i < segs.size() {
             if i + 1 < segs.size()
                 && segs.data()[i] == (':' as u8)
                 && segs.data()[i + 1] == (':' as u8) {
+                parts.push(segs[run..i].copy())
                 rel += segs[run..i]
                 rel += "/"
                 i += 2
@@ -1482,11 +1491,22 @@ pub class Formatter {
             i += 1
         }
 
+        parts.push(segs[run..].copy())
         rel += segs[run..]
 
-        var bases: [string]
-        var d               = self.file_dir.copy()
+        var bases:   [string]
+        var d                 = self.file_dir.copy()
+        var project: string   = self.file_dir.copy()
+        var home     = Path::real_path_of(LinkFS::env(EnvNames::home()))
+        var checkout = false
         while d.size() > 0 {
+            if !checkout && Path::exists_at(Path::join_str(d, ".git")) {
+                checkout = true
+                if Path::real_path_of(d.copy()) != home {
+                    project = d.copy()
+                }
+            }
+
             bases.push(d.copy())
             bases.push(Path::join_str(d, "Lib"))
             var p = Path::parent_of(d)
@@ -1508,7 +1528,13 @@ pub class Formatter {
             }
         }
 
-        return false
+        if Path::real_path_of(project.copy()) == home {
+            project = ""
+        }
+
+        var *resolver? = self.ci->imp()
+        return plain && resolver != null
+            && unwrap!(resolver)->may_name_module(parts, Path(self.file_dir), project)
     }
 
     /// The import's text as kfmt prints it (rules 5.1, 5.2, 5.5), without
@@ -1560,8 +1586,18 @@ pub class Formatter {
             return ""
         }
 
-        if self._module_exists(im.path.copy() + "::" + base) {
-            return ""
+        // an unbraced path names the longest prefix of it that is a module,
+        // so a module at any prefix past the braces' base takes over the name
+        var path = im.path.copy()
+        var rest = base.copy()
+        while rest.size() > 0 {
+            var sep = find_str(rest, "::")
+            path += "::" + rest[0..sep].copy()
+            if self._module_exists(path, im.anchor.size() == 0) {
+                return ""
+            }
+
+            rest = if (sep < rest.size()) => rest[sep + 2..].copy() else => ""
         }
 
         return it

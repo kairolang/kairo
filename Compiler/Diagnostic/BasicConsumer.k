@@ -28,9 +28,6 @@
 ffi "c" import "stdio.h"
 ffi "c++" import "Native/Shims.hh" // std_out / std_err
 ffi "c++" import "Native/Types.hh"
-ffi "c++" import "llvm/Support/FileSystem.h"
-ffi "c++" import "llvm/Support/raw_ostream.h"
-ffi "c++" import "system_error"
 
 import Diagnostic::Consumer::DiagConsumer
 import Diagnostic::Diagnostic::Diagnostic
@@ -154,27 +151,6 @@ pub class BasicDiagConsumer derives DiagConsumer {
     fn finalize_to_stdout(self) {
         for var i: usize = 0; i < self._diags.size(); ++i {
             io::println(f"{self.stderr_text(self._diags[i])}")
-        }
-    }
-
-    fn finalize_to_file(self, const path: string) {
-        // Streamed one diagnostic at a time: each renders independently, so
-        // there is no reason to hold the whole report as one string first.
-        // OF_None: binary, since the bytes are already UTF-8.
-        var ec: cxx::std::error_code
-        var f = llvm::raw_fd_ostream(
-            kairo::sref(path),
-            &ec,
-            llvm::sys::fs::OF_None,
-        )
-
-        if ec.value() != 0 {
-            return
-        }
-
-        for var i: usize = 0; i < self._diags.size(); ++i {
-            var line = self.stderr_text(self._diags[i])
-            f.write(line.c_str(), line.size())
         }
     }
 

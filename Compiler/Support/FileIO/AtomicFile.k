@@ -11,6 +11,9 @@
 ///   one. Two writers of the same entry write the same bytes, and the last
 ///   rename wins.
 ///
+///   replace_file is the publish for a file that is the user's own: it keeps
+///   what a rename would lose, and says why it failed.
+///
 ///   Portable through llvm::sys::fs. On Windows llvm's rename replaces an
 ///   existing file (SetFileInformationByHandle with ReplaceIfExists) and
 ///   moves a directory to a free name. A rename that Windows refuses (the
@@ -26,18 +29,30 @@
 ///
 /// ------------------------------------------------------------------------ ///
 
+ffi "c++" import "Native/FileSystem.hh" // same_attributes
+ffi "c++" import "Native/Shims.hh" // sync_fd
 ffi "c++" import "Native/Types.hh"
+ffi "c++" import "Native/Win32.hh" // replace_file
+ffi "c++" import "llvm/ADT/SmallString.h"
 ffi "c++" import "llvm/ADT/Twine.h"
 ffi "c++" import "llvm/Support/Chrono.h"
+ffi "c++" import "llvm/Support/Error.h"
 ffi "c++" import "llvm/Support/FileSystem.h"
+ffi "c++" import "llvm/Support/Path.h"
 ffi "c++" import "llvm/Support/Process.h"
 ffi "c++" import "llvm/Support/RandomNumberGenerator.h"
+ffi "c++" import "llvm/Support/Signals.h"
+ffi "c++" import "llvm/Support/WindowsError.h"
 ffi "c++" import "llvm/Support/raw_ostream.h"
 ffi "c++" import "chrono"
 ffi "c++" import "system_error"
 ffi "c++" import "thread"
 
-import Support::Ascii::find
+import Native::Shims::write_file_exact
+import Support::Ascii::{
+    find,
+    string_from_ref,
+}
 import Support::FileIO::Path::Path
 import std::io
 
@@ -130,22 +145,23 @@ pub fn rename_path(const from: string, const to: string, why: *string? = &null) 
     return ec.value() == 0
 }
 
+/// Ends a publish through `tmp`: renames it over `path` when it was
+/// `written` whole, and removes it when either step failed.
+fn finish_publish_(const tmp: string, const path: string, written: bool) -> bool {
+    if written && rename_path(tmp, path) {
+        return true
+    }
+
+    Path::remove_file(tmp)
+    return false
+}
+
 /// Writes `bytes` to `path` atomically (exact bytes, no newline
 /// translation): through temp_path_for and rename_path. On failure the
 /// temporary is removed and `path` is untouched.
 pub fn publish_bytes(const path: string, const bytes: string) -> bool {
     var tmp = temp_path_for(path)
-    if !Path::write_file(tmp, bytes) {
-        Path::remove_file(tmp)
-        return false
-    }
-
-    if !rename_path(tmp, path) {
-        Path::remove_file(tmp)
-        return false
-    }
-
-    return true
+    return finish_publish_(tmp, path, Path::write_file(tmp, bytes))
 }
 
 /// Copies the file `from` to `to` atomically, as publish_bytes writes.
@@ -157,16 +173,266 @@ pub fn publish_copy(const from: string, const to: string) -> bool {
         llvm::Twine(kairo::sref(tmp)),
     )
 
+    return finish_publish_(tmp, to, ec.value() == 0)
+}
+
+fn is_errc_(const ec: cxx::std::error_code, e: cxx::std::errc) -> bool {
+    return ec.value() == cxx::std::make_error_code(e).value()
+}
+
+/// Creates the empty file `path` with the permissions `mode`, less the umask,
+/// only if nothing is there, in one step: llvm's CD_CreateNew is
+/// O_CREAT | O_EXCL, and CREATE_NEW on Windows, so of two processes creating
+/// one path exactly one succeeds.
+priv fn _create_new(const path: string, mode: u32) -> cxx::std::error_code {
+    var fd: i32 = -1
+    var ec = llvm::sys::fs::openFileForWrite(
+        llvm::Twine(kairo::sref(path)),
+        &fd,
+        llvm::sys::fs::CD_CreateNew,
+        llvm::sys::fs::OF_None,
+        mode,
+    )
+
+    if ec.value() == 0 {
+        llvm::sys::Process::SafelyCloseFileDescriptor(fd)
+    }
+
+    return ec
+}
+
+/// Closes `fd` once what it names is on the device.
+fn sync_and_close_(fd: i32) -> cxx::std::error_code {
+    var ec: cxx::std::error_code
+    if !kairo::sync_fd(fd) {
+        ec = llvm::errnoAsErrorCode()
+    }
+
+    llvm::sys::Process::SafelyCloseFileDescriptor(fd)
+    return ec
+}
+
+/// Waits until the names in the directory `dir` are on the device, where the
+/// host lets a directory be opened for that.
+fn sync_dir_(const dir: string) -> cxx::std::error_code {
+    eval if !defined!(_WIN32) {
+        var fd: i32 = -1
+        if llvm::sys::fs::openFileForRead(llvm::Twine(kairo::sref(dir)), &fd).value() == 0 {
+            return sync_and_close_(fd)
+        }
+    }
+
+    return cxx::std::error_code()
+}
+
+/// Removes the temporary `tmp`, now and no more on a signal.
+fn drop_temp_(const tmp: string) {
+    Path::remove_file(tmp)
+    llvm::sys::DontRemoveFileOnSignal(kairo::sref(tmp))
+}
+
+/// Writes `bytes` to `path` and waits until they are on the device.
+fn write_synced_(const path: string, const bytes: string) -> cxx::std::error_code {
+    var ec = write_file_exact(kairo::sref(path), kairo::sref(bytes))
     if ec.value() != 0 {
-        Path::remove_file(tmp)
+        return ec
+    }
+
+    var fd: i32 = -1
+    ec = llvm::sys::fs::openFileForWrite(
+        llvm::Twine(kairo::sref(path)),
+        &fd,
+        llvm::sys::fs::CD_OpenExisting,
+    )
+
+    return if ec.value() == 0 => sync_and_close_(fd) else => ec
+}
+
+/// Gives `tmp` the permissions of `path`, whose status is `was`. False when
+/// a rename would still change what `path` is: its owner, its group, its
+/// permissions or its extended attributes. The owner and the group come
+/// first: a group's bits on another group's file let that group read it.
+fn take_place_of_(const tmp:  string,
+                  const path: string,
+                  const was:  llvm::sys::fs::file_status) -> bool {
+    var st: llvm::sys::fs::file_status
+    if llvm::sys::fs::status(llvm::Twine(kairo::sref(tmp)), &st).value() != 0
+        || st.getUser() != was.getUser()
+        || st.getGroup() != was.getGroup() {
         return false
     }
 
-    if !rename_path(tmp, to) {
-        Path::remove_file(tmp)
+    var a = kairo::sref(tmp)
+    var b = kairo::sref(path)
+    if !kairo::same_attributes(a.data(), a.size(), b.data(), b.size()) {
         return false
     }
 
+    llvm::sys::fs::setPermissions(llvm::Twine(a), was.permissions())
+    return llvm::sys::fs::status(llvm::Twine(a), &st).value() == 0
+        && st.permissions() == was.permissions()
+}
+
+/// Puts the finished `tmp` in the place of the file `path`. Windows gives a
+/// renamed file the access list of its directory, so there ReplaceFileW does it,
+/// and a rename only on a file system that has no such call. False with the
+/// system's message in `why`.
+fn put_over_(const tmp: string, const path: string, why: *string) -> bool {
+    eval if defined!(_WIN32) {
+        var a = kairo::sref(tmp)
+        var b = kairo::sref(path)
+        var e = kairo::win32::replace_file(
+            a.data(),
+            a.size(),
+            b.data(),
+            b.size(),
+        )
+
+        if e == 0 {
+            return true
+        }
+
+        // ERROR_INVALID_FUNCTION, ERROR_NOT_SUPPORTED, ERROR_CALL_NOT_IMPLEMENTED
+        if e != 1 && e != 50 && e != 120 {
+            *why = kairo::std::from_std_string<string>(
+                llvm::mapWindowsError(e as u32).message(),
+            )
+
+            return false
+        }
+    }
+
+    return rename_path(tmp, path, why)
+}
+
+/// Puts `bytes` in place of what the user's file `path` holds. At every
+/// moment the old text or the new one is whole on the device.
+///
+/// The new text is written beside the file and renamed over it, and the file
+/// keeps its owner, group and permissions. A symlink is followed: the file it
+/// names is replaced, beside itself. Where a rename would change what the
+/// user has (a hard link, another owner or group, extended attributes), or
+/// is refused (a directory that takes no new file, a file that is a mount
+/// point), the file is written in place while the temporary holds the new
+/// text; the temporary is in the system's directory for them when it cannot
+/// be beside the file.
+/// Windows refuses to replace a file another program holds open: that is a
+/// failure, never a write in place.
+///
+/// False when it fails, with the reason in `why`. The file is then as it
+/// was, unless the write in place failed, or Windows took the old file away
+/// and could not finish: `why` then names the temporary, which stays. An
+/// interrupt removes the temporary while the file is still whole.
+pub fn replace_file(const path: string, const bytes: string, why: *string) -> bool {
+    var buf: llvm::SmallString<256>
+    var was: llvm::sys::fs::file_status
+    var ec   = llvm::sys::fs::real_path(llvm::Twine(kairo::sref(path)), &buf)
+    var real = string_from_ref(buf.str())
+    if ec.value() == 0 {
+        ec = llvm::sys::fs::status(llvm::Twine(kairo::sref(real)), &was)
+    }
+
+    // a rename asks the directory, never the file: a read-only file stays as
+    // it is
+    if ec.value() == 0 {
+        ec = llvm::sys::fs::access(
+            llvm::Twine(kairo::sref(real)),
+            llvm::sys::fs::AccessMode::Write,
+        )
+    }
+
+    if ec.value() != 0 {
+        *why = kairo::std::from_std_string<string>(ec.message())
+        return false
+    }
+
+    if !llvm::sys::fs::is_regular_file(was) {
+        *why = "not a regular file"
+        return false
+    }
+
+    var by_rename = was.getLinkCount() == 1
+
+    // the temporary's name is longer than the file's, which may already be as
+    // long as a name can be
+    var leaf = Path::filename_of(real)
+    if leaf.size() > 96 {
+        leaf = "source"
+    }
+
+    var tmp = temp_path_for(Path::join_str(Path::parent_of(real), leaf.copy()))
+    ec = _create_new(tmp, 0o600)
+    if is_errc_(ec, cxx::std::errc::permission_denied)
+        || is_errc_(ec, cxx::std::errc::operation_not_permitted)
+        || is_errc_(ec, cxx::std::errc::read_only_file_system) {
+        by_rename = false
+        var dirs: [string]
+        eval if !defined!(_WIN32) {
+            dirs.push("/var/tmp") // /tmp may be memory, gone with the power
+        }
+
+        llvm::sys::path::system_temp_directory(true, &buf)
+        dirs.push(string_from_ref(buf.str()))
+        for dir in dirs {
+            tmp = temp_path_for(Path::join_str(dir, leaf.copy()))
+            ec  = _create_new(tmp, 0o600)
+            if ec.value() == 0 {
+                break
+            }
+        }
+    }
+
+    if ec.value() == 0 {
+        llvm::sys::RemoveFileOnSignal(kairo::sref(tmp))
+        ec = write_synced_(tmp, bytes)
+        if ec.value() != 0 {
+            drop_temp_(tmp)
+        }
+    }
+
+    if ec.value() != 0 {
+        *why = kairo::std::from_std_string<string>(ec.message())
+        return false
+    }
+
+    if by_rename && take_place_of_(tmp, real, was) {
+        // a replace that Windows leaves half done may need it
+        eval if defined!(_WIN32) {
+            llvm::sys::DontRemoveFileOnSignal(kairo::sref(tmp))
+        }
+
+        if put_over_(tmp, real, why) {
+            llvm::sys::DontRemoveFileOnSignal(kairo::sref(tmp))
+            return true
+        }
+
+        eval if defined!(_WIN32) {
+            if llvm::sys::fs::exists(llvm::Twine(kairo::sref(real))) {
+                Path::remove_file(tmp)
+            } else {
+                *why = f"{*why}; the whole new text is in {tmp}"
+            }
+
+            return false
+        }
+    }
+
+    ec = sync_dir_(Path::parent_of(tmp))
+    if ec.value() != 0 {
+        *why = kairo::std::from_std_string<string>(ec.message())
+        drop_temp_(tmp)
+        return false
+    }
+
+    // from here the temporary may be the only whole text
+    llvm::sys::DontRemoveFileOnSignal(kairo::sref(tmp))
+    ec = write_synced_(real, bytes)
+    if ec.value() != 0 {
+        *why = f"{kairo::std::from_std_string<string>(ec.message())}; the whole new text is in {tmp}"
+        return false
+    }
+
+    Path::remove_file(tmp)
     return true
 }
 
@@ -347,20 +613,6 @@ pub fn sweep_temps_of(const dir: string, const base: string, max_age_ns: u64) ->
     return remove_stale_(dir, base, false, max_age_ns)
 }
 
-/// Creates the file `path` only if nothing is there, in one step: llvm's
-/// CD_CreateNew is O_CREAT | O_EXCL, and CREATE_NEW on Windows, so of two
-/// processes creating one path exactly one succeeds.
-priv fn _create_new(const path: string) -> bool {
-    var ec: cxx::std::error_code
-    var os = llvm::raw_fd_ostream(
-        kairo::sref(path),
-        &ec,
-        llvm::sys::fs::CD_CreateNew,
-    )
-
-    return ec.value() == 0
-}
-
 /// Takes the lock file `path` for this process, waiting up to `wait_ns`
 /// for another holder to drop it (lock_file_drop).
 ///
@@ -380,7 +632,7 @@ pub fn lock_file_take(const path: string, stale_ns: u64, wait_ns: u64) -> bool {
     var pause: i64   = 100      // microseconds, doubled up to 10 ms
     var gone:  usize = 0
     while true {
-        if _create_new(path) {
+        if _create_new(path, 0o666).value() == 0 {
             return true
         }
 

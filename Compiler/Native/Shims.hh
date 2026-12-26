@@ -9,6 +9,7 @@
 ///     volatile_i64    `volatile` is not a Kairo qualifier on a local.
 ///     posix_stat      `struct stat`: in C++ the function stat() hides the
 ///                     struct's name, so it needs the elaborated specifier.
+///     sync_fd         each host has its own call, macOS's a macro.
 ///
 ///   It also includes the platform headers behind the POSIX calls Kairo
 ///   code names (mmap, open, isatty, ...), under the same guards.
@@ -85,6 +86,21 @@ using volatile_i64 = volatile i64;
 /// The POSIX stat record, for fstat(). Value-initialize it: `posix_stat()`.
 using posix_stat = struct ::stat;
 #endif
+
+/// Waits until what was written to \p fd is on the device. False, with errno,
+/// when the device refused it; a file that cannot be waited for (a pipe) is no
+/// failure.
+inline bool sync_fd(int fd) {
+#if defined(_WIN32)
+    return ::_commit(fd) == 0;
+#else
+#if defined(__APPLE__)
+    // fsync there stops at the drive's own cache
+    if (::fcntl(fd, F_FULLFSYNC, 0) == 0) { return true; }
+#endif
+    return ::fsync(fd) == 0 || errno == EINVAL || errno == ENOTSUP;
+#endif
+}
 
 } // namespace kairo
 

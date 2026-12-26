@@ -524,10 +524,6 @@ pub class Entry {
 
     pub var ran: bool = false ///< a run finished, with or without a snapshot
 
-    /// `idx` is of a run with `--root` (Job::rooted). One without it says
-    /// SK_WIDE by its graph's size and has the open buffers' rows alone.
-    pub var idx_rooted: bool = true
-
     pub var dirty:      bool = true
     pub var running:    bool = false
     pub var change_rev: u64  = 0     ///< revision of the last change that touches it

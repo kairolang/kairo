@@ -44,6 +44,10 @@ bool is_dir_link(const char *path, size_t len);
 /// systems that keep a change time no tool sets back.
 bool on_local_fs(const char *path, size_t len);
 
+/// Puts the file \p from in the place of the file \p to, which keeps its access
+/// list, attributes and streams (ReplaceFileW). 0, or the system's error.
+unsigned long replace_file(const char *from, size_t from_len, const char *to, size_t to_len);
+
 /// Console input and output code pages to UTF-8 (Locale.hh's init).
 void console_utf8();
 

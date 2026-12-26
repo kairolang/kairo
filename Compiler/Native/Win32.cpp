@@ -177,6 +177,23 @@ bool on_local_fs(const char *path, size_t len) {
     return local;
 }
 
+// An absolute path as long as the plain form allows, or longer, in the form
+// without that limit; it takes no '/'.
+static std::wstring widen_long(const char *s, size_t len) {
+    std::wstring w = widen(s, len);
+    if (w.size() < MAX_PATH || w[1] != L':') { return w; }
+    for (wchar_t &c : w) {
+        if (c == L'/') { c = L'\\'; }
+    }
+    return L"\\\\?\\" + w;
+}
+
+unsigned long replace_file(const char *from, size_t from_len, const char *to, size_t to_len) {
+    std::wstring f = widen_long(from, from_len), t = widen_long(to, to_len);
+    // no flag: an access list that cannot be kept is a failure
+    return ReplaceFileW(t.c_str(), f.c_str(), nullptr, 0, nullptr, nullptr) ? 0 : GetLastError();
+}
+
 void console_utf8() {
     SetConsoleOutputCP(CP_UTF8);
     SetConsoleCP(CP_UTF8);

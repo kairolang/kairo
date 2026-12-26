@@ -29,13 +29,18 @@
 #if defined(_WIN32)
 #include "Win32.hh"
 #else
-#include <sys/stat.h>
-#if defined(__APPLE__)
+#include <errno.h>
 #include <string.h>
+#include <sys/stat.h>
+#include <string>
+#if defined(__APPLE__)
+#include <sys/acl.h>
 #include <sys/mount.h>
 #include <sys/param.h>
+#include <sys/xattr.h>
 #elif defined(__linux__)
 #include <sys/vfs.h>
+#include <sys/xattr.h>
 #endif
 #endif
 
@@ -134,6 +139,80 @@ inline bool is_dir_link(const char *path, usize len) {
     (void)len;
     return false;
 #endif
+}
+
+#if defined(__APPLE__) || defined(__linux__)
+/// The names of \p path's extended attributes, each with its NUL; none on a
+/// file system without them. False when they cannot be read.
+inline bool xattr_names(const char *path, ::std::string &out) {
+#if defined(__APPLE__)
+    auto list = [path](char *to, size_t n) { return ::listxattr(path, to, n, 0); };
+#else
+    auto list = [path](char *to, size_t n) { return ::listxattr(path, to, n); };
+#endif
+    out.clear();
+    ssize_t n = list(nullptr, 0);
+    if (n <= 0) { return n == 0 || errno == ENOTSUP; }
+    out.resize(static_cast<size_t>(n));
+    n = list(out.data(), out.size());
+    if (n < 0) { return false; }
+    out.resize(static_cast<size_t>(n));
+    return true;
+}
+
+/// The value of \p path's extended attribute \p name. False when it cannot be
+/// read.
+inline bool xattr_value(const char *path, const char *name, ::std::string &out) {
+#if defined(__APPLE__)
+    auto get = [path, name](char *to, size_t n) { return ::getxattr(path, name, to, n, 0, 0); };
+#else
+    auto get = [path, name](char *to, size_t n) { return ::getxattr(path, name, to, n); };
+#endif
+    out.clear();
+    ssize_t n = get(nullptr, 0);
+    if (n <= 0) { return n == 0; }
+    out.resize(static_cast<size_t>(n));
+    n = get(out.data(), out.size());
+    if (n < 0) { return false; }
+    out.resize(static_cast<size_t>(n));
+    return true;
+}
+#endif
+
+/// Whether \p a and \p b have the same extended attributes, names and values;
+/// what cannot be read is a difference. On Linux an access list is one of
+/// them. macOS keeps it apart, and there a file with one is never the same.
+/// True where the host has neither.
+inline bool same_attributes(const char *a, usize a_len, const char *b, usize b_len) {
+#if defined(__APPLE__) || defined(__linux__)
+    ::std::string pa(a, a_len), pb(b, b_len), na, nb, va, vb;
+#if defined(__APPLE__)
+    for (const ::std::string *p : {&pa, &pb}) {
+        errno = 0;
+        if (acl_t acl = ::acl_get_file(p->c_str(), ACL_TYPE_EXTENDED)) {
+            ::acl_free(acl);
+            return false;
+        }
+        if (errno != ENOENT && errno != ENOTSUP && errno != EOPNOTSUPP) { return false; }
+    }
+#endif
+    if (!xattr_names(pa.c_str(), na) || !xattr_names(pb.c_str(), nb) || na.size() != nb.size()) {
+        return false;
+    }
+    // equal lengths, and each name of one is in the other: the same names
+    for (size_t i = 0; i < na.size(); i += ::strlen(&na[i]) + 1) {
+        if (!xattr_value(pa.c_str(), &na[i], va) || !xattr_value(pb.c_str(), &na[i], vb)
+            || va != vb) {
+            return false;
+        }
+    }
+#else
+    (void)a;
+    (void)a_len;
+    (void)b;
+    (void)b_len;
+#endif
+    return true;
 }
 
 /// The user this process acts as: what one user can read another may not.

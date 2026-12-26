@@ -124,7 +124,12 @@ The pre-commit hook passes no `--call-width`, so the tree is formatted at
 **2.7 Modes.** (proposed) [impl] Not formatting knobs: `--check` (default:
 list files that would change, exit 1 if any), `--write` (rewrite in place),
 `--stdout` (print the formatted file). A directory argument formats every
-`.k` file under it.
+`.k` file under it. `--write` never loses the text: the new one is
+written whole to a temporary (`<file>.tmp-...tmp`) and renamed over the
+file, which keeps its owner, its permissions and its links. A file that a
+rename would change (a hard link, another owner, extended attributes) is
+written in place while the temporary holds the new text, and a failure names
+it. A file that was changed while kfmt formatted it is left as it is.
 
 
 ## 3. Whitespace and indentation

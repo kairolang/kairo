@@ -14,11 +14,8 @@
 ffi "c" import "stdio.h"
 ffi "c" import "stdlib.h"
 ffi "c++" import "Native/Types.hh"
-ffi "c++" import "llvm/Support/FileSystem.h"
 ffi "c++" import "llvm/Support/MemoryBuffer.h"
-ffi "c++" import "llvm/Support/raw_ostream.h"
 ffi "c++" import "Native/Shims.hh"
-ffi "c++" import "system_error"
 
 import Diagnostic::Code::DiagCode
 import Diagnostic::Consumer::DiagConsumer
@@ -309,25 +306,6 @@ pub class PrettyDiagConsumer derives DiagConsumer {
         var out   = self.render_all(color)
         io::print("")
         io::print(f"{out}")
-    }
-
-    fn finalize_to_file(self, const path: string) {
-        // render_all coalesces across the whole set, so the text exists only
-        // once it is complete; it goes out in one write. OF_None: binary, as the bytes are
-        // already UTF-8, nothing to translate.
-        var out                      = self.render_all(false)
-        var ec: cxx::std::error_code
-        var f = llvm::raw_fd_ostream(
-            kairo::sref(path),
-            &ec,
-            llvm::sys::fs::OF_None,
-        )
-
-        if ec.value() != 0 {
-            return
-        }
-
-        f.write(out.c_str(), out.size())
     }
 
     fn finalize_to_string(self) -> string {

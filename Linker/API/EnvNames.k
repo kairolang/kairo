@@ -168,6 +168,13 @@ pub class EnvNames {
         return "KAIRO_INCR_SEMA"
     }
 
+    /// The file that kfmt's one input is a copy of: kals sets it for the kfmt
+    /// it runs over an editor's buffer. kfmt reads it only when it prints one
+    /// file.
+    pub static fn kfmt_source_path() -> string {
+        return "KFMT_SOURCE_PATH"
+    }
+
     /// Read by nothing: a keyed variable the tests set to see a miss.
     pub static fn kairo_incr_test() -> string {
         return "KAIRO_INCR_TEST"

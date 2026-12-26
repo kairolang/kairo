@@ -1169,6 +1169,34 @@ pub class ImportResolver {
         return out
     }
 
+    /// Whether the plain path `segments`, imported by a file of `from_dir`,
+    /// may name a module, by a file's place or by a pin; `project` is one
+    /// more directory a build may search, "" for none. A tool that rewrites
+    /// an import asks this, so that a name import does not become a module
+    /// import: it reads the pins even after ignore_pins.
+    pub fn may_name_module(self,
+                           const segments: [string],
+                           const from_dir: Path,
+                           const project:  string) -> bool {
+        var lock    = kairo::std::LockGuard(self._mu)
+        var ignored = self._no_index
+        self._no_index = false
+        var found = self._resolve_rel(segments, from_dir, true).found
+            || self.resolve_library_pin(segments).found
+
+        // `project` itself, not the outermost search dir around it: a walk
+        // from there leaves out a checkout below it
+        if !found && !project.is_empty() && !self._names_library(segments) {
+            var *near? = self._sibling_root_for(Path(project))
+            if near != null {
+                found = self._find_pinned(unwrap!(near), self._name_str(segments)).size() > 0
+            }
+        }
+
+        self._no_index = ignored
+        return found
+    }
+
     /// The MODULE ROOT at or above directory `dir` (SearchRoot.k
     /// module_dir_at_or_above), memoized: the scan, the walk and Sema's
     /// visibility facts ask it for every file. A module.k made or deleted
@@ -1192,7 +1220,8 @@ pub class ImportResolver {
     /// pinned file answers one, no report names one, and no index is read. For
     /// a pass over the text of one file (the language server's syntax pass, the
     /// formatter), which reads nothing of the files it imports and runs too
-    /// often to check a whole search directory each time.
+    /// often to check a whole search directory each time. may_name_module
+    /// still reads them.
     pub fn ignore_pins(self) {
         self._no_index = true
     }
@@ -2213,7 +2242,8 @@ pub class ImportResolver {
     /// whichever of them its file is in.
     priv fn _pinned_in(self, within: *SearchRoot?, const key: [string]) -> [string] {
         var out: [string]
-        if within == &null || key.size() == 0 {
+        // nothing is remembered under ignore_pins: may_name_module asks later
+        if within == &null || key.size() == 0 || self._no_index {
             return out
         }
 
