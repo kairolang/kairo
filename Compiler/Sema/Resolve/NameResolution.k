@@ -2118,10 +2118,10 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
         for var i: usize = 0; i < gps.size(); ++i {
             if !is_null_addr(gps[i]) {
                 if i > 0 {
-                    list.push_str(", ")
+                    list.push_string(", ")
                 }
 
-                list.push_str(unwrap!(oc)->get_spelling(gps[i]->name))
+                list.push_string(unwrap!(oc)->get_spelling(gps[i]->name))
             }
         }
 
@@ -2223,10 +2223,10 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
 
             if !declared {
                 if missing != "" {
-                    missing.push_str(", ")
+                    missing.push_string(", ")
                 }
 
-                missing.push_str(pn)
+                missing.push_string(pn)
             }
         }
 

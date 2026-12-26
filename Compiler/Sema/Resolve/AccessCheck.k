@@ -1031,7 +1031,7 @@ pub class AccessCheck derives RecursiveASTVisitor<AccessCheck> {
         }
 
         if isa<ModuleDecl>(d) {
-            msg.push_str(", so nothing in it is accessible here")
+            msg.push_string(", so nothing in it is accessible here")
         }
 
         var b = self.sc->diag->report(DiagID::SC242E, at.start, msg.copy())

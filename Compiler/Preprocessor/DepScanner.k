@@ -184,7 +184,7 @@ pub fn fold_cond_or(toks:        *[Token],
     while pos < toks->size()
         && ((*toks)[pos].kind == TokenKind::OpPipePipe || (*toks)[pos].kind == TokenKind::KwOr) {
         pos += 1
-        text.push_str(" || ")
+        text.push_string(" || ")
         var r = fold_cond_and(toks, &pos, &text, tcm, defined_of)
         if v == COND_TRUE || r == COND_TRUE {
             v = COND_TRUE
@@ -205,7 +205,7 @@ pub fn fold_cond_and(toks:        *[Token],
     while pos < toks->size()
         && ((*toks)[pos].kind == TokenKind::OpAmpAmp || (*toks)[pos].kind == TokenKind::KwAnd) {
         pos += 1
-        text.push_str(" && ")
+        text.push_string(" && ")
         var r = fold_cond_unary(toks, &pos, &text, tcm, defined_of)
         if v == COND_FALSE || r == COND_FALSE {
             v = COND_FALSE
@@ -230,7 +230,7 @@ pub fn fold_cond_unary(toks:        *[Token],
     var t = (*toks)[pos]
     if t.kind == TokenKind::OpExclaim || t.kind == TokenKind::KwNot {
         pos += 1
-        text.push_str("!")
+        text.push_string("!")
         var v = fold_cond_unary(toks, &pos, &text, tcm, defined_of)
         if v == COND_OPEN {
             return COND_OPEN
@@ -241,19 +241,19 @@ pub fn fold_cond_unary(toks:        *[Token],
 
     if t.kind == TokenKind::KwTrue {
         pos += 1
-        text.push_str("1")
+        text.push_string("1")
         return COND_TRUE
     }
 
     if t.kind == TokenKind::KwFalse {
         pos += 1
-        text.push_str("0")
+        text.push_string("0")
         return COND_FALSE
     }
 
     if t.kind == TokenKind::OpLParen {
         pos += 1
-        text.push_str("(")
+        text.push_string("(")
         var v = fold_cond_or(toks, &pos, &text, tcm, defined_of)
         if pos >= toks->size() || (*toks)[pos].kind != TokenKind::OpRParen {
             pos = toks->size() + 1
@@ -261,7 +261,7 @@ pub fn fold_cond_unary(toks:        *[Token],
         }
 
         pos += 1
-        text.push_str(")")
+        text.push_string(")")
         return v
     }
 
@@ -277,18 +277,18 @@ pub fn fold_cond_unary(toks:        *[Token],
         var v    = defined_of(name, t.range | (*toks)[pos + 4].range)
         pos += 5
         if v == COND_TRUE {
-            text.push_str("1")
+            text.push_string("1")
             return COND_TRUE
         }
 
         if v == COND_FALSE {
-            text.push_str("0")
+            text.push_string("0")
             return COND_FALSE
         }
 
-        text.push_str("defined(")
-        text.push_str(TokenText::spelling(name, tcm))
-        text.push_str(")")
+        text.push_string("defined(")
+        text.push_string(TokenText::spelling(name, tcm))
+        text.push_string(")")
         return COND_OPEN
     }
 

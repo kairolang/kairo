@@ -188,7 +188,7 @@ pub class LinkText {
             v >>= 4
         }
 
-        out.push_str("0x")
+        out.push_string("0x")
         if rev.is_empty() {
             out.push('0')
         }

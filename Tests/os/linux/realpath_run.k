@@ -35,9 +35,9 @@ fn main(argc: i32, argv: unsafe *unsafe *c_char) -> i32 {
     var root                = string(unsafe (argv[1]))
     var buf: [c_char; 4096]
     var want                = root.copy()
-    want.push_str("/dir")
+    want.push_string("/dir")
     var via = root.copy()
-    via.push_str("/dir/./../dir")
+    via.push_string("/dir/./../dir")
     if unsafe posix_libc::realpath(via.c_str(), unsafe &buf[0]) == &null {
         return 2
     }
@@ -52,7 +52,7 @@ fn main(argc: i32, argv: unsafe *unsafe *c_char) -> i32 {
     }
 
     var link = root.copy()
-    link.push_str("/link")
+    link.push_string("/link")
     if unsafe posix_libc::realpath(link.c_str(), unsafe &buf[0]) == &null {
         return 5
     }
@@ -62,7 +62,7 @@ fn main(argc: i32, argv: unsafe *unsafe *c_char) -> i32 {
     }
 
     var missing = root.copy()
-    missing.push_str("/no-such-file")
+    missing.push_string("/no-such-file")
     if unsafe posix_libc::realpath(missing.c_str(), unsafe &buf[0]) != &null {
         return 7
     }

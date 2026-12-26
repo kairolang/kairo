@@ -45,13 +45,13 @@ class G {
 class Log {
     pub var text: string
     fn Log(self) {
-        self.text.push_str(
+        self.text.push_string(
             "a log, long enough to leave the small buffer ...........................",
         )
     }
 
     fn add(self) {
-        self.text.push_str(
+        self.text.push_string(
             "more ...................................................................",
         )
     }
@@ -67,7 +67,7 @@ static moves: i32 = 0
 class Mover {
     pub var text: string
     fn Mover(self) {
-        self.text.push_str(
+        self.text.push_string(
             "a mover, long enough to leave the small buffer .........................",
         )
     }
@@ -79,7 +79,7 @@ class Mover {
     }
 
     fn add(self) {
-        self.text.push_str(
+        self.text.push_string(
             "more ...................................................................",
         )
     }

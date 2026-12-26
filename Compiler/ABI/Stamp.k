@@ -33,11 +33,11 @@ pub fn stamp_macro(const text: string) -> string {
 /// The macro of `stamp_macro`, empty where the compiler lacks the attribute.
 pub fn stamp_macro_definition() -> string {
     var out: string
-    out.push_str("#if defined(__has_attribute)\n")
-    out.push_str("#if __has_attribute(external_source_symbol)\n")
-    out.push_str("#define KAIRO_STAMP(stamp) ")
-    out.push_str(attribute_of("stamp"))
-    out.push_str(
+    out.push_string("#if defined(__has_attribute)\n")
+    out.push_string("#if __has_attribute(external_source_symbol)\n")
+    out.push_string("#define KAIRO_STAMP(stamp) ")
+    out.push_string(attribute_of("stamp"))
+    out.push_string(
         "\n#endif\n#endif\n#ifndef KAIRO_STAMP\n#define KAIRO_STAMP(stamp)\n#endif\n",
     )
 
@@ -48,10 +48,13 @@ pub fn stamp_macro_definition() -> string {
 /// is older than the attribute's `USR` field, so more compilers read it.
 priv fn attribute_of(const value: string) -> string {
     var out: string
-    out.push_str("__attribute__((external_source_symbol(language=\"Kairo\", ")
-    out.push_str("defined_in=")
-    out.push_str(value)
-    out.push_str(", generated_declaration)))")
+    out.push_string(
+        "__attribute__((external_source_symbol(language=\"Kairo\", ",
+    )
+
+    out.push_string("defined_in=")
+    out.push_string(value)
+    out.push_string(", generated_declaration)))")
     return out
 }
 

@@ -1320,7 +1320,7 @@ pub class TokenSink derives EmitSink {
         var        alen = (strlen(a) as u32)
         var        blen = (strlen(b) as u32)
         var        ns   = string(a)
-        ns.push_str(string(b))
+        ns.push_string(string(b))
 
         var off = self._intern(&ns)
 
@@ -1410,7 +1410,7 @@ pub class TokenSink derives EmitSink {
         }
 
         var off = (self._arena_text.size() as u32)
-        self._arena_text.push_str(s)
+        self._arena_text.push_string(s)
         // A separator no pp-number can continue through. NumericLiteralParser
         // reads ONE byte past the token (Sema::ActOnNumericConstant: "wants to
         // overread by one character") and trusts it to end the number; packed

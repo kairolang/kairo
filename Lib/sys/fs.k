@@ -1051,7 +1051,7 @@ eval if defined!(__linux__) {
 
     // the path statx takes with AT_EMPTY_PATH: the descriptor itself is meant
     priv inline fn empty_path() -> unsafe *const c_char {
-        return unwrap!("".try_c_str())
+        return unsafe ("".c_ptr() as unsafe *const c_char)
     }
 
     // FICLONE shares the blocks (Btrfs, XFS, bcachefs, OCFS2); any failure
@@ -1103,7 +1103,7 @@ eval if defined!(__linux__) {
             cold::fs_neg_intr(fd)
         }
 
-        r._buf = [u8]::with_len(DIR_BUF)
+        r._buf = [u8]::with_size(DIR_BUF)
     }
 
     priv fn dir_close(dir: isize) {
@@ -1112,7 +1112,7 @@ eval if defined!(__linux__) {
 
     priv fn dir_adopt(@inout r: DirReader, fd: i32) panic(FsError!) {
         r._dir = fd as isize
-        r._buf = [u8]::with_len(DIR_BUF)
+        r._buf = [u8]::with_size(DIR_BUF)
     }
 
     priv fn dir_next(@inout r: DirReader) panic(FsError!) -> bool {
@@ -1350,7 +1350,7 @@ eval if defined!(_WIN32) {
         const unsafe *hh      = unsafe (h.value as usize as win_types::HANDLE)
         var          cap: u32 = 260
         loop {
-            var buf = [u16]::with_len(cap as usize)
+            var buf = [u16]::with_size(cap as usize)
             const n = unsafe win::GetFinalPathNameByHandleW(
                 hh,
                 unsafe (&buf[0] as unsafe *u16 as unsafe *c_wchar),
@@ -2147,7 +2147,7 @@ eval if defined!(_WIN32) {
         // FILE_RENAME_INFO ends in the name, and the zeros after it end a path
         const        bytes  = name.size() * 2
         const        length = sizeof win_types::FILE_RENAME_INFO + bytes
-        var          buf    = [u64]::with_len((length + 7) / 8)
+        var          buf    = [u64]::with_size((length + 7) / 8)
         const unsafe *info  = unsafe (&buf[0] as unsafe *u64 as unsafe *win_types::FILE_RENAME_INFO)
         unsafe {
             info->ReplaceIfExists = replace as u8
@@ -2287,7 +2287,7 @@ eval if defined!(_WIN32) {
     priv fn read_link_windows(path: OsStr) panic(FsError!) -> OsString {
         var h = open_existing(path, winnt::FILE_READ_ATTRIBUTES, false)
         const unsafe *hh      = unsafe ((h.raw().value as usize) as unsafe *void)
-        var          buf      = [u16]::with_len(8192)
+        var          buf      = [u16]::with_size(8192)
         var          got: u32 = 0
         if unsafe win::DeviceIoControl(
             hh,
@@ -2843,7 +2843,7 @@ eval if defined!(__UEFI__) {
         handle::efi_live()
         const unsafe *f   = handle::efi_file(h)
         var          guid = efi_misc::EFI_FILE_INFO_ID
-        var          buf  = [u64]::with_len(64)
+        var          buf  = [u64]::with_size(64)
         const unsafe *gp  = unsafe &guid
         loop {
             var n = (buf.size() * 8) as cold::EfiUintn
@@ -2857,7 +2857,7 @@ eval if defined!(__UEFI__) {
             )
 
             if r == efi_base::EFI_BUFFER_TOO_SMALL {
-                buf = [u64]::with_len((n as usize + 7) / 8)
+                buf = [u64]::with_size((n as usize + 7) / 8)
                 continue
             }
 
@@ -3280,7 +3280,7 @@ eval if defined!(__UEFI__) {
         // and a name that ends the buffer on an 8-byte boundary has none)
         const fixed = efi_misc::SIZE_OF_EFI_FILE_INFO as usize
         const units = wide.size() + 1
-        var   next  = [u64]::with_len((fixed + units * 2 + 7) / 8)
+        var   next  = [u64]::with_size((fixed + units * 2 + 7) / 8)
         unsafe {
             const unsafe *src = &buf[0] as unsafe *u8
             const unsafe *dst = &next[0] as unsafe *u8
@@ -3372,7 +3372,7 @@ eval if defined!(__UEFI__) {
         const unsafe *f = handle::efi_file(RawHandle { value: r._dir })
         loop {
             if r._buf.size() < 512 {
-                r._buf = [u8]::with_len(512)
+                r._buf = [u8]::with_size(512)
             }
 
             var n = r._buf.size() as cold::EfiUintn
@@ -3386,7 +3386,7 @@ eval if defined!(__UEFI__) {
             )
 
             if st == efi_base::EFI_BUFFER_TOO_SMALL {
-                r._buf = [u8]::with_len(n as usize)
+                r._buf = [u8]::with_size(n as usize)
                 continue
             }
 

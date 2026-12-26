@@ -1,4 +1,4 @@
-// Mutation: push, push_str, +=, append of numbers, insert, remove_range, pop,
+// Mutation: push, push_string, +=, append of numbers, insert, remove_range, pop,
 // truncate and clear, from each starting state (literal, view, heap), with
 // text that mixes 1, 2, 3 and 4 byte chars; appends that alias the string they
 // extend; growth across many reallocations; a view that is modified leaves
@@ -6,7 +6,7 @@
 // code point count and the NUL are checked. Offsets that are off a char
 // boundary trap (the trap programs are selected by argument count).
 // Cases from libc++ test/std/strings/basic.string/string.modifiers/
-// Cases from Rust library/alloctests/tests/string.rs (push, push_str, insert, remove, pop, truncate)
+// Cases from Rust library/alloctests/tests/string.rs (push, push_string, insert, remove, pop, truncate)
 
 import std::io
 
@@ -109,14 +109,14 @@ fn push_str_and_append_assign() {
     for var k = 0; k < 3; k += 1 {
         var b = 100 * k
         var t = mk(k, "ab")
-        t.push_str("cd")
+        t.push_string("cd")
         ck(good(t, "abcd"), b + 1, "push_str")
         t += "éé"
         ck(good(t, "abcdéé"), b + 2, "+= non-ascii")
         t += ""
         ck(good(t, "abcdéé"), b + 3, "+= empty")
         var piece = "x€😀"
-        t.push_str(piece.view())
+        t.push_string(piece.view())
         ck(good(t, "abcdééx€😀"), b + 4, "push_str of a view")
         var heap_rhs = "!".view().copy()
         t += heap_rhs
@@ -128,7 +128,7 @@ fn push_str_and_append_assign() {
         u += ""
         ck(u.is_owned() == (k == 2) && u == "ab", b + 7, "empty append leaves the state")
         var w = mk(k, "q")
-        w.push_str("")
+        w.push_string("")
         ck(w == "q" && w.is_owned() == (k == 2), b + 8, "empty push_str leaves the state")
     }
 }
@@ -176,22 +176,22 @@ fn concat_and_operators() {
 fn aliasing_appends() {
     // The right side lives in the buffer the append may reallocate.
     var s = "abc".view().copy()
-    s.push_str(s.view())
+    s.push_string(s.view())
     ck(good(s, "abcabc"), 20, "push_str of its own view")
     s += s.view()
     ck(good(s, "abcabcabcabc"), 21, "+= its own view")
     var t = "é€".view().copy()
-    t.push_str(t.view()[0..2])
+    t.push_string(t.view()[0..2])
     ck(good(t, "é€é"), 22, "append a prefix of itself")
-    t.push_str(t.view()[2..])
+    t.push_string(t.view()[2..])
     ck(good(t, "é€é€é"), 23, "append a suffix of itself")
     var tail = "xyz".view().copy()
     tail.reserve(3)
-    tail.push_str(tail.view()[1..3])
+    tail.push_string(tail.view()[1..3])
     ck(good(tail, "xyzyz"), 24, "append into spare capacity")
     var grow = "0123456789".view().copy()
     for var i = 0; i < 10; i += 1 {
-        grow.push_str(grow.view())
+        grow.push_string(grow.view())
     }
 
     ck(grow.size() == 10240 && grow[10239] == '9' && grow.codepoints() == 10240, 25, "doubling a string ten times")
@@ -228,7 +228,7 @@ fn growth() {
     ck(s.codepoints() == naive_cps(s), 31, "count after mixed pushes")
     var w = string()
     for var i = 0; i < 1000; i += 1 {
-        w.push_str("héllo ")
+        w.push_string("héllo ")
     }
 
     ck(w.size() == 7000 && w.codepoints() == 6000, 32, "push_str repeatedly")
@@ -352,7 +352,7 @@ fn truncate_member() {
 fn clear_then_reuse() {
     var s = "héllo".view().copy()
     s.clear()
-    s.push_str("é€")
+    s.push_string("é€")
     ck(good(s, "é€"), 1, "reuse after clear")
     s.clear()
     ck(s.is_empty() && s.codepoints() == 0 && s.is_ascii(), 2, "clear resets the count")
@@ -385,7 +385,7 @@ fn modified_view_leaves_source() {
     // The owner can move while a copy of its text stays: copies do not alias.
     var owner = "stable".view().copy()
     var copy  = owner.copy()
-    owner.push_str(" and longer than before, past the old capacity")
+    owner.push_string(" and longer than before, past the old capacity")
     ck(copy == "stable", 8, "a copy survives the owner growing")
 }
 

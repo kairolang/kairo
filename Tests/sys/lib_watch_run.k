@@ -152,8 +152,8 @@ fn last_about(const log: [string], const path: string) -> string {
 fn dump(const log: [string]) -> string {
     var s = ""
     for const l in log {
-        s.push_str(l)
-        s.push_str("; ")
+        s.push_string(l)
+        s.push_string("; ")
     }
 
     return s
@@ -1004,7 +1004,7 @@ fn names(@inout p: poll::Poller) panic(NetError!) {
     // 53: a path past PATH_MAX, built from records, and a 255-byte name
     var nm = ""
     for var i: i32 = 0; i < 255; ++i {
-        nm.push_str("n")
+        nm.push_string("n")
     }
 
     var rel = ""

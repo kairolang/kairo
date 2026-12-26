@@ -170,7 +170,7 @@ pub fn float_shown(k: BuiltinKind, const text: string) -> string {
 
     // `3.0`, not `3`, which is an integer
     if !("." in s) && !("E" in s) {
-        s.push_str(".0")
+        s.push_string(".0")
     }
 
     return s

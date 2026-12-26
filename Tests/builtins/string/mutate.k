@@ -85,9 +85,9 @@ fn main() -> i32 {
         s.push('!')
         ck(good(s, "abcé€😀!"), base + 5)
 
-        // push_str and +=, ASCII onto ASCII, then non-ASCII.
+        // push_string and +=, ASCII onto ASCII, then non-ASCII.
         var t = mk(k, "ab")
-        t.push_str("cd")
+        t.push_string("cd")
         ck(good(t, "abcd"), base + 10)
         t += "éé"
         ck(good(t, "abcdéé"), base + 11)
@@ -95,7 +95,7 @@ fn main() -> i32 {
         ck(good(t, "abcdééx"), base + 12)
         t += ""
         ck(good(t, "abcdééx"), base + 13)
-        t.push_str(mixed.view())
+        t.push_string(mixed.view())
         ck(good(t, "abcdééxaé€😀z"), base + 14)
         var heap_rhs = "é!".view().copy()
         t += heap_rhs
@@ -183,7 +183,7 @@ fn main() -> i32 {
     var a = "abc".view().copy()
     a += a.view()
     ck(good(a, "abcabc"), 400)
-    a.push_str(a)
+    a.push_string(a)
     ck(good(a, "abcabcabcabc"), 401)
     a += a[3..6]
     ck(good(a, "abcabcabcabcabc"), 402)

@@ -63,7 +63,7 @@ pub fn spell_tokens(const toks: [CToken], from: usize, to: usize, mark_no_expand
             s.push('!' as u8)
         }
 
-        s.push_str(toks[i].text)
+        s.push_string(toks[i].text)
     }
 
     return s

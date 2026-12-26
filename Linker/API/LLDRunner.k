@@ -209,7 +209,7 @@ pub class LLDRunner {
         // of a view's: lld keeps them for the whole link, and both outlive it.
         // Indexed, not `for a in`: a by-value loop variable would hand lld a
         // pointer into a copy that dies at the end of each iteration.
-        var keep:  [CStr]
+        var keep:  [CString]
         var cargv: llvm::SmallVector<kairo::std::ConstPtr<c_char>, 8>
         cargv.reserve(argv.size())
         for var i: usize = 0; i < argv.size(); ++i {

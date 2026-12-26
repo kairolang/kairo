@@ -1,5 +1,5 @@
 // The edits SC245E gives at C's `...` compile and pass the pointer: a
-// `CStr`'s `.c_ptr()`, and the cast through a class's `@implicit op as`.
+// `CString`'s `.c_ptr()`, and the cast through a class's `@implicit op as`.
 
 ffi "c" import "stdio.h"
 

@@ -56,7 +56,7 @@ fn take(a: Res, n: i32) -> i32 {
 
 fn hs(a: string, b: i32) -> string {
     var s = a.copy()
-    s.push_str(f"{b}")
+    s.push_string(f"{b}")
     return s
 }
 

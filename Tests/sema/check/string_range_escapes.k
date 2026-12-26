@@ -14,7 +14,7 @@ fn of_param(a: string) -> string {
 
 fn grown() -> string {
     var b: string = "".copy()
-    b.push_str("hello world, a long heap string")
+    b.push_string("hello world, a long heap string")
     return b[6..11]
 }
 

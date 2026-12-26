@@ -699,7 +699,7 @@ class Gen:
                 return [f"if {b}_cap == {n} {{ return {conv[0]} }}", f"return {conv[1]}"]
 
             def grow(new):
-                return [f"{b}_cap = {new}", f"{b}_h = [{sized['elem']}]::with_len({b}_cap)", f"{b}_p = unsafe &{b}_h[0]"]
+                return [f"{b}_cap = {new}", f"{b}_h = [{sized['elem']}]::with_size({b}_cap)", f"{b}_p = unsafe &{b}_h[0]"]
             if proto in ("needed", "full"):
                 fit = [f"if {rlen} < {b}_cap {{"] + ind(retn(rlen)) + ["}"] \
                     + grow(f"{rlen} + 1" if proto == "needed" else f"{b}_cap * 2")

@@ -20,7 +20,7 @@ fn ck(ok: bool, id: i32) {
 fn zeros(n: usize) -> string {
     var s = ""
     for var i: usize = 0; i < n; ++i {
-        s.push_str("0")
+        s.push_string("0")
     }
     return s
 }
@@ -66,7 +66,7 @@ fn main() -> i32 {
     // Just below the midpoint: the last digit one lower, nines to the 1001st digit.
     var below = t64.copy()
     below.pop()
-    below.push_str("4")
+    below.push_string("4")
     ck(parse64(padded(below, "")) == 1.0, 5)
 
     // f32: 1 + 2^-24.

@@ -1033,7 +1033,10 @@ extend <T> Vector<T> {
 }
 
 extend <T impl Default> Vector<T> {
-    pub static fn with_len(n: usize) -> [T] {
+    @deprecated("use with_size")
+    pub static fn with_len(n: usize) -> [T] = Vector<T>::with_size(n)
+
+    pub static fn with_size(n: usize) -> [T] {
         var v = Vector<T>()
         if n == 0 {
             return v

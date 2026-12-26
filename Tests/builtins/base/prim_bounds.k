@@ -15,9 +15,9 @@ fn <T impl Default> zero() -> T = T::make_default()
 
 fn <T impl Append> appended(const v: T) -> string {
     var s = string()
-    s.push_str("[")
+    s.push_string("[")
     v.append_to(&s)
-    s.push_str("]")
+    s.push_string("]")
     return s
 }
 

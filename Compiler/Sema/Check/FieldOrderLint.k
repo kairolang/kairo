@@ -782,7 +782,7 @@ pub class FieldOrderLint {
             msg = f"'{on}' holds '{nm}', which stores its fields in another order than it declares them, so '{on}' cannot cross an "
         }
 
-        msg.push_str("'ffi \"c\"' signature: C reads them in declared order")
+        msg.push_string("'ffi \"c\"' signature: C reads them in declared order")
         var b = self.sc->diag->report(DiagID::SC394E, at.start, msg)
 
         b.first(at)
@@ -1028,10 +1028,10 @@ pub class FieldOrderLint {
         var list = ""
         for var i: usize = 0; i < order.size(); ++i {
             if i > 0 {
-                list.push_str(", ")
+                list.push_string(", ")
             }
 
-            list.push_str(self.sc->ctx->get_spelling(fields[order[i]]->name))
+            list.push_string(self.sc->ctx->get_spelling(fields[order[i]]->name))
         }
 
         return list

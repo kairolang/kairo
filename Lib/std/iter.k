@@ -2594,7 +2594,7 @@ priv class <T impl Append> JoinSink impl Sink<T> {
 
     inline fn put(self, @inout x: T) -> bool {
         if !self.first {
-            self.out.push_str(*self.sep)
+            self.out.push_string(*self.sep)
         }
 
         self.first = false

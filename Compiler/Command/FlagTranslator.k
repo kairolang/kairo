@@ -2193,9 +2193,9 @@ pub class FlagTranslator {
                               cl:                bool = false,
                               every_std:         bool = false) -> bool {
         var rows = _fx_reverse_rows()
-        // A view's bytes are copied into its CStr; keep holds the copies while
+        // A view's bytes are copied into its CString; keep holds the copies while
         // cargv points into them.
-        var keep:  [CStr]
+        var keep:  [CString]
         var cargv: llvm::SmallVector<kairo::std::ConstPtr<c_char>, 8>
         for var i: usize = 0; i < argv.size(); ++i {
             keep.push(argv[i].c_str())

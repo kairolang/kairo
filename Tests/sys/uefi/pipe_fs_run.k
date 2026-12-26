@@ -21,7 +21,7 @@ import sys::poll
 
 fn say(const s: string) {
     var line = s.copy()
-    line.push_str("\n")
+    line.push_string("\n")
     try {
         handle::write(handle::stdout(), OsStr::of(line).bytes())
     } catch {
@@ -36,7 +36,7 @@ fn check() panic(FsError!, SpawnError!) {
     handle::write(q.write.raw(), OsStr::of("ab").bytes())
     const n = poll::read_nonblocking(q.read.raw(), &view) ?? 99
     say(f"read now: {n}: {string::from_utf8(view[0..n]) ?? "?"}")
-    var big = [u8]::with_len(4096)
+    var big = [u8]::with_size(4096)
     say(f"filled {handle::write(q.write.raw(), big)}")
     say(f"full write now: null {poll::write_nonblocking(q.write.raw(), OsStr::of("x").bytes()) == null}")
     var r = q.read

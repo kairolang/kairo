@@ -628,7 +628,7 @@ pub class ClangDiagAdapter derives clang::DiagnosticConsumer {
 
             if !has_at(msg, at, key) {
                 var e = utf8_next(msg, i)
-                out.push_str(msg[i..e])
+                out.push_string(msg[i..e])
                 i = e
                 continue
             }
@@ -652,14 +652,14 @@ pub class ClangDiagAdapter derives clang::DiagnosticConsumer {
 
             if j >= msg.size() {
                 var e = utf8_next(msg, i)
-                out.push_str(msg[i..e])
+                out.push_string(msg[i..e])
                 i = e
                 continue
             }
 
-            out.push_str(open)
-            out.push_str(msg[from..j])
-            out.push_str(close)
+            out.push_string(open)
+            out.push_string(msg[from..j])
+            out.push_string(close)
             i = j + 1
         }
 
@@ -683,7 +683,7 @@ pub class ClangDiagAdapter derives clang::DiagnosticConsumer {
 
             if !has_at(msg, at, key) {
                 var e = utf8_next(msg, i)
-                out.push_str(msg[i..e])
+                out.push_string(msg[i..e])
                 i = e
                 continue
             }
@@ -711,7 +711,7 @@ pub class ClangDiagAdapter derives clang::DiagnosticConsumer {
 
             if j >= msg.size() {
                 var e = utf8_next(msg, i)
-                out.push_str(msg[i..e])
+                out.push_string(msg[i..e])
                 i = e
                 continue
             }
@@ -732,14 +732,14 @@ pub class ClangDiagAdapter derives clang::DiagnosticConsumer {
                 }
 
                 if k + 1 < msg.size() && msg.data()[k + 1] == (')' as u8) {
-                    out.push_str(msg[named..k])
+                    out.push_string(msg[named..k])
                     out.push(q)
                     i = k + 2
                     continue
                 }
             }
 
-            out.push_str(msg[from..first])
+            out.push_string(msg[from..first])
             i = j
         }
 
@@ -764,7 +764,7 @@ pub class ClangDiagAdapter derives clang::DiagnosticConsumer {
 
             if !has_at(msg, at, key) {
                 var e = utf8_next(msg, i)
-                out.push_str(msg[i..e])
+                out.push_string(msg[i..e])
                 i = e
                 continue
             }
@@ -793,7 +793,7 @@ pub class ClangDiagAdapter derives clang::DiagnosticConsumer {
 
             if k == msg.size() || comma == usize::MAX {
                 var e = utf8_next(msg, i)
-                out.push_str(msg[i..e])
+                out.push_string(msg[i..e])
                 i = e
                 continue
             }
@@ -810,12 +810,12 @@ pub class ClangDiagAdapter derives clang::DiagnosticConsumer {
             var dim = "[" + msg[e0..k].copy() + "]"
             var br  = find(elem, "[", 0)
             if br == usize::MAX {
-                out.push_str(elem)
-                out.push_str(dim)
+                out.push_string(elem)
+                out.push_string(dim)
             } else {
-                out.push_str(elem[0..br].copy())
-                out.push_str(dim)
-                out.push_str(elem[br..elem.size()].copy())
+                out.push_string(elem[0..br].copy())
+                out.push_string(dim)
+                out.push_string(elem[br..elem.size()].copy())
             }
 
             i = k + 1
@@ -1036,7 +1036,7 @@ pub class ClangDiagAdapter derives clang::DiagnosticConsumer {
         while i < msg.size() {
             var e = utf8_next(msg, i)
             var c = msg.data()[i]
-            out.push_str(msg[i..e])
+            out.push_string(msg[i..e])
             i = e
             if c != ('\x27' as u8) {
                 continue
@@ -1054,9 +1054,9 @@ pub class ClangDiagAdapter derives clang::DiagnosticConsumer {
             var name = msg[i..j].copy()
             var k    = builtin_for_cxx(name, "", "")
             if k == BuiltinKind::COUNT {
-                out.push_str(name)
+                out.push_string(name)
             } else {
-                out.push_str(builtin_info(k)->spelling)
+                out.push_string(builtin_info(k)->spelling)
             }
 
             out.push('\x27' as u8)

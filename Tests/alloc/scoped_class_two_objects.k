@@ -15,8 +15,8 @@ class Peer {
     }
 
     fn add(self, const s: string) {
-        self.text.push_str(s)
-        self.text.push_str(
+        self.text.push_string(s)
+        self.text.push_string(
             "........................................................",
         )
 

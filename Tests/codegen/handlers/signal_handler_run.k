@@ -18,7 +18,7 @@ fn on_signal(msg: *const u8, len: usize, signal: i32) -> ! {
 
 fn main() -> i32 {
     var m = "stop"
-    __builtin_signal(m.data(), m.size(), SIGNAL::SIGTERM)
+    __builtin_signal(m.data(), m.size(), SignalNumber::SIGTERM)
 }
 
 // --- lit wiring -----------------------------------------------------------

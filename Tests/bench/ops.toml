@@ -93,7 +93,7 @@ op = "one literal appended"
 timed = "100000 appends to an empty string with no reserve"
 cpp = "operator+=(const char*)"
 rust = "push_str(&str)"
-kairo = "push_str / +="
+kairo = "push_string / +="
 
 [[row]]
 id = "string.find"

@@ -2578,40 +2578,40 @@ extend EmitIR {
         var w    = f"{Speller::int_width(st)}"
         var sgn  = src->info()->is_signed()
         var body = ""
-        body.push_str(
+        body.push_string(
             u.copy() + " __kairo_bm = static_cast<" + u + ">(" + x + "); ",
         )
 
         if sgn {
-            body.push_str("bool __kairo_bn = " + x + " < 0; ")
-            body.push_str(
+            body.push_string("bool __kairo_bn = " + x + " < 0; ")
+            body.push_string(
                 "if (__kairo_bn) { __kairo_bm = static_cast<" + u + ">(0) - __kairo_bm; } ",
             )
         }
 
-        body.push_str(
+        body.push_string(
             "int __kairo_bs = " + w + " - __builtin_clzg(__kairo_bm, " + w + ") - 24; ",
         )
 
-        body.push_str(
+        body.push_string(
             "if (__kairo_bs > 0) { __kairo_bm = (__kairo_bm >> __kairo_bs | static_cast<" + u + ">(",
         )
 
-        body.push_str(
+        body.push_string(
             "(__kairo_bm & ((static_cast<" + u + ">(1) << __kairo_bs) - static_cast<" + u + ">(1))) != 0))",
         )
 
-        body.push_str(" << __kairo_bs; } ")
-        body.push_str(
+        body.push_string(" << __kairo_bs; } ")
+        body.push_string(
             fl.copy() + " __kairo_bf = static_cast<" + fl + ">(__kairo_bm); ",
         )
 
         if sgn {
-            body.push_str(
+            body.push_string(
                 "return static_cast<" + bf + ">(__kairo_bn ? -__kairo_bf : __kairo_bf);",
             )
         } else {
-            body.push_str("return static_cast<" + bf + ">(__kairo_bf);")
+            body.push_string("return static_cast<" + bf + ">(__kairo_bf);")
         }
 
         self._spell_shifts(

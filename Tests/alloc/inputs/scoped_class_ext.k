@@ -5,7 +5,7 @@ import inputs::scoped_class_rec::*
 
 extend Rec {
     pub fn fill_far(self) -> usize {
-        self.text.push_str(
+        self.text.push_string(
             "from another file .....................................................",
         )
 

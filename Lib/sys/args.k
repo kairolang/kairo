@@ -182,8 +182,8 @@ eval if defined!(__wasi__) {
             return
         }
 
-        var ptrs  = [usize]::with_len(count as usize)
-        var block = [u8]::with_len(size as usize)
+        var ptrs  = [usize]::with_size(count as usize)
+        var block = [u8]::with_size(size as usize)
         if unsafe wasi::args_get(
             unsafe (&ptrs[0] as unsafe *void as unsafe *unsafe *u8),
             unsafe &block[0],

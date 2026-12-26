@@ -87,8 +87,8 @@ fn main() -> i32 {
     w[3] += 1
     if w[3] != 9 { return 26 }
 
-    // with_len and resize: default elements are zero
-    var z = [i32]::with_len(4)
+    // with_size and resize: default elements are zero
+    var z = [i32]::with_size(4)
     if (z.size() != 4) || (z[3] != 0) { return 27 }
     z.resize(6)
     if (z.size() != 6) || (z[5] != 0) { return 28 }

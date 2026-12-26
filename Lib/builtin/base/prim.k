@@ -25,7 +25,7 @@ priv eval TEXT_BUF: usize = 24
 // their C++ spelling with a fixed-width type, so free overloads would
 // collide. Integers write right-aligned and the others left-aligned; all come
 // back as the TextRange of the bytes written. Every text but a non-ASCII
-// char's is ASCII, so `push_str` need not count it.
+// char's is ASCII, so `push_string` need not count it.
 // `word` is `v` for an unsigned type and `v as u64` for a signed one: the
 // hash of a signed value is that of its sign-extended bits.
 priv macro prim_int_core!(T, to_text, parse, word) {
@@ -143,7 +143,7 @@ priv macro prim_hash!(T) {
 }
 
 // `append_to` formats into a stack buffer and appends it with one
-// `push_block_` (ASCII text) or one `push_str` of a borrowed view: no
+// `push_block_` (ASCII text) or one `push_string` of a borrowed view: no
 // temporary string, no allocation beyond the destination's own growth. The
 // buffer is two TEXT_BUF long and the text lies in its first half, so a
 // read of TEXT_BUF bytes from the text's first byte stays inside it.
@@ -173,7 +173,7 @@ priv macro prim_text!(T) {
                 if T::ascii_text(self) {
                     out.push_block_((b + r.start) as *const u8, r.len)
                 } else {
-                    out.push_str(string::view_of_((b + r.start) as *const u8, r.len))
+                    out.push_string(string::view_of_((b + r.start) as *const u8, r.len))
                 }
             }
         }

@@ -193,7 +193,7 @@ fn map(m: {i32: string}) -> usize {
 // and one by a callee.
 @allocator(Arena)
 fn parts(b: Bag, w: [i32], x: [i32], y: [i32], z: [[i32]]) -> i32 {
-    b.name.push_str(text(1))
+    b.name.push_string(text(1))
     b.items.push(7)
     var made: [i32] = [1, 2, 3]
     w = made

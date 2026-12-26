@@ -1572,8 +1572,8 @@ pub class HeaderSet {
         var fp_close: [string]
         be->header_fp_pragmas(&fp_open, &fp_close)
         for *l in fp_open {
-            self._main.push_str(*l)
-            self._main.push_str("\n")
+            self._main.push_string(*l)
+            self._main.push_string("\n")
             self._main_locs.push(SourceRange::invalid())
             self._main_header.push(u32::MAX)
         }
@@ -1595,40 +1595,40 @@ pub class HeaderSet {
             last_i  = i as u32
             var guarded = self.is_guarded(i)
             if guarded {
-                self._main.push_str("#if ")
-                self._main.push_str(self.guards[i])
-                self._main.push_str("\n")
+                self._main.push_string("#if ")
+                self._main.push_string(self.guards[i])
+                self._main.push_string("\n")
                 self._main_locs.push(at)
                 self._main_header.push(i as u32)
             }
 
             if c {
-                self._main.push_str("extern \"C\" {\n")
+                self._main.push_string("extern \"C\" {\n")
                 self._main_locs.push(SourceRange::invalid())
                 self._main_header.push(i as u32)
             }
 
-            self._main.push_str("#include \"")
-            self._main.push_str(self.headers[i])
-            self._main.push_str("\"\n")
+            self._main.push_string("#include \"")
+            self._main.push_string(self.headers[i])
+            self._main.push_string("\"\n")
             self._main_locs.push(at)
             self._main_header.push(i as u32)
             if c {
-                self._main.push_str("}\n")
+                self._main.push_string("}\n")
                 self._main_locs.push(SourceRange::invalid())
                 self._main_header.push(i as u32)
             }
 
             if guarded {
-                self._main.push_str("#endif\n")
+                self._main.push_string("#endif\n")
                 self._main_locs.push(SourceRange::invalid())
                 self._main_header.push(i as u32)
             }
         }
 
         for *l in fp_close {
-            self._main.push_str(*l)
-            self._main.push_str("\n")
+            self._main.push_string(*l)
+            self._main.push_string("\n")
             self._main_locs.push(last_at)
             self._main_header.push(last_i)
         }

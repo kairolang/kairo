@@ -2935,8 +2935,8 @@ pub fn report_not_visible(sc:         *SemaContext,
     var is_prot   = t->vis == OverlayVisibility::Protected
 
     var msg = head.copy()
-    msg.push_str(overlay_target_hidden_why(t))
-    msg.push_str(tail)
+    msg.push_string(overlay_target_hidden_why(t))
+    msg.push_string(tail)
 
     var b = sc->diag->report(DiagID::R047E, at.start, msg.copy())
     b.first(at)

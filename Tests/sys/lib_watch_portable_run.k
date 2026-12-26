@@ -118,8 +118,8 @@ fn names(const log: [string], const s: string) -> bool {
 fn dump(const log: [string]) -> string {
     var s = ""
     for const l in log {
-        s.push_str(l)
-        s.push_str("; ")
+        s.push_string(l)
+        s.push_string("; ")
     }
 
     return s

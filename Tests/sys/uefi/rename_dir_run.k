@@ -18,7 +18,7 @@ import sys::os_str::*
 
 fn say(const s: string) {
     var line = s.copy()
-    line.push_str("\n")
+    line.push_string("\n")
     try {
         handle::write(handle::stdout(), OsStr::of(line).bytes())
     } catch {
@@ -30,10 +30,10 @@ fn names(const dir: string) -> string {
     var line = f"{dir}:"
     try {
         for e in fs::DirReader::open(OsStr::of(dir)) {
-            line.push_str(f" {to_string(e.name) ?? "?"}")
+            line.push_string(f" {to_string(e.name) ?? "?"}")
         }
     } catch {
-        line.push_str(" (failed)")
+        line.push_string(" (failed)")
     }
 
     return line

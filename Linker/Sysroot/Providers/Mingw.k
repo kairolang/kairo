@@ -347,7 +347,7 @@ pub class MingwProvider derives SysrootProvider {
     pub static fn dlltool(@inout args: [string]) -> i32 {
         // Pointers into args' own NUL-terminated bytes, or into keep's copy of
         // a view's; both outlive the call.
-        var keep:  [CStr]
+        var keep:  [CString]
         var cargv: llvm::SmallVector<kairo::std::ConstPtr<c_char>, 8>
         cargv.reserve(args.size())
         for var i: usize = 0; i < args.size(); ++i {

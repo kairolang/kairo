@@ -11,7 +11,7 @@ fn main() -> i32 {
     io::println(f"{name}{name}")
     var s = "ab"
     s += "cd"
-    s.push_str("é")
+    s.push_string("é")
     io::println(s)
     if s == "abcdé" { io::println("equal") }
     io::println(f"{s.size()} {s.codepoints()}")
