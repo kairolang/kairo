@@ -171,9 +171,9 @@ public:
         c.decl_len = decl_len;
         auto put = _by_loc.try_emplace(static_cast<uint64_t>(at), static_cast<uint32_t>(calls.size()));
         if (!put.second) {
-            // Two streams of one parse (the interface PCH's) each place
-            // their tokens in a file's bytes on their own: a location both
-            // gave to a closing token joins neither call.
+            // No two tokens of a parse have one location, across its streams
+            // too (TokenSink::separate). If two calls share one all the same,
+            // it says nothing about either
             calls[put.first->second].state |= 8;
             c.state |= 8;
         }

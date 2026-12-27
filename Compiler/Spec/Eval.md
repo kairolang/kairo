@@ -131,7 +131,7 @@ EVALCT-18 A float operation in an eval context gives the IEEE 754 result, with r
 
 EVALCT-19 An `f256` or `f512` operator, conversion or method gives in eval the bits that it gives at run time.
 
-EVALCT-20 An `f256` or `f512` method that reads text (`from_str`) is not evaluable (`SC189E`). A conversion between `f80` and `f256` or `f512` is `SC116E`.
+EVALCT-20 An `f256` or `f512` method that reads text (`from_string`) is not evaluable (`SC189E`). A conversion between `f80` and `f256` or `f512` is `SC116E`.
 
 EVALCT-21 No operation is refused for its value:
 
@@ -416,6 +416,8 @@ EVALCT-96 A condition in a function body that cannot be folded otherwise is left
 EVALCT-97 The condition of EVALCT-96 shall still be eval-able.
 
 EVALCT-98 A condition on a type parameter is decided for each instance.
+
+EVALCT-182 A condition `T impl I` has the answer that the bound `T impl I` has for the same instance. The visibility of the members of `T` counts in both.
 
 ##### 3.2.1.5 A branch in a class, module, interface or extension body
 

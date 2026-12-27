@@ -7,7 +7,9 @@
 ///                  and 64-bit code .bss is part of the file, as zeros:
 ///                  nothing else would clear it. 16-bit code gets a code
 ///                  segment of its own, start code that clears a .bss lying
-///                  below the image, and unreal mode (_flat16).
+///                  below the image, and unreal mode (_flat16). 16-bit code
+///                  with the library takes this script with no --image too,
+///                  and the output stays the ELF (LinkerOptions::flat16).
 ///     boot-sector  a 512-byte flat binary at 0x7C00, 0xAA55 in its last two
 ///                  bytes, for 16-bit code. Start code runs before the entry.
 ///     multiboot2   an ELF at 1 MiB whose first bytes are a Multiboot2
@@ -274,12 +276,15 @@ pub class ImageScript {
 
     // What no loader reads (notes, unwind tables, debug info) is dropped, or
     // lld appends it as orphan sections: to the file of a raw binary, and
-    // ahead of a Multiboot2 header. _end is where the image ends (the start
-    // code keeps the heap above it): .bss included, as lld's default layout
-    // defines it, unless the script set it first, as _flat16 does, whose
-    // .bss lies below the image.
-    priv static fn _discard() -> string {
-        return "  PROVIDE(_end = .);\n  /DISCARD/ : { *(.note*) *(.comment*) *(.eh_frame*) *(.debug*) *(" + abi_note_section_name() + ") }\n}\n"
+    // ahead of a Multiboot2 header. `debug` keeps the debug info, for a
+    // layout whose output can stay an ELF: it has no load address, so
+    // FlatImage leaves it out of a raw binary. _end is where the image ends
+    // (the start code keeps the heap above it): .bss included, as lld's
+    // default layout defines it, unless the script set it first, as _flat16
+    // does, whose .bss lies below the image
+    priv static fn _discard(debug: bool = false) -> string {
+        var dbg = if (debug) => ("") else => "*(.debug*) "
+        return "  PROVIDE(_end = .);\n  /DISCARD/ : { *(.note*) *(.comment*) *(.eh_frame*) " + dbg + "*(" + abi_note_section_name() + ") }\n}\n"
     }
 
     priv static fn _flat(const at: string, const entry: string, blk: bool) -> string {
@@ -373,7 +378,7 @@ pub class ImageScript {
         ) + " __bss_end = .; }\n"
         s += "  __kairo_stack_top = MIN(" + at + ", 0x7C00);\n"
         s += "  ASSERT(__bss_end + 0x2000 <= __kairo_stack_top, \"16-bit code's zero-initialized statics leave less than 8 KiB of stack under the image\")\n"
-        return s + ImageScript::_discard()
+        return s + ImageScript::_discard(true)
     }
 
     // The BIOS enters at 0000:7C00 or 07C0:0000 with the boot drive in DL

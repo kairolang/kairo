@@ -2760,15 +2760,16 @@ pub class TypeExport {
     /// Field `i` of `rd`, of type `ft`: `nsdmi` when the emitted field
     /// has a default member initializer (only its presence is mirrored; no
     /// expression is attached), `is_pub` its access, `align` its
-    /// `@align(N)` (0: none). Access is set before addDecl, which is where
-    /// clang reads it.
+    /// `@align(N)` (0: none), `packed` whether the field itself carries the
+    /// attribute. Access is set before addDecl, which is where clang reads it
     pub fn twin_field(self,
                       rd:     unsafe *clang::CXXRecordDecl,
                       ft:     clang::QualType,
                       nsdmi:  bool,
                       is_pub: bool,
                       align:  u64,
-                      i:      usize) {
+                      i:      usize,
+                      packed: bool = false) {
         var loc = clang::SourceLocation()
         var ist = if (nsdmi) => (clang::ICIS_ListInit) else => clang::ICIS_NoInit
         var unsafe *cf = clang::FieldDecl::Create(
@@ -2792,6 +2793,10 @@ pub class TypeExport {
         cf->setAccess(acc)
         if align > 1 {
             cf->addAttr(self._twin_aligned(align))
+        }
+
+        if packed {
+            cf->addAttr(clang::PackedAttr::CreateImplicit(&*self.cctx))
         }
 
         rd->addDecl(cf)
@@ -2855,13 +2860,21 @@ pub class TypeExport {
     }
 
     /// Complete `rd`, with the record's `@packed` / `@align(N)` as the
-    /// GNU attributes AttrFacts::record_attr writes.
+    /// GNU attributes AttrFacts::record_attr writes. `bases`: its bases are
+    /// packed too, as under `#pragma pack(1)`, which no attribute says
     pub fn twin_end(self,
                     rd:     unsafe *clang::CXXRecordDecl,
                     packed: bool,
-                    align:  u64) -> clang::QualType {
+                    align:  u64,
+                    bases:  bool = false) -> clang::QualType {
         if packed {
             rd->addAttr(clang::PackedAttr::CreateImplicit(&*self.cctx))
+        }
+
+        if bases {
+            rd->addAttr(
+                clang::MaxFieldAlignmentAttr::CreateImplicit(&*self.cctx, 8),
+            )
         }
 
         if align > 1 {
@@ -3033,6 +3046,20 @@ pub class TypeExport {
         *size  = (self.cctx->getTypeSizeInChars(q).getQuantity() as u64)
         *align = (self.cctx->getTypeAlignInChars(q).getQuantity() as u64)
         return *align != 0
+    }
+
+    /// Each field's offset in the record `q`, in bits, in declared order. PRE:
+    /// twin_measure answered for `q`
+    pub fn twin_offsets(self, q: clang::QualType, out: *[u64]) {
+        var unsafe *rd = q->getAsCXXRecordDecl()
+        if rd == &null {
+            return
+        }
+
+        var *rl = &self.cctx->getASTRecordLayout(rd->getDefinition())
+        for var i: u32 = 0; i < rl->getFieldCount(); ++i {
+            out->push(rl->getFieldOffset(i))
+        }
     }
 
     /// Silence this set's diagnostics while a twin is built and measured

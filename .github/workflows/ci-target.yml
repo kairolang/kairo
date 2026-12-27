@@ -477,5 +477,15 @@ jobs:
             results/*.log
           retention-days: 7
 
+      # ksys reports only the first line of a runtimes build's error; the compiler's text is in these logs
+      - name: Keep the logs of a sysroot that failed to build
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ksys-failed-${{ inputs.target }}-${{ matrix.shard }}
+          path: build/lit-external/*/lit-kairo-cache/sysroot/stage/*.failed/log
+          if-no-files-found: ignore
+          retention-days: 7
+
       - name: Judge shard
         run: python3 Scripts/ci/gate.py results --expect 1 --report "$GITHUB_STEP_SUMMARY"

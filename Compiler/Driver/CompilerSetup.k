@@ -640,8 +640,9 @@ extend CompilerInstance {
 
     /// A command-line input is Kairo code: a `.k` file, or an object or
     /// archive carrying the ABI note. Read off the invocation, so it can be
-    /// asked before the inputs are planned (_check_supported_target).
-    prot fn _inputs_name_kairo(self) -> bool {
+    /// asked before the inputs are planned (_check_supported_target). Without
+    /// `objects`, a `.k` file alone
+    prot fn _inputs_name_kairo(self, objects: bool = true) -> bool {
         var *inv = self.invocation()
         for var i: usize = 0; i < inv->input_files.size(); ++i {
             var k = classify_input(inv->input_files[i], inv->input_lang(i))
@@ -649,7 +650,7 @@ extend CompilerInstance {
                 return true
             }
 
-            if k.cls == InputClass::LinkInput && self._facts(k.path).note {
+            if objects && k.cls == InputClass::LinkInput && self._facts(k.path).note {
                 return true
             }
         }
@@ -716,6 +717,24 @@ extend CompilerInstance {
 
         self.invocation()->linker.no_crt          = true
         self.invocation()->linker.no_default_libs = true
+        // lld's own layout starts at 4 MiB, and the library names its statics
+        // with 16-bit addresses, so a program that names no layout takes the
+        // flat one (the words of --pkg-config, not read yet, can name one).
+        // All of the library is more code than the 64 KiB segment holds, so
+        // what the program does not use goes at every -O level. A link of
+        // objects alone is laid out as the command line says, so -c leaves the
+        // sections of its object as a script for them expects
+        var *lk = &self.invocation()->linker
+        lk->flat16 = self._x86_code16()
+            && !lk->compile_only
+            && !self.invocation()->pp.no_builtins
+            && self._inputs_name_kairo(false)
+            && (lk->image == "flat"
+                || !lk->names_layout() && self.invocation()->target.pkg_config.is_empty())
+        if lk->flat16 && lk->f_gc_sections == -1 {
+            lk->f_gc_sections = 1
+        }
+
         // Linked at a fixed address, with no loader to relocate it.
         var *tg = &self.invocation()->target
         if tg->pic_level == 0 && self.invocation()->codegen.f_pic == -1 {

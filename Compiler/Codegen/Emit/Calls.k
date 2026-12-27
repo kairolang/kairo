@@ -51,7 +51,6 @@ import AST::Kind::TypeKind::TypeKind
 import AST::LangItems::{
     LowerTargets,
     PreambleHelper,
-    WellKnownDecls,
     cxx_root_name,
 }
 import AST::Node::Base::{
@@ -97,6 +96,8 @@ import AST::Node::Expressions::{
 }
 import AST::Node::PrimaryExpressions::{
     ChainExpr,
+    FloatingLiteralExpr,
+    IntegerLiteralExpr,
     NamedIdentExpr,
     NullLiteralExpr,
 }
@@ -134,10 +135,6 @@ import Codegen::Plan::EmitPlan::{
 }
 import Codegen::Spell::Spell::Speller
 import Location::SourceRange::SourceRange
-import Sema::Foreign::MacroConst::CTypes::{
-    c_alias_value,
-    expr_written_type,
-}
 import Sema::Resolve::ConversionHop::ConversionHop
 import Support::NullAddr::is_null_addr
 import Token::TokenKind::TokenKind
@@ -2177,15 +2174,14 @@ extend EmitIR {
         return Speller::cxx_param_spelling(f, p)
     }
 
-    /// The imported by-value parameter's own C++ spelling when argument `a`
-    /// must be cast to it, or "". OverloadResolution takes an alias
-    /// parameter (ParamDecl::cxx_int_alias / cxx_float_alias) over its
-    /// same-width twin for a `usize` / `isize` where size_t is the alias of
-    /// its width (Darwin's `unsigned long`), and for a value written with a
-    /// std::ctypes alias (`ctypes::longlong` on 64-bit Linux,
-    /// CTypes::c_alias_value). The argument converted to the Kairo type of
-    /// the parameter would be the natural spelling (`long` there), and C++
-    /// would call the other overload.
+    /// The C++ type that argument `a` is cast to for the imported parameter
+    /// `p`, or "" for no cast: the parameter's own type, or `T` for a `T &&`.
+    /// An alias parameter (ParamDecl::cxx_int_alias / cxx_float_alias) has the
+    /// Kairo type of its same-width twin: `long long` is i64 on 64-bit Linux,
+    /// `long` is i32 on Windows. An argument converted to that Kairo type is
+    /// spelled as the twin, and C++ could call another overload than the one
+    /// OverloadResolution took, such as a template `(T, T)`, or find the call
+    /// ambiguous
     priv fn _c_alias_spelling(self, f: *FunctionDecl?, p: *ParamDecl?, a: *Expr?) -> string {
         // A clang builtin has one signature (and spells size_t `__size_t`,
         // which names nothing in the TU).
@@ -2201,23 +2197,29 @@ extend EmitIR {
             return ""
         }
 
-        if !self._size_is_alias(unwrap!(a)) {
-            var *gs = unwrap!(self._cg->tu)->global_scope
-            var wk: *WellKnownDecls? = if (!is_null_addr(gs)) => (gs->well_known()) else => &null
-            if !c_alias_value(wk, expr_written_type(a)) {
-                return ""
-            }
+        // a class, an enum and a literal get no cast to the C type here
+        var *x     = unwrap!(strip_unsafe(a))
+        var *have? = Speller::strip_ref(a->type_)
+        if !isa_and_present<BuiltinType>(have)
+            || isa<IntegerLiteralExpr>(x)
+            || isa<FloatingLiteralExpr>(x) {
+            return ""
         }
 
-        // A reference parameter binds its own type; only a value is cast.
         var sp = Speller::cxx_param_spelling(f, p)
-        for var j: usize = 0; j < sp.size(); ++j {
-            if sp.data()[j] == ('&' as u8) || sp.data()[j] == ('*' as u8) {
-                return ""
-            }
+        if !sp.ends_with("&&") {
+            return sp
         }
 
-        return sp
+        // An object of the parameter's Kairo type goes as it is: cast to
+        // `T &&` it would be handed over as one the callee may change, and
+        // cast to `T` it would be a copy. Any other argument is converted
+        if have == Speller::strip_ref(p->type_)
+            && (x->is_lvalue() || isa_and_present<CXXRValueRefType>(canon_unqual(a->type_))) {
+            return ""
+        }
+
+        return sp[0..sp.size() - 2].copy()
     }
 
     /// Argument `a` of call `n`, at place `k` of its callee's parameters
@@ -2323,26 +2325,6 @@ extend EmitIR {
         }
 
         return "static_cast<" + self._spell.type_specifier(p->type_, inst) + ">("
-    }
-
-    /// `a` is a `usize` / `isize` on a target where size_t / ptrdiff_t is
-    /// not the natural C type of its width (target.usize_is_fixed): there
-    /// the conversion to the parameter's Kairo type does not spell it.
-    priv fn _size_is_alias(self, a: *Expr) -> bool {
-        var *at? = canon_unqual(a->type_)
-        if at == &null || !isa<BuiltinType>(at) {
-            return false
-        }
-
-        var k = cast<BuiltinType>(at)->builtin
-        if k != BuiltinKind::USize && k != BuiltinKind::ISize {
-            return false
-        }
-
-        var *ci = self._cg->ctx->ci
-        return !is_null_addr(ci)
-            && !(if (k == BuiltinKind::ISize) => (ci->target.isize_is_fixed)
-                 else => ci->target.usize_is_fixed)
     }
 
     /// Element `k` of a type pack's run. Under an instance a forwarding

@@ -1491,7 +1491,7 @@ EXPR-429 A value of any class is `SC245E` at a C `...` tail, because the tail ha
 
 EXPR-430 The error of EXPR-429 gives this advice:
 
-a. For a `CStr`, the program passes `.c_ptr()`.
+a. For a `CString`, the program passes `.c_ptr()`.
 
 b. For a class with one implicit conversion to a pointer, the program writes that conversion, as in `as *const T`.
 
@@ -1653,6 +1653,21 @@ EXPR-475 A candidate stays viable when deduction does not bind an imported templ
 ##### 3.3.2.1 Ranks and tiebreaks
 
 EXPR-476 The rank of a candidate is the worst of the ranks of its arguments.
+
+Among the candidates of the best rank, one candidate can remove another before the tiebreaks. It does so when it takes every argument at least as well as the other, and one argument better (`_args_better`, `_unbeaten` / `TieOrder`, `_winners`).
+
+The comparison of one argument is its rank, then the tiebreaks of reference kind, integer, pointer conversion and float literal. The implicit object is an argument when both candidates are methods of one declaring type, or a method and a free operator. An argument whose rank waits for an instance is not compared.
+
+These candidates never remove another (`_surely_callable`):
+
+a. A deleted candidate.
+b. A candidate that the use site has no access to.
+c. A candidate with an `@inout` parameter whose argument lacks the `&` marker.
+d. A candidate that copies an array.
+
+When every viable candidate is imported, ranks are those of C++ (`CxxRank`): identity and qualification, promotion, conversion, then a user conversion, then ellipsis. The worst of them is taken first. If the C++ ranks leave a tie, the Kairo ranks decide.
+
+At an imported callee an untyped integer literal prefers its own C type. That type is `int`, and `long` for a value past `int`. A based literal of at least 2^31 and less than 2^32 prefers `unsigned`.
 
 EXPR-477 Before the compiler ranks candidates, hiding removes base methods (see KS-TYP-0008 1.0-w01 3.1.2).
 

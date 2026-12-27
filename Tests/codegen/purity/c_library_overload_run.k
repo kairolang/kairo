@@ -45,4 +45,4 @@ fn main() -> i32 {
 // RUN: %t.o2.exe | %FileCheck %s
 // CHECK:      exact 0 8
 // CHECK-NEXT: literal 2
-// CHECK-NEXT: same width 2
+// CHECK-NEXT: same width 0

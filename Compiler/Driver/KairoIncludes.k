@@ -43,6 +43,7 @@ import Codegen::Backend::SemaAgreeReport::AgreeFinding
 import Codegen::Debug::NameMap::DebugNameIndex
 import Codegen::Sink::TokenSink::{
     AgreeSite,
+    StreamPlaces,
     TokenSink,
 }
 import Interop::Clang::ClangLocMap::ClangLocMap
@@ -67,8 +68,9 @@ pub class DriverIncludeSource derives KairoIncludeSource {
 
     priv var _locmap: unsafe *ClangLocMap             = &null ///< owned; this host TU's
     priv var _bound:  unsafe *clang::CompilerInstance = &null
-    priv var _sinks:  [*TokenSink]                            ///< owned; this host TU's
-    priv var _seen:   IncludedDecls                           ///< this host TU's
+    priv var _sinks:  [*TokenSink] ///< owned; this host TU's
+    priv var _seen:   IncludedDecls ///< this host TU's
+    priv var _places: StreamPlaces ///< this host TU's (IncludeEmitter::agree)
     /// The records of `agree`, on the Kairo side and in its order, and for
     /// each the context of the file whose stream wrote it.
     priv var _agree_sites: [AgreeSite]
@@ -154,7 +156,10 @@ pub class DriverIncludeSource derives KairoIncludeSource {
 
         var ksize = (self._ksm->get_file_size(kfid) as u32)
         var em    = IncludeEmitter()
-        em.agree = self.agree != &null
+        if self.agree != &null {
+            em.agree = &self._places
+        }
+
         var before = self._sinks.size()
         if !em.emit(
             ci,
@@ -265,6 +270,7 @@ pub class DriverIncludeSource derives KairoIncludeSource {
 
         self._sinks.clear()
         self._seen.clear()
+        self._places.clear()
         self._bound = &null
     }
 

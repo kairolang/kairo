@@ -434,6 +434,13 @@ extend CompilerInstance {
         }
 
         var *ci = self.invocation()
+        // clang's outline atomics call helpers of libgcc or compiler-rt, which a
+        // link without the default libraries does not have
+        if ci->linker.no_libs() && llvm::Triple(kairo::sref(self._effective_triple())).isAArch64() {
+            extra.push("-target-feature")
+            extra.push("-outline-atomics")
+        }
+
         if LowerTargets::crash_traps(
             ci->lang.freestanding,
             ci->target.no_os(),
@@ -1658,8 +1665,8 @@ extend CompilerInstance {
     /// (_bare_metal), x86 UEFI, and Linux on the arches whose exit
     /// free_start.c has; aarch64, riscv64 and loongarch64 UEFI enter at
     /// uefi_start.c, which does the same. Not with an --entry of the
-    /// program's own, nor with --no-oslib, nor in 16-bit code outside
-    /// --image=flat.
+    /// program's own, nor with --no-oslib, nor in 16-bit code outside the
+    /// flat layout (--image=flat, LinkerOptions::flat16)
     prot fn _free_start_dir(self) -> string {
         var *inv = self.invocation()
         if !self._freestanding() || !inv->linker.no_crt || !inv->pp.searches_root(OS_ROOT) {
@@ -1670,10 +1677,10 @@ extend CompilerInstance {
             return ""
         }
 
-        // 16-bit code reaches its statics with 16-bit addresses: only a flat
-        // image puts the start code's below 64 KiB, and a boot sector's 510
-        // bytes have no room for it
-        if self._x86_code16() && inv->linker.image != "flat" {
+        // 16-bit code reaches its statics with 16-bit addresses: only the
+        // flat layout puts the start code's below 64 KiB, and a boot sector's
+        // 510 bytes have no room for it
+        if self._x86_code16() && inv->linker.image != "flat" && !inv->linker.flat16 {
             return ""
         }
 

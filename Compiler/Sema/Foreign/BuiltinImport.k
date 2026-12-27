@@ -490,7 +490,7 @@ pub class BuiltinImport {
                 fpt->getParamType(i as u32),
             )
 
-            spells.push(ti->spelling(fpt->getParamType(i as u32)))
+            spells.push(ti->param_spelling(fpt->getParamType(i as u32)))
 
             params.push(kp)
         }

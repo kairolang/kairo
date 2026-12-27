@@ -376,12 +376,32 @@ pub class ZstWalk {
 /// canonical record type's twin and its POD-uncertainty, so a type named
 /// twice in one class (a base and a field) is one clang record, as it is
 /// one class in the emitted C++. Never kept past the query.
+///   pack    the record whose twin's fields each carry `packed` themselves;
+///           null for a twin as the class is emitted
+///   wide    a tuple has a twin too, and a record with a bit-field is a blob of
+///           the size the compiler gives it
 pub class TwinMemo {
     pub var keys: [*Type]
     pub var qs:   [clang::QualType]
     pub var unc:  [u8]
+    pub var pack: *Type?            = null
+    pub var wide: bool              = false
 
     fn TwinMemo(self) = default
+}
+
+/// A record as clang lays it out: its size, its alignment, and its fields'
+/// offsets in bits
+pub class TwinLayout {
+    pub var size:  u64   = 0
+    pub var align: u64   = 0
+    pub var offs:  [u64]
+
+    pub fn TwinLayout(self) = default
+
+    pub fn same(const self, const o: Self) -> bool {
+        return self.size == o.size && self.align == o.align && self.offs == o.offs
+    }
 }
 
 /// The field `f` is not public to C++: code outside its record cannot
@@ -2876,6 +2896,192 @@ pub class EnumLayoutQuery {
         return false
     }
 
+    /// A packed record of one byte and the field `f`, whose type has the twin
+    /// `ft`, `f` packed itself when `pack`. Null where the type has none
+    priv fn _twin_member(self,
+                         tx:   *TypeExport,
+                         ft:   clang::QualType,
+                         f:    *Declarations::FieldDecl,
+                         pack: bool) -> clang::QualType {
+        if ft.isNull() {
+            return ft
+        }
+
+        var unsafe *rd = tx->twin_begin(false)
+        tx->twin_field(
+            rd,
+            tx->twin_scalar(self.sc->builtin(BuiltinKind::U8)),
+            true,
+            true,
+            0,
+            0,
+        )
+
+        tx->twin_field(rd, ft, true, true, AttrFacts::align_of(f), 1, pack)
+        return tx->twin_end(rd, true, 0)
+    }
+
+    /// The first base of the packed class `pat`, laid out as `c`, that clang
+    /// leaves at its alignment, or null. The Itanium layout packs no base, the
+    /// Microsoft one each. A base whose layout is not known is passed over
+    priv fn _unpacked_base(self, c: *Type, pat: *Decl, inst: bool) -> *Declarations::InheritEdge? {
+        var *cd? = dyn_cast<Declarations::ClassDecl>(pat)
+        if cd == &null || self.sc->ms_abi() {
+            return &null
+        }
+
+        for var i: usize = 0; i < cd->derives_list.size(); ++i {
+            var *e = cd->derives_list.get(i)
+            if is_null_addr(e) || is_null_addr(e->base) {
+                continue
+            }
+
+            var *bt? = if (inst) => (self._field_type_in(c, e->base)) else => (e->base)
+            var *rec? = if (bt != &null) => (canon_unqual(unwrap!(bt)->canonical)) else => &null
+            var lay   = TwinLayout()
+            if rec != &null
+                && isa<RecordType>(rec)
+                && self._twin_layout(unwrap!(rec), &lay, true)
+                && lay.align > 1 {
+                return e
+            }
+        }
+
+        return &null
+    }
+
+    /// SC518W at the first field of the `@packed` record `t` that clang leaves
+    /// at its type's alignment on this target: `packed` on the class does not
+    /// reach a field of non-POD class type, `packed` on the field does, and
+    /// the packed layout named is that one. The Darwin and Microsoft layouts
+    /// pack every field, so nothing is said there; a base is named before any
+    /// field (_unpacked_base). Once per record; for a generic one once per
+    /// instance, `inst_at` the use that made it
+    pub fn report_unpacked(self, t: *Type, inst_at: SourceRange) {
+        var *c? = canon_unqual(t)
+        var *d? = if (c != &null && isa<RecordType>(c)) => (cast<RecordType>(c)->decl) else => &null
+        var *pat? = NameLookup::representative(decl_pattern(d))
+        if pat == &null || !AttrFacts::is_packed(pat) {
+            return
+        }
+
+        // a partial specialization has fields of its own, which no twin has
+        var inst           = decl_is_instance(d)
+        var bound: [*Type]
+        if inst && self.tu.instance_body(unwrap!(c), &bound) != pat {
+            return
+        }
+
+        var real = TwinLayout()
+        var full = TwinLayout()
+        var known = self._twin_layout(unwrap!(c), &real, true)
+            && self._twin_layout(unwrap!(c), &full, true, true)
+        if known && real.same(full) {
+            return
+        }
+
+        var rec = self.tu.str(t)
+        var *e? = self._unpacked_base(unwrap!(c), unwrap!(pat), inst)
+        if e != &null {
+            var base = self.tu.str(e->base)
+            self._unpacked_at(
+                e->range,
+                f"base '{base}'",
+                "a base class keeps its alignment here",
+                "Windows (msvc) packs a base; macOS, Linux, FreeBSD, Windows (gnu), WebAssembly and UEFI do not",
+                f"hold it as an array field, which is packed on every target: '[{base}; 1]'",
+                rec,
+                &real,
+                &full,
+                known,
+                inst_at,
+            )
+
+            return
+        }
+
+        var fields = self._twin_fields_of(pat)
+        for var i: usize = 0; i < fields.size(); ++i {
+            var *f = fields[i]
+            if is_null_addr(f) || f->is_static() || f->is_anonymous_union || f->type_ == &null {
+                continue
+            }
+
+            var *ft? = if (inst) => (self._field_type_in(unwrap!(c), f->type_)) else => (f->type_)
+            ft = if (ft != &null) => (canon_unqual(unwrap!(ft)->canonical)) else => &null
+            var kept = TwinLayout()
+            var want = TwinLayout()
+            if ft == &null
+                || !self._twin_layout(unwrap!(ft), &kept, true, false, f)
+                || !self._twin_layout(unwrap!(ft), &want, true, true, f)
+                || kept.same(want) {
+                continue
+            }
+
+            self._unpacked_at(
+                f->range,
+                f"field '{decl_name(f, self.sc->ctx)}'",
+                "a field of record type keeps its alignment here",
+                "macOS and Windows (msvc) pack such a field; Linux, FreeBSD, Windows (gnu), WebAssembly and UEFI do not",
+                f"an array is packed on every target: '[{self.tu.str(f->type_)}; 1]'",
+                rec,
+                &real,
+                &full,
+                known,
+                inst_at,
+            )
+
+            return
+        }
+    }
+
+    /// The report of report_unpacked at `at`, where `who` stands in the record
+    /// `rec`, laid out as `real` and packed as `full` where both are `known`.
+    /// `why` labels it, `which` names the targets, `way` the spelling that is
+    /// packed on all of them
+    priv fn _unpacked_at(self,
+                         at:          SourceRange,
+                         const who:   string,
+                         const why:   string,
+                         const which: string,
+                         const way:   string,
+                         const rec:   string,
+                         real:        *TwinLayout,
+                         full:        *TwinLayout,
+                         known:       bool,
+                         inst_at:     SourceRange) {
+        var how = f"the size of '{rec}' is not known here"
+        if known && real->size != full->size {
+            how = f"'{rec}' is {real->size} bytes; packed, it would be {full->size}"
+        } else if known && real->align != full->align {
+            how = f"'{rec}' is aligned to {real->align}; packed, it would be aligned to {full->align}"
+        } else if known {
+            var k: usize = 0
+            while real->offs[k] == full->offs[k] {
+                k += 1
+            }
+
+            how = f"'{rec}' has a field at offset {real->offs[k] / 8}; packed, that field would be at {full->offs[k] / 8}"
+        }
+
+        var b = self.sc->diag->report(
+            DiagID::SC518W,
+            at.start,
+            f"{who} is not packed on this target: {how}",
+        )
+
+        b.first(at, why)
+        if inst_at.start.is_valid() {
+            b.note(inst_at.start, f"'{rec}' is instantiated here")->child_first(
+                inst_at,
+            )
+        }
+
+        b.note(which)
+        b.note(way)
+        b.emit()
+    }
+
     /// The header sets a twin may be built in, best first: the asking TU's
     /// own (it names what the record's C++ parts need), the record's TU's,
     /// then the nearest one through the asking TU's imports: a file with
@@ -2942,7 +3148,28 @@ pub class EnumLayoutQuery {
     /// size_of for a record _needs_twin names: its twin's clang layout, in
     /// the first set that can spell every part of it.
     priv fn _twin_size(self, c: *Type, size: *u64, align: *u64) -> bool {
-        var sets = self._twin_sets(cast<RecordType>(c)->decl)
+        var lay = TwinLayout()
+        if !self._twin_layout(c, &lay) {
+            return false
+        }
+
+        *size  = lay.size
+        *align = lay.align
+        return true
+    }
+
+    /// _twin_size with the fields' offsets. `wide`: TwinMemo::wide. `pack`: as if each field of `c` were
+    /// packed itself. `member`, a field of type `c`: the layout of a packed
+    /// record of one byte and that field, which tells whether clang packs it
+    priv fn _twin_layout(self,
+                         c:      *Type,
+                         out:    *TwinLayout,
+                         wide:   bool                     = false,
+                         pack:   bool                     = false,
+                         member: *Declarations::FieldDecl? = null) -> bool {
+        var *at? = if (member != &null) => (unsafe (member as *Decl))
+                   else => (cast<RecordType>(c)->decl)
+        var sets = self._twin_sets(at)
         for var i: usize = 0; i < sets.size() && i < 3; ++i {
             var unsafe *hs = sets[i]
             if hs == &null || !hs->alive() {
@@ -2960,9 +3187,22 @@ pub class EnumLayoutQuery {
             var tx   = TypeExport(cctx, hs->sema(), unsafe (hs as unsafe *void))
             var was  = tx.twin_quiet(true)
             var memo = TwinMemo()
-            var unc  = false
-            var q    = self._twin_type(&tx, c, &memo, 0, &unc)
-            var ok   = (!q.isNull()) && tx.twin_measure(q, size, align)
+            memo.wide = wide
+            if pack && member == &null {
+                memo.pack = c
+            }
+
+            var unc = false
+            var q   = self._twin_type(&tx, c, &memo, 0, &unc)
+            if member != &null {
+                q = self._twin_member(&tx, q, unwrap!(member), pack)
+            }
+
+            var ok = (!q.isNull()) && tx.twin_measure(q, &out->size, &out->align)
+            if ok {
+                tx.twin_offsets(q, &out->offs)
+            }
+
             tx.twin_quiet(was)
             if ok {
                 return true
@@ -3066,7 +3306,12 @@ pub class EnumLayoutQuery {
             return self._twin_blob(tx, c)
         }
 
-        return self._twin_record(tx, c, memo, depth, unc)
+        var q = self._twin_record(tx, c, memo, depth, unc)
+        if q.isNull() && memo->wide && AttrFacts::has_bitfield(pat) && !AttrFacts::is_packed(pat) {
+            return self._twin_blob(tx, c)
+        }
+
+        return q
     }
 
     /// A non-POD blob of `c`'s size and alignment (an ADT, a `T?`).
@@ -3132,7 +3377,8 @@ pub class EnumLayoutQuery {
         var *sd? = dyn_cast<Declarations::StructDecl>(pat)
         var *cd? = dyn_cast<Declarations::ClassDecl>(pat)
         var *ud? = dyn_cast<Declarations::UnionDecl>(pat)
-        if sd != &null && (sd->adt_of != &null || sd->tuple_arity > 0 || sd->is_adt_payload) {
+        if sd != &null
+            && (sd->adt_of != &null || (sd->tuple_arity > 0 && !memo->wide) || sd->is_adt_payload) {
             return clang::QualType()
         }
 
@@ -3162,6 +3408,9 @@ pub class EnumLayoutQuery {
                 var *bt? = e->base
                 if inst {
                     bt = self._type_at(pat, args, e->base)
+                    if bt == &null && self.instances {
+                        bt = self._field_type_in(c, e->base)
+                    }
                 }
 
                 var bunc = false
@@ -3191,16 +3440,18 @@ pub class EnumLayoutQuery {
             tx->twin_virtual(rd)
         }
 
-        var fields        = self._twin_fields_of(pat)
-        var payload       = sd != &null && sd->is_adt_payload
-        var first         = true
-        var n:      usize = 0
+        var fields          = self._twin_fields_of(pat)
+        var payload         = sd != &null && sd->is_adt_payload
+        var first           = true
+        var own_align       = false
+        var n:        usize = 0
         for var i: usize = 0; i < fields.size(); ++i {
             var *f = fields[i]
             if is_null_addr(f) || f->is_static() {
                 continue
             }
 
+            own_align = own_align || AttrFacts::align_of(f) > 1
             var ft  = clang::QualType()
             var fu  = false
             var nsd = false
@@ -3219,6 +3470,9 @@ pub class EnumLayoutQuery {
                 var *t? = f->type_
                 if inst {
                     t = self._type_at(pat, args, f->type_)
+                    if t == &null && self.instances {
+                        t = self._field_type_in(c, f->type_)
+                    }
                 }
 
                 // a wrapped zero-sized member overlaps its neighbours and
@@ -3258,7 +3512,16 @@ pub class EnumLayoutQuery {
                 any_unc = true
             }
 
-            tx->twin_field(rd, ft, nsd, pub_ != 0, AttrFacts::align_of(f), n)
+            tx->twin_field(
+                rd,
+                ft,
+                nsd,
+                pub_ != 0,
+                AttrFacts::align_of(f),
+                n,
+                memo->pack == c,
+            )
+
             n += 1
         }
 
@@ -3271,7 +3534,14 @@ pub class EnumLayoutQuery {
             tx->twin_user_dtor(rd)
         }
 
-        var q = tx->twin_end(rd, packed, AttrFacts::align_of(pat))
+        // `#pragma pack(1)` packs a base too, but takes a field's own
+        // `@align` with it: such a class has no packed twin
+        var bases = memo->pack == c && cd != &null && cd->derives_list.size() > 0
+        if bases && own_align {
+            return clang::QualType()
+        }
+
+        var q = tx->twin_end(rd, packed, AttrFacts::align_of(pat), bases)
         if q.isNull() {
             return q
         }
@@ -3631,6 +3901,16 @@ pub class EnumLayoutQuery {
 
         var q = EnumLayoutQuery(self.sc)
         q.instances = true
+        if AttrFacts::is_packed(e->primary) {
+            // instance_walk answers nothing for a pattern with an attribute
+            if e->depth == 0 {
+                return false
+            }
+
+            q.report_unpacked(unwrap!(t), e->use_at)
+            return true
+        }
+
         var w = ZstWalk()
         if !q.instance_walk(unwrap!(t), &w) {
             return true

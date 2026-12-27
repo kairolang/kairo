@@ -71,6 +71,7 @@ import Codegen::Backend::SemaAgreeReport::AgreeFinding
 import Codegen::Plan::EmitPlan::EmitPlan
 import Codegen::Sink::TokenSink::{
     AgreeSite,
+    StreamPlaces,
     TokenSink,
 }
 import Diagnostic::BufferedDiagSink::BufferedDiagSink
@@ -341,9 +342,13 @@ pub class InterfacePCH {
             return false
         }
 
+        var places = StreamPlaces()
         for var i: usize = 0; i < self._ctxs.size(); ++i {
             var em = IncludeEmitter()
-            em.agree = self.agree != &null
+            if self.agree != &null {
+                em.agree = &places
+            }
+
             if !em.emit(
                 unsafe &ci,
                 self._locmap,

@@ -46,7 +46,8 @@ class Project:
     def put(self, rel, text):
         path = os.path.join(self.root, rel)
         os.makedirs(os.path.dirname(path), exist_ok=True)
-        with open(path, "w") as f:
+        # LF on every host: the disk has the bytes the buffers send
+        with open(path, "w", newline="\n") as f:
             f.write(text)
 
     def codes(self, rel):

@@ -292,6 +292,8 @@ IFACE-66 `interface F impl X` is `S087E`, with a fix-it that replaces `impl` by 
 
 IFACE-67 The removal of a single member, as in `X - fn goo`, is `S086E`: requirements come and go by whole interface.
 
+IFACE-121 Every member of an interface is `pub`. `priv` or `prot` on a member, or on a group of members, is `S122E`. A written `pub` has no effect.
+
 #### 3.2.3 Composition
 
 IFACE-68 An operand interface is composed before the interface that names it, and a cycle is `SC164E`.

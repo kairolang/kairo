@@ -111,7 +111,7 @@ GENERIC-24 The error for an operator or a conversion names what grants it.
 
 GENERIC-25 The rule that `===` compares pointees never applies through `T`.
 
-GENERIC-26 An f-string hole uses the `repr` of the bounds, and then an `op as` of the bounds that returns `string`. With neither, the hole is deferred, and each instance selects its formatter (see KS-TLC-0017 1.0-w01 3.2).
+GENERIC-26 An f-string hole uses the requirement of the bounds that has the name and signature `Repr` declares, and then the one `ToString` declares. With neither, the hole is deferred, and each instance selects its formatter (see KS-TLC-0017 1.0-w01 3.2).
 
 GENERIC-27 An instance with no formatter for a deferred hole is `SC081E` at the use that makes the instance (see 3.3.3).
 
@@ -589,7 +589,7 @@ GENERIC-172 A deferred f-string hole is checked at each live instance, also unde
 
 GENERIC-173 An instance whose hole of GENERIC-172 has no formatter is `SC081E` at the use that makes the instance.
 
-GENERIC-174 An instance whose `const` value has a `repr` or an `op as` with a mutable `self` is `SC063E` at the use that makes the instance.
+GENERIC-174 A `repr` or an `op as` to `string` that does not fit its interface is `SC162E` at the use that makes the instance.
 
 GENERIC-175 A failing instance is reported once. A second use of it, or a second chain that reaches it, reports nothing.
 
@@ -661,6 +661,10 @@ GENERIC-189 The `impl` bounds of a generic constructor, as in `pub fn <S impl By
 
 GENERIC-190 The `impl` bounds of an extension, in its parameter list or in its `requires` clause, are checked at every instance of one of its members. A receiver that does not meet one is `SC162E` at the use, with a note on the bound.
 
+GENERIC-242 The value conditions in the `requires` clause of an extension belong to each of its members. A member whose condition is false for the receiver is not viable for that receiver. No conformance, copy or implicit conversion comes from such a member.
+
+GENERIC-243 A use that finds only a member that is not viable by GENERIC-242 is an error. It is `SC153E` for a call by name and for an `op as` cast, and `SC300E` for an operator and for a static use.
+
 GENERIC-191 An instance of a generic operator is an instantiation site, as the instance of a call is.
 
 GENERIC-192 A translation unit that uses an instance that another translation unit made live checks its bounds again, against its own imports (see KS-GEN-0003 1.0-w01 3.1).
@@ -678,6 +682,8 @@ By GENERIC-193, `requires T impl I` beside `requires !(T impl I)` never tie. Nei
 GENERIC-194 An inline bound counts as a conjunct of the clause, so a failed `<T impl I>` counts the same.
 
 GENERIC-195 An undecided clause leaves the candidate viable.
+
+Sema decides the `sizeof` of a builtin type, a pointer, an array, a plain struct, a class and an enum without payloads. It leaves open the `sizeof` of a class with a base and of a generic instance that is not zero-sized. It also leaves open the `sizeof` of an enum with payloads and of a C++ type.
 
 GENERIC-196 When the clause is the only thing against the one viable candidate, the candidate stays selected. The check of the instance reports it, as `SC162E` or `SC300E`.
 

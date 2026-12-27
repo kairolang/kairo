@@ -11173,3 +11173,39 @@ group = "calls"
 
     [SC517.N]
     explain = "Points at the template that takes the argument better, and at the overload the call selects."
+
+[SC518]
+brief = "a field that '@packed' does not pack on this target"
+group = "attributes"
+
+    [SC518.W]
+    explain = """
+    # a field that '@packed' does not pack on this target
+
+    `@packed` lays the fields of a record out back to back. on Linux, FreeBSD, Windows (gnu),
+    WebAssembly and UEFI that does not reach a field whose type is itself a record: a struct, a
+    class, a nullable, an enum with payloads, a tuple, a `string`. such a field keeps the
+    alignment of its type there, so the record is larger than its fields. macOS and Windows
+    (msvc) pack it. a file or a network message read through the record is read at the wrong
+    offsets on the targets that do not. an array, a packed record, a struct of a C header and a
+    class of such structs with no constructor are packed on every target.
+
+    ```kairo
+    struct Inner { var a: u8 = 0; var b: u32 = 0 }
+    @packed struct Outer { var x: u8 = 0; var i: Inner = Inner {} }
+    // warning at 'i': 'Outer' is 12 bytes; packed, it would be 9
+    ```
+
+    a base class of a `@packed` class is packed by Windows (msvc) alone. everywhere else, macOS
+    included, the class is aligned as its base is, and the warning stands at the base.
+
+    reported once for each record, and for a generic record once for each instance.
+
+    ## how to fix
+
+    make the field an array of one, `[Inner; 1]`: an array is packed on every target. where the
+    fields of `Inner` are meant to be packed as well, put `@packed` on `Inner`; a packed record
+    is packed inside another one. in place of a base, hold an array field, `[Base; 1]`:
+    `@packed` on `Base` would pack the fields of `Base` as well. `-A SC518` turns the warning
+    off.
+    """

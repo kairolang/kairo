@@ -2710,6 +2710,7 @@ codegen/handlers/object_handlers_run.k	attrs.handlers	panic.crash,drv.cli
 codegen/handlers/object_input_order_run.k	attrs.handlers	link.core,link.elf,drv.link
 codegen/handlers/object_no_os.k	attrs.handlers	target.freestanding
 codegen/handlers/object_nostdlib.k	attrs.handlers	link.core
+codegen/handlers/object_nostdlib_arm64_atomics.k	attrs.handlers	link.core,tools.kcc
 codegen/handlers/object_nostdlib_panic.k	panic.lowering	drv.link,tools.kcc
 codegen/handlers/object_oom/emitted.k	attrs.handlers	link.core,cxx.view,drv.cli
 codegen/handlers/object_oom/main.k	attrs.handlers	alloc.create,link.core,cxx.view,drv.cli
@@ -3357,10 +3358,12 @@ codegen/opt_level.k	cg.options	opt.pipeline,drv.cli
 codegen/overload_by_argument_cxx_run.k	cxx.calls	expr.overloads,cxx.templates,ops.overloading
 codegen/overload_by_argument_run.k	expr.overloads	generics.instantiation,packs
 codegen/overload_by_argument_tie_run.k	expr.overloads	cxx.calls
+codegen/overload_c_alias_cxx_run.k	cxx.calls	expr.overloads,cxx.templates
 codegen/overload_int_literal_vs_bool_run.k	expr.overloads	ops.subscript,expr.literals,cxx.calls
 codegen/overload_literal_beside_template_run.k	cxx.calls	expr.overloads,expr.literals
 codegen/overload_unread_template.k	expr.overloads	cxx.calls,cxx.templates
 codegen/overload_unread_template_run.k	cxx.calls	expr.overloads,cxx.templates
+codegen/packed_array_of_one_run.k	layout.records	attrs
 codegen/packs/bound_conversions.k	packs	iface.conformance,conv.user
 codegen/packs/class_pack_method_param_run.k	packs	generics.instantiation,expr.calls
 codegen/packs/class_pack_variable_run.k	packs	generics.instantiation,params.passing
@@ -3457,6 +3460,7 @@ codegen/panic/requirement_self_generic.k	panic.lowering	iface.conformance,iface.
 codegen/panic/requirement_self_method.k	panic.lowering	iface.conformance,iface.witnesses,ops.overloading
 codegen/panic/return_local_move.k	panic.lowering	life.destruction,move.check
 codegen/panic/site_link_interface_pch.k	panic.lowering	cg.pch
+codegen/panic/site_table_address.k	panic.lowering	cxx.calls
 codegen/panic/stmt_expr_tail_call.k	panic.lowering	expr.control,panic.try-catch,alloc.create
 codegen/panic/todo_crash.k	panic.crash	pp.macros,parse.expr
 codegen/panic/todo_unreachable_default_message.k	panic.crash	pp.macros,source.locations
@@ -3708,8 +3712,10 @@ codegen/sema_agreement/if_value_not_place.k	expr.control	sema.const,ops.builtin
 codegen/sema_agreement/imported_overload_sets.k	cxx.sema-agreement	cxx.calls,cxx.args
 codegen/sema_agreement/interface_pch.k	cxx.sema-agreement	cg.pch,cxx.calls
 codegen/sema_agreement/interface_pch_retry.k	cxx.sema-agreement	cg.pch
+codegen/sema_agreement/interface_pch_streams.k	cxx.sema-agreement	cg.pch
 codegen/sema_agreement/interface_pch_walk.k	cxx.sema-agreement	cg.pch,drv.caches
 codegen/sema_agreement/interface_pch_walk_outside.k	cxx.sema-agreement	cg.pch,drv.caches
+codegen/sema_agreement/macro_name_on_same_bytes.k	cxx.sema-agreement	pp.macros,expr.overloads
 codegen/sema_agreement/macro_sibling_import.k	cxx.sema-agreement	pp.macros,mod.import-forms
 codegen/sema_agreement/macro_sibling_import_swap.k	cxx.sema-agreement	pp.macros,mod.import-forms
 codegen/sema_agreement/macro_sibling_mixed.k	cxx.sema-agreement	pp.macros,expr.overloads
@@ -4416,6 +4422,8 @@ os/freebsd/x86_64.k	os.raw	cxx.macro-const,ffi.declarations
 os/gen_oracle_verdicts.k	os.raw	cxx.macro-const
 os/gen_selftest.k	os.raw	-
 os/import_order.k	os.raw	ffi.declarations
+os/import_order_b.k	os.raw	ffi.declarations
+os/import_order_c.k	os.raw	ffi.declarations
 os/irq_off_red_zone.k	os.raw	tools.kcc
 os/legacy/args_run.k	os.raw	target.freestanding,sys.gen
 os/legacy/bios_tier.k	os.raw	target.freestanding
@@ -4429,6 +4437,7 @@ os/legacy/e820_run.k	os.raw	target.freestanding
 os/legacy/f128_run.k	types.primitives	target.freestanding,os.raw
 os/legacy/failure_code_size.k	os.raw	panic.lowering,drv.link,target.freestanding
 os/legacy/fault_run.k	os.raw	target.freestanding,attrs.handlers
+os/legacy/flat16_elf.k	os.raw	link.elf,target.freestanding
 os/legacy/flat16_layout.k	os.raw	link.elf,target.freestanding,sys.gen
 os/legacy/flat16_nmi_mask.k	os.raw	link.elf,target.freestanding
 os/legacy/flat_image.k	os.raw	link.elf,target.freestanding
@@ -4451,6 +4460,7 @@ os/legacy/multiboot64_run.k	os.raw	link.elf,target.freestanding,sys.gen
 os/legacy/no_oslib_link.k	os.raw	mod.prelude,mod.paths
 os/legacy/overflow_handler16_run.k	os.raw	sys.gen,target.freestanding,attrs.handlers,panic.crash
 os/legacy/overflow_handler_run.k	os.raw	sys.gen,target.freestanding,attrs.handlers,panic.crash
+os/legacy/own_script16.k	os.raw	link.elf,target.freestanding,sys.gen
 os/legacy/panic_site_run.k	panic.lowering	os.raw,target.freestanding
 os/legacy/prelude16_run.k	os.raw	target.freestanding,alloc.global
 os/legacy/prelude_run.k	os.raw	target.freestanding,alloc.global,link.elf
@@ -5886,6 +5896,8 @@ sema/check/pack_pattern_alone.k	packs	sema.unsupported
 sema/check/pack_pattern_params.k	packs	sema.unsupported
 sema/check/pack_pattern_type_args.k	packs	sema.unsupported,generics.specialization
 sema/check/pack_written_errors.k	packs	expr.overloads
+sema/check/packed_base_not_packed.k	layout.records	attrs,class.virtual,generics.instantiation
+sema/check/packed_field_not_packed.k	layout.records	attrs,generics.instantiation
 sema/check/panic_type_errors.k	panic.sets	sema.unsupported
 sema/check/param_base_abstract.k	class.virtual	class.crtp
 sema/check/param_base_access.k	resolve.visibility	class.crtp
@@ -7929,6 +7941,7 @@ sys/lib_handle_fs_run.k	sys.gen	os.raw
 sys/lib_info_run.k	sys.gen	os.raw
 sys/lib_osthread_run.k	sys.gen	os.raw
 sys/lib_osthread_stack_run.k	sys.gen	os.raw
+sys/lib_poll_attach_device_run.k	sys.gen	os.raw
 sys/lib_poll_connect_addr_run.k	sys.gen	os.raw
 sys/lib_poll_exit_fallback_run.k	sys.gen	os.raw
 sys/lib_poll_full_ring_run.k	sys.gen	os.raw
@@ -7964,6 +7977,7 @@ sys/lib_user_lost_uefi.k	sys.gen	eval.if
 sys/lib_user_run.k	sys.gen	os.raw
 sys/lib_user_windows_run.k	sys.gen	os.raw
 sys/lib_watch_cores_run.k	sys.gen
+sys/lib_watch_darwin_object.k	sys.gen	os.raw
 sys/lib_watch_freebsd_inotify.k	sys.gen	os.raw
 sys/lib_watch_misuse_run.k	sys.gen
 sys/lib_watch_portable_run.k	sys.gen	os.raw

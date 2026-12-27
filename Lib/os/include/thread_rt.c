@@ -3012,9 +3012,14 @@ void os_ap_long(void);
  * this core (its segment caches are its own) and calls os_ap_main(slot). It
  * does so itself and not by __kairo_unreal, which selects a CMOS register to
  * mask NMIs: the boot core may be between its own accesses to ports 70h and
- * 71h. A core fresh from INIT has its NMI pin masked, and the scheduler sends
- * an NMI only to one that is ONLINE. */
-__asm__(".section .text.os_ap16,\"ax\",@progbits\n.p2align 4\n"
+ * 71h. The descriptors are its own as well: only the script of a flat layout
+ * defines __kairo_gdtr. The data descriptor has its accessed bit set, so
+ * loading it writes nothing. A core fresh from INIT has its NMI pin masked,
+ * and the scheduler sends an NMI only to one that is ONLINE */
+__asm__(".section .rodata.os_ap16,\"a\",@progbits\n.p2align 3\n"
+        "os_ap16_gdt:\n  .long 0, 0, 0x0000FFFF, 0x008F9300\n"
+        "os_ap16_gdtr:\n  .word 15\n  .long os_ap16_gdt\n"
+        ".section .text.os_ap16,\"ax\",@progbits\n.p2align 4\n"
         "os_ap16_blob:\n"
         "  cli\n  cld\n"
         "  movl $1, %eax\n  lock xaddl %eax, %cs:(os_ap16_next - os_ap16_blob)\n"
@@ -3027,7 +3032,7 @@ __asm__(".section .text.os_ap16,\"ax\",@progbits\n.p2align 4\n"
         "os_ap16_next:\n  .long 0\n"
         "os_ap16_stacks:\n"
         "os_ap16_entry:\n"
-        "  lgdt __kairo_gdtr\n"
+        "  lgdt os_ap16_gdtr\n"
         "  movl %cr0, %eax\n  orb $1, %al\n  movl %eax, %cr0\n  jmp 1f\n1:\n"
         "  movw $8, %ax\n  movw %ax, %ds\n  movw %ax, %es\n  movw %ax, %fs\n  movw %ax, %gs\n  movw %ax, %ss\n"
         "  movl %cr0, %eax\n  andb $0xFE, %al\n  movl %eax, %cr0\n  jmp 1f\n1:\n"

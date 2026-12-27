@@ -1663,8 +1663,8 @@ extend InterfaceEmitter {
             // so every TU's copy folds to one; the table is what lies between.
             var ma = LowerTargets::panic_sites_first_marker()
             var mz = LowerTargets::panic_sites_last_marker()
-            b0 = "(&::" + ma + " + 1)"
-            b1 = "(&::" + mz + ")"
+            b0 = "(" + LowerTargets::clang_addressof() + "(::" + ma + ") + 1)"
+            b1 = LowerTargets::clang_addressof() + "(::" + mz + ")"
             self._cg->out()->spell(
                 at,
                 "[[gnu::used, gnu::section(\".kpsite$a\")]] inline const " + st + " " + ma + " = { 0u, 0u, 0u, nullptr }; " + "[[gnu::used, gnu::section(\".kpsite$z\")]] inline const " + st + " " + mz + " = { 0u, 0u, 0u, nullptr };",
@@ -1724,6 +1724,12 @@ extend InterfaceEmitter {
             || fmt == ObjectFormat::Coff
     }
 
+    /// The address of this link unit's table. Not `&`: a header of the program
+    /// may declare an `operator&` that takes any class
+    priv fn _own_sites(self) -> string {
+        return LowerTargets::clang_addressof() + "(::" + LowerTargets::panic_site_own_range() + ")"
+    }
+
     /// The constructor that registers this link unit's table at load and the
     /// destructor that unregisters it at unload, once per C++ TU that has the
     /// table (_site_type). Every TU's copy passes the one table, which the
@@ -1747,9 +1753,10 @@ extend InterfaceEmitter {
             return
         }
 
+        var own = self._own_sites()
         self._cg->out()->spell(
             self._tu_at(),
-            "[[gnu::constructor, gnu::used]] static void " + LowerTargets::panic_sites_ctor() + "() noexcept { ::" + LowerTargets::rt_sites_register() + "(&::" + LowerTargets::panic_site_own_range() + "); } " + "[[gnu::destructor, gnu::used]] static void " + LowerTargets::panic_sites_dtor() + "() noexcept { ::" + LowerTargets::rt_sites_unregister() + "(&::" + LowerTargets::panic_site_own_range() + "); }",
+            "[[gnu::constructor, gnu::used]] static void " + LowerTargets::panic_sites_ctor() + "() noexcept { ::" + LowerTargets::rt_sites_register() + "(" + own + "); } " + "[[gnu::destructor, gnu::used]] static void " + LowerTargets::panic_sites_dtor() + "() noexcept { ::" + LowerTargets::rt_sites_unregister() + "(" + own + "); }",
         )
     }
 
@@ -1820,7 +1827,7 @@ extend InterfaceEmitter {
         var api = LowerTargets::panic_api_ns()
         var im  = LowerTargets::panic_api_impl()
         var ss  = "::" + api + "::" + LowerTargets::panic_api_source_site()
-        var own = "&::" + LowerTargets::panic_site_own_range()
+        var own = self._own_sites()
 
         if header {
             self._cg->out()->directive(
@@ -1857,7 +1864,7 @@ extend InterfaceEmitter {
         // does not know. site() is inlined into its caller: a link keeps one
         // of two functions with one name, and an object of an older compiler
         // defines a site() that reads another list.
-        s += "struct " + im + " { static " + ss + " site_at(" + u + " id) noexcept { " + st + " r = {0, 0, 0, nullptr}; ::" + LowerTargets::rt_sites_find() + "(" + own + ", id, &r); return " + ss + "{r.file, r.line, r.col}; } }; "
+        s += "struct " + im + " { static " + ss + " site_at(" + u + " id) noexcept { " + st + " r = {0, 0, 0, nullptr}; ::" + LowerTargets::rt_sites_find() + "(" + own + ", id, " + LowerTargets::clang_addressof() + "(r)); return " + ss + "{r.file, r.line, r.col}; } }; "
         s += "template <class T, class... E> bool " + LowerTargets::panic_api_ok() + "(const " + pt + "& p) noexcept { return p." + tag + " == " + pt + "::" + tt + "::" + okn + "; } "
         s += "template <class T, class... E> auto& " + LowerTargets::panic_api_value() + "(" + pt + "& p) noexcept { return p." + okv + "; } "
         s += "template <class T, class... E> const auto& " + LowerTargets::panic_api_value() + "(const " + pt + "& p) noexcept { return p." + okv + "; } "

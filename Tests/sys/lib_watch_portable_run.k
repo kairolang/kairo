@@ -345,7 +345,7 @@ fn main() -> i32 {
 // RUN: python3 %S/../../Scripts/sys_gen.py gen --out %t/sys
 // RUN: %kairo --sys-dir %t/sys %s -o %t/portable.exe
 // RUN: cd %t/run && %t/portable.exe | %FileCheck %s
-// REQUIRES: shell, host-linux
+// REQUIRES: shell, host-linux || host-darwin
 
 // CHECK-NOT: FAIL
 // CHECK: done

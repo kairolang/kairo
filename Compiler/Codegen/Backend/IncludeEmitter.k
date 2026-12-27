@@ -58,7 +58,10 @@ import Codegen::Plan::EmitPlan::{
     PlanMode,
     PlanTier,
 }
-import Codegen::Sink::TokenSink::TokenSink
+import Codegen::Sink::TokenSink::{
+    StreamPlaces,
+    TokenSink,
+}
 import Codegen::Spell::Spell::Speller
 import Interop::Clang::ClangLocMap::ClangLocMap
 import Interop::Clang::HeaderSet::HeaderSet
@@ -301,9 +304,10 @@ priv fn _add_set(tu: *TranslationUnit?, @inout sets: [unsafe *HeaderSet]) {
 pub class IncludeEmitter {
     /// Why the last emit() failed.
     pub var error: string
-    /// Whether the sink records each call Sema bound (EmitSink::agree_call),
-    /// for a parse the Sema agreement pass walks.
-    pub var agree: bool = false
+    /// Set for a parse the Sema agreement pass walks: the sink records each
+    /// call Sema bound (EmitSink::agree_call), and this is where the parse's
+    /// streams so far have their punctuators (TokenSink::separate)
+    pub var agree: *StreamPlaces? = null
 
     /// The C++ TU being compiled (clang's main file) is under the module
     /// directory of the Kairo file `ctx`: the same nearest module.k.
@@ -384,7 +388,7 @@ pub class IncludeEmitter {
         )
 
         keep->push(sink)
-        sink->agree_on = self.agree
+        sink->agree_on = self.agree != &null
         sink->keep_lines(ci)
         // -E prints each token's bytes, which a borrowed punctuator does not
         // have (TokenSink::arena_puncts), and decides on spaces by reading
@@ -554,6 +558,9 @@ pub class IncludeEmitter {
         }
 
         sink->finish()
+        if self.agree != &null {
+            sink->separate(unwrap!(self.agree))
+        }
 
         for var i: usize = 0; out != &null && i < sink->token_count(); ++i {
             out->push(*sink->get_token(i))

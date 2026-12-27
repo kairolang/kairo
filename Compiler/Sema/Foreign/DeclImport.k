@@ -3213,7 +3213,7 @@ pub class DeclImport {
             kp->cxx_int_alias   = ti->is_int_alias(p->getType())
             kp->cxx_float_alias = ti->is_float_alias(p->getType())
             kp->cxx_alias_ptr   = ti->is_alias_indirect(p->getType())
-            spells.push(ti->spelling(p->getType()))
+            spells.push(ti->param_spelling(p->getType()))
             params.push(kp)
             idx += 1
         }

@@ -30,9 +30,11 @@
 
 namespace os {
 
-/* FSEventStreamCallback with its CoreFoundation types as plain pointers. */
-typedef void (*fsevents_callback)(const void *stream, void *info, size_t count, void *paths, const uint32_t *flags,
-                                  const uint64_t *ids);
+/* FSEventStreamCallback with its CoreFoundation types as plain pointers. The
+ * count is a size_t, spelled as Kairo spells usize on Darwin: two function
+ * types do not convert to each other, however alike their parameters */
+typedef void (*fsevents_callback)(const void *stream, void *info, unsigned long long count, void *paths,
+                                  const uint32_t *flags, const uint64_t *ids);
 
 /* The entry points, each null when its framework or symbol is missing. */
 struct fsevents_api {

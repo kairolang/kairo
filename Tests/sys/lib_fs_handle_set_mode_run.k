@@ -102,4 +102,4 @@ fn main() -> i32 {
 // RUN: python3 %S/../../Scripts/sys_gen.py gen --out %t.sys
 // RUN: %kairo --sys-dir %t.sys %s -o %t.exe
 // RUN: env SYS_TEST_DIR=%t.dir %t.exe
-// RUN: %if sysroot-x86_64-linux-gnu %{ rm -rf %t.dir %t.exe && mkdir %t.dir && %kairo --sys-dir %t.sys --target=x86_64-linux-gnu %s -o %t.exe && env SYS_TEST_DIR=%t.dir %t.exe %}
+// RUN: %if sysroot-x86_64-linux-gnu && run-x86_64-linux-gnu %{ rm -rf %t.dir %t.exe && mkdir %t.dir && %kairo --sys-dir %t.sys --target=x86_64-linux-gnu %s -o %t.exe && env SYS_TEST_DIR=%t.dir %t.exe %}

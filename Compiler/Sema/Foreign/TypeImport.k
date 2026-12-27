@@ -185,6 +185,18 @@ pub class TypeImport {
         return kairo::std::from_std_string<string>(s)
     }
 
+    /// spelling() of a parameter's type, for a cast at a call. A C number, or a
+    /// reference to one, is spelled by its canonical type: the text of the
+    /// declaration may name nothing at the call, or another thing
+    /// (`decltype(a)` of an earlier parameter, a member typedef of a class
+    /// template's own body)
+    fn param_spelling(self, qt: clang::QualType) -> string {
+        var c = qt.getCanonicalType()
+        return self.spelling(
+            if (c.getNonReferenceType()->isBuiltinType()) => c else => qt,
+        )
+    }
+
     /// `qt` is written through a private or protected member alias, at its top
     /// or under pointers, references, arrays and function signatures.
     /// Dependent sugar answers false, its canonical type names template

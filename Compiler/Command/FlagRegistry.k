@@ -1843,7 +1843,7 @@ pub fn register_kairo_flags(cmd: *Command) {
 
     cmd->define<FlagKind::Feature>(
         "gc-sections",
-        "linker dead section elimination (ELF/Wasm/MinGW --gc-sections, Mach-O -dead_strip, MSVC -opt:ref); on by default at -O1 and up, off at -O0 and -Og",
+        "linker dead section elimination (ELF/Wasm/MinGW --gc-sections, Mach-O -dead_strip, MSVC -opt:ref); on by default at -O1 and up, off at -O0 and -Og but for a 16-bit x86 program with the builtin library",
     )
 
     // macOS/Darwin specific

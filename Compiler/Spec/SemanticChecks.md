@@ -1326,6 +1326,8 @@ d. An interface, for which the message names `impl`.
 e. A `final` class.
 
 
+An interface after `derives` in a bound, a `requires` clause or a condition is `SC353E`. The error stands at the name of the interface and has a note at its declaration. The bound then gives the body nothing and adds no second diagnostic.
+
 CHECKS-299 An alias of a class, an instance, a dependent base, a base that is a type parameter and a `priv` edge are accepted after `derives`.
 
 CHECKS-300 A forward-declared base is `SC227E`.
@@ -1706,6 +1708,50 @@ a. The function returns it.
 b. It is stored to a static variable.
 
 c. It is stored to a variable that is declared outside the block of the local.
+
+#### 3.1.44 Atomic types
+
+CHECKS-391 The type `T` of an `atomic T` is an integer, a float, `bool`, `char`, a pointer, a nullable pointer or an enum without payloads. Its size is 1, 2, 4 or 8 bytes. Any other `T` is `SC508E`.
+
+CHECKS-392 An `atomic T` whose `T` depends on a type parameter is `SC508E`.
+
+CHECKS-393 An `atomic T` that is larger than the lock-free operations of the target is `SC509E`.
+
+CHECKS-394 An `atomic T` has the size of `T` and is aligned to that size.
+
+CHECKS-395 A field that holds an atomic at any depth is `SC510E` when its record aligns the field to less than the atomic needs. An atomic `@fieldwidth` field is `SC510E` too.
+
+CHECKS-396 An `atomic T` is the type of a variable, a field, an element of an array with a constant length, or the target of a pointer. An alias outside a record can name one. In any other position it is `SC510E`.
+
+CHECKS-397 Each use of an atomic as a value is one atomic read. An assignment with `=` is one atomic store.
+
+CHECKS-398 A compound assignment to an atomic, `++` and `--` are each one atomic update. The right side is evaluated before the update.
+
+CHECKS-399 An atomic has the methods `load`, `store`, `swap`, `compare_exchange`, `compare_exchange_weak`, `fetch_add`, `fetch_sub`, `fetch_and`, `fetch_or`, `fetch_xor`, `fetch_max` and `fetch_min`.
+
+CHECKS-400 A method of an atomic whose `requires` clause does not hold for `T` is `SC153E`.
+
+CHECKS-401 A method of an atomic takes a `MemoryOrder`. An order that is left out is `SeqCst`, and the order of every operator is `SeqCst`.
+
+CHECKS-402 An order that is not a constant, or that the operation cannot take, is `SC515E`.
+
+CHECKS-403 An assignment whose right side reads the atomic that it writes is `SC511E`.
+
+RATIONALE: The read and the write are two operations, and an update between them is lost.
+
+CHECKS-404 A capture of an atomic by value is `SC512E`.
+
+CHECKS-405 An update of an atomic by an operator that can panic is `SC513E`.
+
+CHECKS-406 A `*atomic T` and a `*T` do not convert to each other, by no implicit conversion and by no safe cast.
+
+CHECKS-407 A null check of an atomic nullable pointer proves nothing about its next use. An access through that next use is `SC265E`.
+
+CHECKS-408 A copy of a record with an atomic field is `SC182E`.
+
+CHECKS-409 A `const` or `@pure` function that reads an atomic or calls a method of one is `SC200E`.
+
+CHECKS-410 An `eval` function can have an atomic local, and each operation on it is the plain one.
 
 ### 3.2 Effect propagation
 

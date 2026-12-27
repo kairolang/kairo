@@ -34,7 +34,7 @@ Clang is the C and C++ compiler of the toolchain. The rules for a Kairo programm
 
 INTEROP-1 An `ffi` import imports real declarations. Clang parses the header, and each of its declarations becomes an ordinary Kairo declaration.
 
-INTEROP-2 Import resolution folds these declarations as it folds the declarations of a Kairo file (see KS-SYN-0003 1.0-w01 3.4).
+INTEROP-2 The import resolver folds these declarations as it folds the declarations of a Kairo file (see KS-SYN-0003 1.0-w01 3.4).
 
 INTEROP-3 The forms of an `ffi` import bind the names that table 1 lists in 3.1.1.
 
@@ -618,6 +618,25 @@ INTEROP-152 The stored order is the order that leaves the least padding, for a r
 INTEROP-153 A generic class or struct is a class template, with its bodies in the header.
 
 INTEROP-154 A struct stored in another order than declared is `SC394E` in the signature of an `ffi "c"` function, by value or through a pointer. The same holds for a struct that holds one by value at any depth.
+
+INTEROP-263 A record that crosses an `ffi "c"` signature by value is passed and returned as C passes the struct of the same fields, on every target.
+
+INTEROP-264 These records have no by-value form in the C ABI:
+
+a. A record with a destructor that is not defaulted.
+
+b. A record with a copy or move constructor of its own, a deleted one included and a defaulted one not.
+
+c. A record with a virtual function.
+
+d. A record with a base, a field or a payload that has no by-value form.
+
+
+INTEROP-265 A record of INTEROP-264 is `SC516E` as a parameter or the result of an `ffi "c"` function. The same holds in the signature of a function pointer that such a function takes.
+
+INTEROP-266 INTEROP-264 does not apply to a `@relocatable` record.
+
+INTEROP-267 On a `*-windows-msvc` target, a `@relocatable` record with a destructor or with a copy or move constructor of its own is `SC516E` as a result. On a 64-bit one, a `@relocatable` record with a copy or move constructor of its own is `SC516E` as a parameter. So is one that only moves.
 
 INTEROP-155 A struct that declares a constructor also has a public nested type `__kairo_mw`. A constructor takes a `__kairo_mw` and then one value for each stored field, in storage order.
 
