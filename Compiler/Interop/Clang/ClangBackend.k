@@ -1551,6 +1551,8 @@ pub class ClangBackend {
         // drops it as codegen's own; the engine's policy promotes the rest
         if kairo_v {
             self._arg(&*argv, "-Wno-error=invalid-offsetof")
+            self._arg(&*argv, "-Wno-error=c++23-extensions")
+            self._arg(&*argv, "-Wno-error=c++26-extensions")
         }
     }
 

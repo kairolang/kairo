@@ -1593,7 +1593,7 @@ extend InterfaceEmitter {
         var pc = LowerTargets::panic_call_as()
         self._cg->out()->spell(
             at,
-            "template <class R, class F, class... A> R " + pc + "(F&& f, A&&... a)" + nx + " { " + "using V = decltype(f(static_cast<A&&>(a)...)); " + "if constexpr (requires { V::" + off + "; } && requires (V& v) { v." + site + "; }) { return " + fw + "<R, true>(f(static_cast<A&&>(a)...)); } " + "else if constexpr (__is_same(V, void)) { f(static_cast<A&&>(a)...); return R(" + vt + "<0>{}, [&]()" + nx + " -> typename R::" + okt + " { return {}; }); } " + "else { return R(" + vt + "<0>{}, [&]()" + nx + " -> typename R::" + okt + " { return { f(static_cast<A&&>(a)...) }; }); } }",
+            "template <class R, class F, class... A> constexpr R " + pc + "(F&& f, A&&... a)" + nx + " { " + "using V = decltype(f(static_cast<A&&>(a)...)); " + "if constexpr (requires { V::" + off + "; } && requires (V& v) { v." + site + "; }) { return " + fw + "<R, true>(f(static_cast<A&&>(a)...)); } " + "else if constexpr (__is_same(V, void)) { f(static_cast<A&&>(a)...); return R(" + vt + "<0>{}, [&]()" + nx + " -> typename R::" + okt + " { return {}; }); } " + "else { return R(" + vt + "<0>{}, [&]()" + nx + " -> typename R::" + okt + " { return { f(static_cast<A&&>(a)...) }; }); } }",
         )
 
         self._cg->out()->brk()

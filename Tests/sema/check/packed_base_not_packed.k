@@ -52,6 +52,6 @@ fn main() -> i32 {
 
 // --- lit wiring -----------------------------------------------------------
 // RUN: %kairo %s --type-check-only --target=x86_64-linux-gnu 2>&1 | %FileCheck %s --check-prefixes=ITANIUM,LINUX --implicit-check-not='SC518W'
-// RUN: %kairo %s --type-check-only --target=arm64-apple-macosx 2>&1 | %FileCheck %s --check-prefix=ITANIUM --implicit-check-not='SC518W'
-// RUN: %kairo %s --type-check-only --target=x86_64-windows-msvc 2>&1 | %FileCheck %s --check-prefix=MS --allow-empty
+// RUN: %if sysroot-arm64-macosx %{ %kairo %s --type-check-only --target=arm64-apple-macosx 2>&1 | %FileCheck %s --check-prefix=ITANIUM --implicit-check-not='SC518W' %}
+// RUN: %if sysroot-x86_64-windows-msvc %{ %kairo %s --type-check-only --target=x86_64-windows-msvc 2>&1 | %FileCheck %s --check-prefix=MS --allow-empty %}
 // MS-NOT: SC518

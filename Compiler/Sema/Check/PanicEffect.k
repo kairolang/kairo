@@ -174,6 +174,7 @@ import Sema::Check::EffectPropagation::{
     PanicWalk,
     canonical_set,
     effects_of,
+    panic_beyond,
     panic_dep,
     panic_gen_set,
     panic_generator,
@@ -441,29 +442,8 @@ pub class PanicEffectChecking derives RecursiveASTVisitor<PanicEffectChecking> {
             var at = if (where_.start.is_valid()) => (where_) else => w->range
             self._handle_met(w, q, at)
 
-            var *through? = if (i < row->sources.size()
-                                && !is_null_addr(row->sources[i])) => (row->sources[i])
-                            else => row->iface
-            var a: [*Type]
-            var b: [*Type]
-            if panic_set_of_fn(&self._tu, w, &a) != PanicKnown::Set {
-                continue
-            }
-
-            var kb = panic_set_through(&self._tu, q, through, &b)
-
-            if kb == PanicKnown::Unknown {
-                continue
-            }
-
             var out: [*Type]
-            for var k: usize = 0; k < a.size(); ++k {
-                if !pset_has(&b, a[k]) {
-                    out.push(a[k])
-                }
-            }
-
-            if out.size() == 0 {
+            if panic_beyond(&self._tu, row, i, &out) != PanicKnown::Set {
                 continue
             }
 

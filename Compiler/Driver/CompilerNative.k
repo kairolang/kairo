@@ -52,6 +52,7 @@ import Driver::CompilerCache
 import Driver::CompilerInstance::CompilerInstance
 import Driver::CompilerLink
 import Driver::CompilerSetup
+import Driver::Dependencies::dependencies_of
 import Driver::InputKinds::{
     InputClass,
     InputKind,
@@ -803,6 +804,8 @@ extend CompilerInstance {
                 self._sm,
                 self._g_scope,
                 psym,
+                self.headers(),
+                self.invocation(),
                 !self.invocation()->frontend.stops_at_parse() || self.kairo_feeds_includes(),
             )
 
@@ -869,6 +872,60 @@ extend CompilerInstance {
         }
 
         return false
+    }
+
+    /// writes the make rule of each Kairo input the command line names,
+    /// when a clang word asks for one (asks_make_rule). The line is the
+    /// one a C++ input of that name would compile with, so clang picks the
+    /// rule's file and target as it does for one
+    prot fn _write_make_rules(self) -> bool {
+        if self._backend == &null || !self.asks_make_rule() {
+            return true
+        }
+
+        var pp     = self.invocation()->frontend.stops_at_preprocess()
+        var single = self.single_object()
+        var ok     = true
+        for *k in self._inputs {
+            if k->cls != InputClass::Kairo || k->discovered {
+                continue
+            }
+
+            var fid = self._sm->find_fid(Path(k->path.copy()))
+            if fid == (u32::MAX) {
+                continue
+            }
+
+            var w    = self._native_words(classify_input("input.cc", ""))
+            var out  = if (pp) => (single.copy()) else => ""
+            var *at? = self.main_outputs.get(fid)
+            if !pp && at != &null {
+                out = at->copy()
+            }
+
+            self._native_arg(&w, "-Qunused-arguments")
+            self._native_arg(&w, if (pp) => ("-E") else => "-c")
+            self._native_arg(&w, "-x")
+            self._native_arg(&w, "c++")
+            self._native_arg(&w, k->path)
+            if !out.is_empty() {
+                self._native_arg(&w, "-o")
+                self._native_arg(&w, out)
+            }
+
+            ok = unwrap!(self._native_jobs())->write_rule(
+                w,
+                dependencies_of(
+                    fid,
+                    self._g_scope,
+                    self._sm,
+                    self.headers(),
+                    self.invocation(),
+                ),
+            ) && ok
+        }
+
+        return ok
     }
 
     /// compiles the command line's C, C++, Objective-C and IR inputs

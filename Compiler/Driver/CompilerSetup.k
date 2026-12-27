@@ -855,6 +855,27 @@ extend CompilerInstance {
         return t
     }
 
+    /// Under kcc with a C++ or Objective-C++ input, -Wall, -Wextra and
+    /// -Wpedantic are flags of that input, as clang's driver has them, and not
+    /// of the Kairo modules compiled beside it. Read from the command line:
+    /// the backend is configured before _plan_outputs makes the inputs
+    priv fn _warnings_are_the_hosts(self) -> bool {
+        if !self._is_kcc {
+            return false
+        }
+
+        var *inv = self.invocation()
+        for var i: usize = 0; i < inv->input_files.size(); ++i {
+            var k = classify_input(inv->input_files[i], inv->input_lang(i))
+            if (k.cls == InputClass::Source || k.cls == InputClass::Header)
+                && clang::driver::types::isCXX(k.ty) {
+                return true
+            }
+        }
+
+        return false
+    }
+
     /// the shared clang backend's configuration, from the
     /// invocation: target, header roots, optimization and debug
     /// info, the user's -W policy. initialize builds the backend from
@@ -865,6 +886,7 @@ extend CompilerInstance {
         bcfg.wargs = FlagTranslator::warnings(
             self.invocation()->diag,
             ClangSpelling::CC1,
+            !self._warnings_are_the_hosts(),
         )
 
         // The target flags clang has a spelling for. Parsed into the

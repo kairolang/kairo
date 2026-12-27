@@ -98,6 +98,7 @@ pub struct ClangNote {
 pub class ClangDiagGroup {
     pub var on:    bool           = false
     pub var ours:  bool           = false ///< a Kairo diagnostic of one instance (take_instance_diag)
+    pub var stays: bool           = false ///< Diagnostic::stays_warning
     pub var code:  DiagCode       = DiagCode(Diag::CL(1, DiagSeverity::Error))
     pub var at:    SourceRange    = SourceRange::invalid()
     pub var msg:   string         = ""
@@ -363,6 +364,19 @@ pub class ClangDiagAdapter derives clang::DiagnosticConsumer {
             }
         }
 
+        // Kairo source follows no C++ standard: a construct newer than the one
+        // the C++ of the build is compiled as is codegen's or the builtin
+        // library's spelling. A C++ header the file imports keeps the warning
+        if lvl == clang::DiagnosticsEngine::Warning
+            && kloc.is_valid()
+            && self._in_kairo_source(kloc) {
+            var group = ClangDiagAdapter::_warning_group(info)
+            if group.starts_with("c++") && group.ends_with("-extensions") {
+                self._dropped = true
+                return
+            }
+        }
+
         // `ffi "c"` returning a struct is C's own signature (C890W).
         if lvl == clang::DiagnosticsEngine::Warning
             && kloc.is_valid()
@@ -431,20 +445,30 @@ pub class ClangDiagAdapter derives clang::DiagnosticConsumer {
             msg += "; a header changed on disk while it was being compiled, compile again once it stops changing"
         }
 
+        var unsafe *de = info.getDiags()
+        var stays = lvl == clang::DiagnosticsEngine::Warning
+            && de != &null
+            && de->getWarningsAsErrors()
         if kloc.is_valid() {
             self._g.reset()
-            self._g.on   = true
-            self._g.ours = own != DiagID::Invalid
-            self._g.code = code
-            self._g.at   = kloc
-            self._g.msg  = msg.copy()
+            self._g.on    = true
+            self._g.ours  = own != DiagID::Invalid
+            self._g.stays = stays
+            self._g.code  = code
+            self._g.at    = kloc
+            self._g.msg   = msg.copy()
             self._collect_ranges_and_fixits(info)
             self._note_cause(info, msg)
             // stays open for trailing notes; built in _flush_open
         } else {
             // loc-less (cc1 args, target setup, header-blamed): plain no-loc
             self._emit_held()
-            self.sink->report(code, msg.copy()).emit()
+            var b = self.sink->report(code, msg.copy())
+            if stays {
+                b.stay_warning()
+            }
+
+            b.emit()
         }
 
         self._last_fwded = true
@@ -1104,28 +1128,31 @@ pub class ClangDiagAdapter derives clang::DiagnosticConsumer {
     priv fn _map_code(self,
                       lvl:        clang::DiagnosticsEngine::Level,
                       const info: clang::Diagnostic) -> DiagCode {
-        var        sev = self._map_severity(lvl)
-        var unsafe *de = info.getDiags()
-
-        if de != &null {
-            var wopt = de->getDiagnosticIDs()->getWarningOptionForDiag(
-                info.getID(),
-            )
-
-            if !wopt.empty() {
-                var num = clang_diag_number(
-                    string(
-                        unsafe ((wopt.str().c_str() as unsafe *const u8) as *const u8),
-                    ),
-                )
-
-                if num != 0 {
-                    return DiagCode(Diag::C(num, sev))
-                }
-            }
+        var sev = self._map_severity(lvl)
+        var num = clang_diag_number(ClangDiagAdapter::_warning_group(info))
+        if num != 0 {
+            return DiagCode(Diag::C(num, sev))
         }
 
         return DiagCode(Diag::CL(1, sev))
+    }
+
+    /// The -W group of a diagnostic, without the -W; empty when it has none
+    priv static fn _warning_group(const info: clang::Diagnostic) -> string {
+        var unsafe *de = info.getDiags()
+        if de == &null {
+            return ""
+        }
+
+        var wopt = de->getDiagnosticIDs()->getWarningOptionForDiag(info.getID())
+
+        if wopt.empty() {
+            return ""
+        }
+
+        return string(
+            unsafe ((wopt.str().c_str() as unsafe *const u8) as *const u8),
+        )
     }
 
     /// The primary's highlighted ranges and its fix-its, into _g.
@@ -1358,6 +1385,10 @@ pub class ClangDiagAdapter derives clang::DiagnosticConsumer {
             self._g.at.start,
             self._g.msg.copy(),
         )
+
+        if self._g.stays {
+            b->stay_warning()
+        }
 
         b->first(self._g.at)
         for var i: usize = 0; i < self._g.hl.size(); ++i {

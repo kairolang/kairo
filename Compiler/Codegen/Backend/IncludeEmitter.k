@@ -63,6 +63,7 @@ import Codegen::Sink::TokenSink::{
     TokenSink,
 }
 import Codegen::Spell::Spell::Speller
+import Config::ResourceLayout::ResourceLayout
 import Interop::Clang::ClangLocMap::ClangLocMap
 import Interop::Clang::HeaderSet::HeaderSet
 import Location::SourceManager::FileID
@@ -457,7 +458,8 @@ pub class IncludeEmitter {
 
         plan->entries = fresh
 
-        cgp->for_cxx = !program
+        cgp->for_cxx    = !program
+        cgp->opts.cxx23 = ci->getLangOpts().CPlusPlus23 != 0
         var ir = EmitIR(cgp)
         var ie = InterfaceEmitter(cgp, plan)
         ie.ir = &ir
@@ -547,7 +549,20 @@ pub class IncludeEmitter {
                     // guard must not be entered twice.
                     if e->from_path.size() == 0
                         && seen->admit_line(f"{e->c_linkage} {e->to_path}") {
-                        lines->push(sets[i]->replay_include(e))
+                        // Kairo's own headers are not the host's, so its
+                        // warning flags are not about them
+                        var line = sets[i]->replay_include(e)
+                        lines->push(
+                            if ResourceLayout::is_library_file(
+                                ctx->ci,
+                                e->to_path,
+                            )
+                                || ResourceLayout::is_runtime_file(
+                                    ctx->ci,
+                                    e->to_path,
+                                ) => ("#pragma clang diagnostic push\n#pragma clang diagnostic ignored \"-Weverything\"\n" + line + "\n#pragma clang diagnostic pop")
+                            else => line,
+                        )
                     }
                 }
             }

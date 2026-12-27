@@ -21,10 +21,10 @@ ffi "c++" import "Native/Types.hh"
 ffi "c++" import "Native/Log.hh"
 ffi "c++" import "vector"
 
-import API::Text::LinkText
 import AST::Context::ASTContext::ASTContext
 import AST::Context::GlobalDisambigTable::GlobalDisambigTable
 import Driver::CompilerInstance::CompilerInstance
+import Driver::CompilerNative
 import Driver::InputKinds::{
     InputClass,
     InputKind,
@@ -94,7 +94,11 @@ extend CompilerInstance {
         }
     }
 
-    /// The host's angled search path (-I): _quote_dirs without -iquote.
+    /// The host's angled search path: the -I in the order
+    /// FlagTranslator::to_driver writes them for a C/C++ input
+    /// (clang_include_dirs: -I, --ffi-include, --cxx-include), the words in
+    /// --cxx-flags, then the runtime root, whose `sys/time.k` is the
+    /// library's (_native_words_for)
     priv fn _angle_dirs(self) -> [string] {
         var out = self.invocation()->clang_include_dirs()
         var *fl = &self.invocation()->codegen.cxx_flags
@@ -114,71 +118,50 @@ extend CompilerInstance {
                 continue
             }
 
-            if LinkText::starts_with(w.copy(), "-I") {
-                out.push(
-                    string(
-                        unsafe (((w.data() as unsafe *const u8) + 2) as *const u8),
-                        w.size() - 2,
-                    ),
-                )
+            if w.starts_with("-I") {
+                out.push(w[2..].copy())
             }
+        }
+
+        var root = self._runtime_root()
+        if !root.is_empty() {
+            out.push(root)
         }
 
         return out
     }
 
     /// The host's quoted search path after the includer's own directory:
-    /// -iquote, then -I, as clang orders them. The -I come in the order
-    /// FlagTranslator::to_driver writes them for a C/C++ input:
-    /// clang_include_dirs (-I, --ffi-include, --cxx-include), then the words
-    /// in --cxx-flags.
+    /// -iquote, then the angled one, as clang orders them
     priv fn _quote_dirs(self) -> [string] {
-        var quote: [string]
-        var angle           = self.invocation()->clang_include_dirs()
-        var *fl             = &self.invocation()->codegen.cxx_flags
+        var out: [string]
+        var *fl           = &self.invocation()->codegen.cxx_flags
         for var i: usize = 0; i < fl->size(); ++i {
             var w = (*fl)[i].copy()
-            var next = if (i + 1 < fl->size()) => ((*fl)[i + 1].copy()) else => ""
-            if w == "-iquote" {
-                quote.push(next)
-                i += 1
-                continue
-            }
-
             if w == "-I" {
-                angle.push(next)
                 i += 1
                 continue
             }
 
-            if LinkText::starts_with(w.copy(), "-iquote") {
-                quote.push(
-                    string(
-                        unsafe (((w.data() as unsafe *const u8) + 7) as *const u8),
-                        w.size() - 7,
-                    ),
-                )
+            if w == "-iquote" {
+                if i + 1 < fl->size() {
+                    out.push((*fl)[i + 1].copy())
+                }
 
+                i += 1
                 continue
             }
 
-            if LinkText::starts_with(w.copy(), "-I") {
-                angle.push(
-                    string(
-                        unsafe (((w.data() as unsafe *const u8) + 2) as *const u8),
-                        w.size() - 2,
-                    ),
-                )
-
-                continue
+            if w.starts_with("-iquote") {
+                out.push(w[7..].copy())
             }
         }
 
-        for *d in angle {
-            quote.push(d->copy())
+        for *d in self._angle_dirs() {
+            out.push(d->copy())
         }
 
-        return quote
+        return out
     }
 
     /// _inputs, with every Kairo input another one imports moved

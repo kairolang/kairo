@@ -15,11 +15,12 @@
 ///   other headers are followed, so a .k a project header includes is found
 ///   too. An angled .k (`#include <geo.k>`, a library found through -I) is
 ///   found as well; other angled headers are system headers and are not
-///   followed.
+///   followed. A module of Kairo's library (`#include "sys/time.k"`) is found
+///   in the runtime root, which clang searches last.
 ///
 ///   Resolution is the host's, minus what a scan cannot know: for a quoted name
 ///   the including file's directory, then -iquote, then -I; for an angled one
-///   -I only. No framework or header-map lookup.
+///   -I only; the runtime root after both. No framework or header-map lookup.
 ///
 ///   Part of the Kairo Project, under the Apache License v2.0 with the
 ///   Kairo Runtime Library Exception.
@@ -48,8 +49,8 @@ pub class KairoIncludeScan {
     /// Every file scanned, absolute: the include graph may have cycles
     /// (`#pragma once` headers including each other).
     priv var _seen: [string]
-    /// The quoted search directories after the includer's own (-iquote,
-    /// then -I), and the angled ones (-I).
+    /// The quoted search directories after the includer's own, and the angled
+    /// ones (CompilerInstance::_quote_dirs, _angle_dirs)
     priv var _dirs:  [string]
     priv var _angle: [string]
 

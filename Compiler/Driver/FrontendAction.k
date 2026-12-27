@@ -459,7 +459,9 @@ pub class FrontendAction {
         var *fe = &self._ci->invocation()->frontend
         // Past the action's own stop when a C++ input may include this file:
         // the include needs it analysed (CompilerInstance::kairo_feeds_includes).
+        // And for a make rule: Sema finds which headers an ffi import reaches
         var feed = self._ci->kairo_feeds_includes()
+            || fe->stops_at_preprocess() && self._ci->asks_make_rule()
         if fe->stops_at_preprocess() && !feed {
             self._stage = TUStage::Done
             return
@@ -4434,6 +4436,10 @@ pub class FrontendAction {
                 }
 
                 self._ensure_parent_dir(out)
+                if k == 0 && self._ci->asks_make_rule() {
+                    self._ci->main_outputs[fid] = self._ci->final_path(out)
+                }
+
                 job->kinds.push(kinds[k])
                 job->outs.push(out)
             }

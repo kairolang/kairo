@@ -24,6 +24,7 @@
 
 ffi "c++" import "clang/Frontend/CompilerInstance.h"
 ffi "c++" import "clang/Lex/Token.h"
+ffi "c++" import "Native/ClangHostFlags.hh"
 ffi "c++" import "Native/ClangSemaAgree.hh"
 ffi "c++" import "Native/Types.hh"
 ffi "c++" import "vector"
@@ -46,7 +47,11 @@ import Codegen::Sink::TokenSink::{
     StreamPlaces,
     TokenSink,
 }
+import Config::Invocation::CompilerInvocation
+import Driver::Dependencies::dependencies_of
+import Interop::Clang::ClangJobs::add_dependencies
 import Interop::Clang::ClangLocMap::ClangLocMap
+import Interop::Clang::HeaderSetCache::HeaderSetCache
 import Interop::Clang::KairoInclude::KairoIncludeSource
 import Location::SourceManager::{
     FileID,
@@ -61,16 +66,21 @@ pub class DriverIncludeSource derives KairoIncludeSource {
     priv var _ksm:   *SourceManager
     priv var _scope: *GlobalDisambigTable
     priv var _psym:  *PreprocessorSymbolTable?
+    /// What dependencies_of reads: a make rule lists what an included .k
+    /// imports, which clang never opens
+    priv var _headers: *HeaderSetCache?
+    priv var _inv:     *CompilerInvocation
     /// False when the Kairo TUs stop before sema (a build with no C++
     /// input, CompilerInstance::kairo_feeds_includes): the emitter reads
     /// lowered trees.
     priv var _lowered: bool = false
 
-    priv var _locmap: unsafe *ClangLocMap             = &null ///< owned; this host TU's
-    priv var _bound:  unsafe *clang::CompilerInstance = &null
-    priv var _sinks:  [*TokenSink] ///< owned; this host TU's
-    priv var _seen:   IncludedDecls ///< this host TU's
-    priv var _places: StreamPlaces ///< this host TU's (IncludeEmitter::agree)
+    priv var _locmap:   unsafe *ClangLocMap             = &null ///< owned; this host TU's
+    priv var _bound:    unsafe *clang::CompilerInstance = &null
+    priv var _sinks:    [*TokenSink] ///< owned; this host TU's
+    priv var _seen:     IncludedDecls ///< this host TU's
+    priv var _places:   StreamPlaces ///< this host TU's (IncludeEmitter::agree)
+    priv var _warnings: kairo::KairoFileWarnings ///< this host TU's
     /// The records of `agree`, on the Kairo side and in its order, and for
     /// each the context of the file whose stream wrote it.
     priv var _agree_sites: [AgreeSite]
@@ -91,10 +101,14 @@ pub class DriverIncludeSource derives KairoIncludeSource {
                            ksm:     *SourceManager,
                            scope:   *GlobalDisambigTable,
                            psym:    *PreprocessorSymbolTable?,
+                           headers: *HeaderSetCache?,
+                           inv:     *CompilerInvocation,
                            lowered: bool) {
         self._ksm     = ksm
         self._scope   = scope
         self._psym    = psym
+        self._headers = headers
+        self._inv     = inv
         self._lowered = lowered
     }
 
@@ -151,6 +165,7 @@ pub class DriverIncludeSource derives KairoIncludeSource {
                 return false
             }
 
+            self._warnings.clear()
             self._bound = ci
         }
 
@@ -176,6 +191,34 @@ pub class DriverIncludeSource derives KairoIncludeSource {
         ) {
             self.error = em.error.copy()
             return false
+        }
+
+        var *collectors = &ci->getDependencyCollectors()
+        if collectors->size() > 0 {
+            var files = dependencies_of(
+                kfid,
+                self._scope,
+                self._ksm,
+                self._headers,
+                self._inv,
+            )
+
+            // clang has listed the file itself, by the name it entered
+            files.remove(0)
+            for var i: usize = 0; i < collectors->size(); ++i {
+                add_dependencies((*collectors)[i].get(), files)
+            }
+        }
+
+        // Before clang lexes the stream, and with the include's own state
+        if out->size() > 0 {
+            self._warnings.enter(
+                ci,
+                llvm::ArrayRef<clang::Token>(
+                    unsafe (unwrap!(out->data()) as unsafe *const clang::Token),
+                    out->size(),
+                ),
+            )
         }
 
         // The stream's records join the host TU's table before clang lexes

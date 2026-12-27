@@ -1008,6 +1008,11 @@ pub class SemaContext {
     /// (TypeUtil::enter_body, enter_branch).
     pub var clause_bounds: [*ConstraintExpr]
 
+    /// The conformances being decided, innermost last: conformer, interface,
+    /// conformer, interface. ConformanceChecking::conforms leaves one that is
+    /// asked for inside its own question undecided
+    pub var deciding: [*Type]
+
     /// Every `where` dispatch group of this TU that WhereGuardCheck passed,
     /// flat: one group is a run of members sharing `where_lead`, in
     /// DISPATCH order: the guarded ones as declared, then the unguarded

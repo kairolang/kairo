@@ -97,12 +97,37 @@ CORE_AREAS = OrderedDict([
     ("prelude", ("Prelude", "What every file sees without an import.")),
 ])
 
+# Every `__builtin_*` declaration is on this page, whatever file declares it, grouped by purpose. The first pattern that
+# matches a heading names its group; the last group takes the rest
+BUILTINS = "intrinsics"
+BUILTIN_GROUPS = [
+    ("Memory", r"__builtin_(copy|move_mem|set_mem|compare_mem|construct_at|destruct_at|bitcast|launder|assume_aligned|prefetch)"),
+    ("Storage and scoped allocators", r"__builtin_(create_storage|try_create_storage|set_scoped_allocator)"),
+    ("C types", r"__builtin_c_"),
+    ("Types and layout", r"__builtin_(size_of|align_of|dynamic_|type_id|niche_of|is_(?!constant)|has_|tuple_arity|unsafe_t)"),
+    ("Integer operations", r"__builtin_(ctz|clz|popcount|bswap|rotl|rotr|add_overflow|sub_overflow|mul_overflow)"),
+    ("Optimizer hints", r"__builtin_(expect|unreachable|assume$|unpredictable|is_constant|constant_p|fn_speculatable)"),
+    ("Traps and panics", r"__builtin_(trap|debugtrap|crash|signal|abort|panic_site)|SignalNumber"),
+    ("Atomics", r"__builtin_atomic_|MemoryOrder"),
+    ("Target and build", r""),
+]
+
 # core files the root does not re-export: their names need an import
 CORE_IMPORTS = {
     "numbers": "The C type names from `c_char` to `uintptr_t` need `import std::ctypes::*`. The rest needs no import: a "
                "method is called on a number, as in `x.sqrt()`.",
-    "memory-allocation": "`StaticHeap` needs no import. `Allocator` and the other names on the page of "
-                         "[std::mem](/docs/library/std/mem/) are imported from there, as in `import std::mem::Allocator`.",
+    "memory-allocation": "`StaticHeap` needs no import. `Allocator` and the other names that "
+                         "[std::mem](/docs/library/std/mem/) lists need an import from there, as in "
+                         "`import std::mem::Allocator`.\n\nThe functions `is_pow2`, `align_up`, `dangling`, "
+                         "`alloc_raw_after_oom`, `alloc_raw_retry`, `resize_raw_after_oom` and `resize_raw_retry` are "
+                         "imported from `builtin::alloc_raw`, as in `import builtin::alloc_raw::is_pow2`. The functions "
+                         "`alloc_bytes_after_oom` and `alloc_bytes_retry` are imported from `builtin::base::alloc`.",
+    "intrinsics": "Every file sees the names of this page without an import, except the storage and arena builtins. "
+                  "These are `__builtin_create_storage`, `__builtin_create_storage_in`, "
+                  "`__builtin_try_create_storage`, `__builtin_try_create_storage_in`, "
+                  "`__builtin_set_scoped_allocator_arena`, `__builtin_set_scoped_allocator_arena_end` and "
+                  "`__builtin_set_scoped_allocator_arena_scope`. They are imported from `builtin::base::alloc`, as in "
+                  "`import builtin::base::alloc::__builtin_create_storage`.",
 }
 
 CORE_FILE_AREA = {
@@ -1315,11 +1340,11 @@ def emit_front(title, desc, sources, order):
                       (GENERATED_MARK, ", ".join(sources)), ""])
 
 
-def emit_page(title, desc, sources, intro, entries, order, reserved=None):
+def emit_page(title, desc, sources, intro, entries, order, reserved=None, groups=None):
     L = [emit_front(title, desc, sources, order)]
     if intro:
         L += [intro, ""]
-    L += emit_body(entries, reserved)
+    L += emit_body(entries, reserved, groups)
     return "\n".join(L).rstrip("\n") + "\n"
 
 
@@ -1501,13 +1526,21 @@ def regroup(entries, reserved=None):
     return out
 
 
-def emit_body(entries, reserved=None):
+def emit_body(entries, reserved=None, groups=None):
     entries = regroup(entries, reserved)
+    group_of = lambda e: next(n for n, (_, pattern) in enumerate(groups or [("", "")]) if re.match(pattern, e.text))
+    if groups:   # ids are assigned already: moving a whole block keeps each of them
+        entries = [e for head, rest in sorted(type_blocks(entries), key=lambda b: group_of(b[0])) for e in [head] + rest]
     L = []
     tops = [e for e in entries if e.level == 2]
     if len(tops) > 1:
-        L += ["## Contents", "", "| Name | Summary |", "| --- | --- |"]
+        L += ["## Contents", ""]
+        listed = None
         for e in tops:
+            if listed != group_of(e):
+                listed = group_of(e)
+                L += ([""] if L[-1] else []) + ([groups[listed][0] + ":", ""] if groups else [])
+                L += ["| Name | Summary |", "| --- | --- |"]
             sm = e.summary
             if sm:
                 pass
@@ -2169,11 +2202,16 @@ def main():
 
     # ---- assign items to pages
     core_pages = OrderedDict((k, {"files": [], "items": []}) for k in CORE_AREAS)
+    moved = {}   # a builtin that its file's page does not have: its name to that page
     for f in core_files:
         for it in f.items:
             if not it.pub or it.name in CORE_INTERNAL or (it.kind == "import" and f.rel != "module.k"):
                 continue
-            pg = core_pages[core_area(it.kind, f.rel)]
+            home = core_area(it.kind, f.rel)
+            area = BUILTINS if (it.name or "").startswith("__builtin_") else home
+            if area != home:
+                moved[it.name] = home
+            pg = core_pages[area]
             if f.rel not in pg["files"]:
                 pg["files"].append(f.rel)
             pg["items"].append(it)
@@ -2234,7 +2272,8 @@ def main():
             intro = desc + "\n\n" + import_note("std", f.rel[:-2].replace("/", "::"), pg["items"])
             std_rows.append((title, key, desc))
         texts[out_root / sect / (key + ".mdx")] = emit_page(title, desc, srcs, intro, entries, order,
-                                                            reserved.get("%s/%s" % (sect, key)))
+                                                            reserved.get("%s/%s" % (sect, key)),
+                                                            BUILTIN_GROUPS if key == BUILTINS else None)
 
     def index_page(title, desc, rows, base, order, intro, extra=""):
         L = ["---", "title: %s" % yq(title), "description: %s" % yq(desc), "sidebarLabel: %s" % yq(title),
@@ -2323,7 +2362,18 @@ def main():
                  + "\n    ".join(missing))
 
     by_key = OrderedDict((p.relative_to(out_root).with_suffix("").as_posix(), t) for p, t in texts.items())
-    counts, lost = keep_anchors(by_key, published, public_signatures(builtin_files + std_files + os_files + sys_files))
+    # The anchors of a builtin that left a page are forwarded by a script of the page, with nothing to read on it
+    forwards = OrderedDict()
+    for i, (name, _, _, _) in page_anchors(by_key.get("core/" + BUILTINS, "")).items():
+        home = moved.get((name or "").split(".")[0])
+        if home and i in published["pages"].get("core/" + home, ()):
+            forwards.setdefault("core/" + home, []).append(i)
+    published_here = dict(published, pages={page: {i: r for i, r in rows.items() if i not in forwards.get(page, ())}
+                                            for page, rows in published["pages"].items()})
+    counts, lost = keep_anchors(by_key, published_here, public_signatures(builtin_files + std_files + os_files + sys_files))
+    for key, ids in forwards.items():
+        by_key[key] = by_key[key].rstrip("\n") + '\n\n<AnchorForward to="/docs/library/core/%s/" anchors={%s} />\n' % (
+            BUILTINS, json.dumps(ids))
     texts = OrderedDict((out_root / (k + ".mdx"), t) for k, t in by_key.items())
 
     register = Path(a.docs) / "scripts" / "library-pages.json"
@@ -2333,7 +2383,7 @@ def main():
     for page, rows in published["pages"].items():
         path = out_root / (published["moved_pages"].get(page, page) + ".mdx")
         if path in texts:
-            have = page_anchors(texts[path])
+            have = set(page_anchors(texts[path])) | set(forwards.get(page, ()))
             lost += ["%s#%s: not on the written page" % (page, i) for i in rows if i not in have]
     if lost:
         sys.exit("gen_lib_docs: nothing written: published anchors or pages without a target:\n    "

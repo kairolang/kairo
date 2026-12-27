@@ -58,6 +58,7 @@ ffi "c++" import "clang/Driver/Job.h"
 ffi "c++" import "clang/Frontend/CompilerInstance.h"
 ffi "c++" import "clang/Frontend/CompilerInvocation.h"
 ffi "c++" import "clang/Frontend/TextDiagnosticPrinter.h"
+ffi "c++" import "clang/Frontend/Utils.h"
 ffi "c++" import "clang/FrontendTool/Utils.h"
 ffi "c++" import "llvm/Support/Allocator.h"
 ffi "c++" import "llvm/Support/StringSaver.h"
@@ -80,6 +81,27 @@ import Interop::Clang::KairoInclude::{
     execute_with_kairo_includes,
 }
 import std::c_char
+
+/// A file the make rule of an output lists (-MD and its family)
+pub struct DependencyFile {
+    pub var path:      string
+    pub var is_system: bool   ///< left out by -MMD and -MM
+}
+
+/// Hands `files` to clang's own collector, which drops the ones it has and
+/// the system files the options leave out
+pub fn add_dependencies(to: unsafe *clang::DependencyCollector, const files: [DependencyFile]) {
+    for const *f in files {
+        to->maybeAddDependency(
+            kairo::sref(f->path),
+            false,
+            f->is_system,
+            false,
+            false,
+            false,
+        )
+    }
+}
 
 pub class ClangJobs {
     priv var _be: *ClangBackend
@@ -131,7 +153,19 @@ pub class ClangJobs {
         return self._drive(words, false, true)
     }
 
-    priv fn _drive(self, const words: [string], execute: bool, query: bool = false) -> bool {
+    /// writes the make rule `words` ask for (-MD, -MMD, -M, -MM with
+    /// -MF, -MT, -MQ, -MP), listing `files`, and compiles nothing: the
+    /// rule of an input clang does not read. Without such a word it
+    /// writes nothing
+    pub fn write_rule(self, const words: [string], const files: [DependencyFile]) -> bool {
+        return self._drive(words, false, false, &files)
+    }
+
+    priv fn _drive(self,
+                   const words: [string],
+                   execute:     bool,
+                   query:       bool                    = false,
+                   rule:        *const [DependencyFile]? = null) -> bool {
         self.error = ""
         self._be->startup()
         if !self._be->ready() {
@@ -234,6 +268,13 @@ pub class ClangJobs {
                 }
 
                 cc1.push_back(cmd->getArguments()[k])
+            }
+
+            if rule != &null {
+                return is_cc1 && self._rule(
+                    llvm::ArrayRef<kairo::std::ConstPtr<c_char>>(cc1),
+                    unwrap!(rule),
+                )
             }
 
             if !execute {
@@ -380,6 +421,33 @@ pub class ClangJobs {
         }
 
         return drop
+    }
+
+    /// The make rule a cc1 line asks for, by clang's own writer
+    priv fn _rule(self,
+                  const cc1: llvm::ArrayRef<kairo::std::ConstPtr<c_char>>,
+                  files:     *const [DependencyFile]) -> bool {
+        var inv = cxx::std::make_shared<clang::CompilerInvocation>()
+        if !clang::CompilerInvocation::CreateFromArgs(
+            &*inv.get(),
+            llvm::ArrayRef<unsafe *const c_char>(cc1),
+            &*self._be->arg_diags(),
+        ) {
+            return false
+        }
+
+        if inv.get()->getDependencyOutputOpts().OutputFile.empty() {
+            return true
+        }
+
+        var errs_before = self._be->arg_diags()->getNumErrors()
+        var rule = clang::DependencyFileGenerator(
+            inv.get()->getDependencyOutputOpts(),
+        )
+
+        add_dependencies(unsafe &rule, *files)
+        rule.finishedMainFile(&*self._be->arg_diags())
+        return self._be->arg_diags()->getNumErrors() == errs_before
     }
 
     /// One `clang -cc1` job, in-process.

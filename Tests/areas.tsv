@@ -1009,6 +1009,7 @@ cli/kcc/kcc_concept_bound.k	cxx.view	iface.conformance,interop.include-k
 cli/kcc/kcc_const_ref_params.k	cxx.view	params.passing,cxx.args,interop.include-k
 cli/kcc/kcc_ctor_field_init.k	life.init	cxx.view,enum.adt,life.special-members,tools.kcc
 cli/kcc/kcc_cwd_removed.k	tools.kcc	drv.pipeline
+cli/kcc/kcc_cxx20_kairo_text.k	tools.kcc	interop.include-k,cg.options
 cli/kcc/kcc_cxx_alloc_ops.k	alloc.global	alloc.create,cxx.view,cxx.args
 cli/kcc/kcc_cxx_delete_virtual.k	alloc.global	class.virtual,cxx.view,alloc.create,tools.kcc
 cli/kcc/kcc_cxx_new_delete.k	cxx.args	alloc.create,alloc.global
@@ -1049,6 +1050,7 @@ cli/kcc/kcc_host_header_named_root.k	cxx.headers	tools.kcc,drv.target
 cli/kcc/kcc_host_member_hints.k	cxx.view	tools.kcc,diag.clang
 cli/kcc/kcc_include_abi_number.k	interop.include-k	tools.kcc,drv.link,cg.core
 cli/kcc/kcc_include_bitint_wide.k	cxx.types	cxx.view,types.primitives,tools.kcc
+cli/kcc/kcc_include_library_module.k	interop.include-k	tools.kcc,cxx.headers
 cli/kcc/kcc_include_order.k	tools.kcc	cxx.headers,interop.include-k
 cli/kcc/kcc_instance_extension_statics.k	extend	cxx.view,tools.kcc,interop.include-k,generics.specialization
 cli/kcc/kcc_interface_kinds.k	cxx.view	interop.include-k,cxx.types
@@ -1067,6 +1069,7 @@ cli/kcc/kcc_linker_probe_elf_prefix.k	tools.kcc	drv.link,link.elf,link.core
 cli/kcc/kcc_linker_probe_ld64_prefix.k	tools.kcc	drv.link,link.macho,link.core
 cli/kcc/kcc_linker_words_alone.k	tools.kcc	drv.link
 cli/kcc/kcc_linker_words_library_flags.k	tools.kcc	drv.link,link.core
+cli/kcc/kcc_make_rule_imports.k	tools.kcc	interop.include-k,cxx.native-inputs
 cli/kcc/kcc_method_defined_in_cxx.k	cxx.view	tools.kcc,cxx.calls
 cli/kcc/kcc_module_paths.k	mod.paths	tools.kcc,interop.include-k
 cli/kcc/kcc_multi_module.k	tools.kcc	mod.import-forms,interop.include-k,drv.link
@@ -1122,6 +1125,7 @@ cli/kcc/kcc_unwind_through_kairo.k	cxx.exceptions	panic.sets,cxx.calls
 cli/kcc/kcc_value_param.k	cxx.args	life.destruction,cxx.view,diag.registry,diag.rendering
 cli/kcc/kcc_version_banner.k	tools.kcc	drv.info
 cli/kcc/kcc_visibility.k	interop.include-k	tools.kcc,resolve.visibility,cxx.view,diag.registry
+cli/kcc/kcc_warning_flags_kairo_text.k	tools.kcc	interop.include-k,cg.options
 cli/kcc/kcc_wasm_bare_c.k	target.wasm	tools.kcc,cxx.native-inputs,drv.target
 cli/kcc/kcc_where_dispatch.k	where	interop.include-k,tools.kcc,cxx.calls
 cli/kcc/kcc_witness_bound.k	iface.witnesses	interop.include-k,tools.kcc,iface.conformance
@@ -1146,6 +1150,7 @@ cli/lang/no_unsafe.k	lang.gates	ptr.kinds
 cli/lang/no_yield.k	lang.gates	generators
 cli/lang/unmatched.k	match.lowering	match.patterns,cg.options
 cli/lib_docs/bare_pages.k	lib.docs	-
+cli/lib_docs/builtin_pages.k	lib.docs	-
 cli/lib_docs/core_internals.k	lib.docs	-
 cli/lib_docs/core_page_text.k	lib.docs	-
 cli/lib_docs/delete_page.k	lib.docs	-
@@ -2040,10 +2045,15 @@ codegen/eval/eval_if_out_of_line_run.k	eval.if	class.out-of-line,resolve.redecl
 codegen/eval/eval_literals.k	eval.constants	expr.literals,lex.literals
 codegen/eval/eval_local_bound_form_run.k	eval.constants	generics.unbounded
 codegen/eval/eval_local_reads_later_fn_run.k	eval.constants	generics.instantiation,stmt.bindings
+codegen/eval/eval_maybe_bound_constant_run.k	eval.constants	iface.witnesses,generics.instantiation
+codegen/eval/eval_maybe_deduced_cxx_constant_run.k	eval.constants	generics.instantiation,interop.include-k,tools.kcc
 codegen/eval/eval_maybe_free_run.k	eval.constants	parse.decl
 codegen/eval/eval_maybe_generic_run.k	eval.constants	generics.instantiation,parse.decl
 codegen/eval/eval_maybe_hash_run.k	eval.constants	enum.plain,lib.string,parse.decl
 codegen/eval/eval_maybe_member_run.k	eval.constants	parse.decl
+codegen/eval/eval_maybe_signature_types.k	eval.constants	iface.witnesses,interop.include-k,tools.kcc
+codegen/eval/eval_maybe_witness_cxx_constant_run.k	eval.constants	iface.witnesses,interop.include-k,tools.kcc
+codegen/eval/eval_maybe_witness_value_run.k	eval.constants	iface.witnesses,generics.instantiation
 codegen/eval/eval_split_ctor.k	eval.constants	life.init,life.special-members
 codegen/eval/eval_string_assign.k	eval.constants	lib.string
 codegen/eval/eval_string_assign_bare.k	eval.constants	lib.string,os.raw
@@ -3620,6 +3630,7 @@ codegen/requires/member_impl_bound_ops_run.k	requires	iface.conformance,ops.over
 codegen/requires/member_impl_bound_run.k	requires	iface.conformance,extend
 codegen/requires/member_requires_generic_caller_run.k	requires	resolve.members,iface.conformance
 codegen/requires/operator_requires_generic_caller_run.k	requires	ops.overloading,ops.subscript,conv.casts
+codegen/requires/or_bound_run.k	requires	iface.conformance,expr.overloads
 codegen/requires/overload_constrained_run.k	expr.overloads	requires,cxx.templates
 codegen/requires/overload_constrained_value_run.k	requires	expr.overloads,cxx.templates
 codegen/requires/overload_derives_ranked_run.k	requires	expr.overloads,class.virtual
@@ -4220,6 +4231,7 @@ driver/deep_chain_stack.k	drv.pipeline	ops.builtin
 driver/destroy_fuzz_script.k	build.infra	drv.pipeline
 driver/explain_bare_code.k	diag.registry	-
 driver/explain_code.k	diag.registry	-
+driver/explain_raised_code.k	diag.registry	-
 driver/explain_sc097_sc226.k	diag.registry	diag.rendering
 driver/explain_unclosed_backtick.k	diag.registry	tooling.api
 driver/freestanding_built_sysroot.k	target.freestanding	drv.target

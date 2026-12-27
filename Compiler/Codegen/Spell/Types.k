@@ -2098,6 +2098,8 @@ extend Speller {
             s += "static "
         }
 
+        // A constant expression that deduces reaches `f` through this one
+        s += Speller::compile_time_kw(f)
         s += self.declared_return(f, owner)
         s += " "
         if body && qual.size() > 0 {

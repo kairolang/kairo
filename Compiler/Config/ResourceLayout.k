@@ -264,6 +264,24 @@ pub class ResourceLayout {
         )
     }
 
+    /// `file` is one of the runtime's: under rt/ beside the builtin root as it
+    /// is spelled, which may itself be a link into another tree
+    pub static fn is_runtime_file(ci: *CompilerInvocation, const file: string) -> bool {
+        var root = ResourceLayout::root_of(ci, BUILTIN_ROOT)
+        if root.ends_with("/") {
+            root = root[0..root.size() - 1].copy()
+        }
+
+        if root.is_empty() {
+            return false
+        }
+
+        return ResourceLayout::_is_under_root(
+            Path::join_str(Path::parent_of(root), ResourceLayout::rt_subdir()),
+            file,
+        )
+    }
+
     /// `file` is in one of the toolchain's libraries: code the user cannot
     /// edit, whichever row holds it.
     pub static fn is_library_file(ci: *CompilerInvocation, const file: string) -> bool {

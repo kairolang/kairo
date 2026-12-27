@@ -1744,21 +1744,25 @@ pub class FlagTranslator {
     ///   allow  -> -Wno-<grp>   deny/forbid -> -Werror=<grp>
     ///   warn   -> -W<grp>
     /// Native (non-C) codes are skipped; the emit layer governs them.
-    pub static fn warnings(const d: DiagnosticOptions, sp: ClangSpelling) -> [string] {
+    /// Without `bulk`, -Wall, -Wextra and -Wpedantic are left out: beside a
+    /// C++ input of kcc's they are flags of the C++ file
+    pub static fn warnings(const d: DiagnosticOptions,
+                           sp:      ClangSpelling,
+                           bulk:    bool = true) -> [string] {
         var out: [string]
         if d.suppress_warnings {
             out.push("-w")
         }
 
-        if d.wall {
+        if bulk && d.wall {
             out.push("-Wall")
         }
 
-        if d.wextra {
+        if bulk && d.wextra {
             out.push("-Wextra")
         }
 
-        if d.wpedantic {
+        if bulk && d.wpedantic {
             out.push("-Wpedantic")
         }
 
@@ -2376,6 +2380,18 @@ pub class FlagTranslator {
                     kairo_out.push(f"--W{w}")
                     ++it
                     continue
+                }
+
+                // Undoes the -Werror before it, which clang never sees
+                if w == "no-error" {
+                    var kept: [string]
+                    for *k in kairo_out {
+                        if *k != "--Werror" {
+                            kept.push(k->copy())
+                        }
+                    }
+
+                    kairo_out = kept
                 }
             }
 

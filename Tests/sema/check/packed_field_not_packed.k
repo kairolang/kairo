@@ -93,6 +93,6 @@ fn main() -> i32 {
 // --- lit wiring -----------------------------------------------------------
 // RUN: %kairo -I %S/../../codegen/inputs %s --type-check-only --target=x86_64-linux-gnu 2>&1 | %FileCheck %s --check-prefix=LINUX --implicit-check-not='SC518W'
 // RUN: %kairo -I %S/../../codegen/inputs %s --type-check-only --target=x86_64-linux-gnu -A SC518 2>&1 | %FileCheck %s --check-prefix=OFF --allow-empty
-// RUN: %kairo -I %S/../../codegen/inputs %s --type-check-only --target=arm64-apple-macosx 2>&1 | %FileCheck %s --check-prefix=OFF --allow-empty
-// RUN: %kairo -I %S/../../codegen/inputs %s --type-check-only --target=x86_64-windows-msvc 2>&1 | %FileCheck %s --check-prefix=OFF --allow-empty
+// RUN: %if sysroot-arm64-macosx %{ %kairo -I %S/../../codegen/inputs %s --type-check-only --target=arm64-apple-macosx 2>&1 | %FileCheck %s --check-prefix=OFF --allow-empty %}
+// RUN: %if sysroot-x86_64-windows-msvc %{ %kairo -I %S/../../codegen/inputs %s --type-check-only --target=x86_64-windows-msvc 2>&1 | %FileCheck %s --check-prefix=OFF --allow-empty %}
 // OFF-NOT: SC518

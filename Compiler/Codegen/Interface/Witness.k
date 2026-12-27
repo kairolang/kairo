@@ -98,8 +98,11 @@ import AST::Node::Base::{
     Type,
 }
 import AST::Node::CanonicalNodes::{
+    BuiltinKind,
     BuiltinType,
     RecordType,
+    builtin_for_cxx,
+    builtin_info,
     canon_unqual,
 }
 import AST::Node::Casting::{
@@ -128,6 +131,7 @@ import Codegen::Emit::EmitIR::EmitIR
 import Codegen::Spell::Spell::Speller
 import Codegen::WrapForms::WrapForms
 import Location::SourceRange::SourceRange
+import Support::Ascii::find_word
 import Support::NullAddr::is_null_addr
 import Token::TokenKind::TokenKind
 
@@ -591,7 +595,10 @@ pub class EmitWitness {
                 continue
             }
 
-            var decl  = self._member_decl(m, subs[i], me, "", false, ahead)
+            // A member of a template: one over a Self whose own member is not
+            // constexpr is still valid C++
+            var ev    = if (m->is_eval_maybe()) => ("constexpr ") else => ""
+            var decl  = self._member_decl(m, subs[i], me, ev, false, ahead, me)
             var leaf  = self._spell->leaf(m)
             var own   = self._own_args(m)
             var targs = if (own.size() > 0) => ("<" + own + ">") else => ""
@@ -976,13 +983,43 @@ pub class EmitWitness {
                 )
             }
 
+            var *msub? = if (subs[i] != &null) => (subs[i]) else => subst
+            // A conformer met structurally keeps its own result: a
+            // smaller set's panic result, or a plain value when it does not
+            // panic. A declared one returns the requirement's
+            // (panic_requirement_of), but one method may meet many
+            // interfaces, so the witness converts instead, as a widened `fn`
+            // value does: `__kairo_pcall<R>` forwards a panic result whole
+            // and makes a plain value (or nothing) Ok. A generator's handle
+            // of a smaller set is widened by the requirement's handle's
+            // converting constructor (PanicYield)
+            var widens = !decl_is_requirement(w)
+                && (m->panic_result != &null || m->panic_gen != &null)
+                && self._member_ret(w, &null, "") != self._member_ret(
+                    m,
+                    msub,
+                    x,
+                )
+
+            var ev = self._forwarder_eval(
+                unwrap!(row),
+                unwrap!(m),
+                unwrap!(w),
+                widens,
+            )
+
             var decl = self._member_decl(
                 m,
-                if (subs[i] != &null) => (subs[i]) else => subst,
+                msub,
                 x,
-                self._forwarder_eval(unwrap!(row), unwrap!(m), unwrap!(w)),
-                self._waits_for_body(unwrap!(row), unwrap!(m), unwrap!(w)),
+                ev,
+                ev == "consteval " && self._waits_for_body(
+                    unwrap!(row),
+                    unwrap!(m),
+                    unwrap!(w),
+                ),
                 ahead,
+                if (EmitWitness::is_generic_row(unwrap!(row))) => (x.copy()) else => "",
             )
 
             // A member with no conformer's member to call, built as Kairo
@@ -1005,12 +1042,7 @@ pub class EmitWitness {
             // The requirement as its own witness: the conformer's builtin
             // operator (ConformanceChecking::_native_implementation).
             if decl_is_requirement(w) && m->is_operator {
-                self._native_member(
-                    m,
-                    decl,
-                    if (subs[i] != &null) => (subs[i]) else => subst,
-                    x,
-                )
+                self._native_member(m, decl, msub, x)
 
                 continue
             }
@@ -1046,22 +1078,7 @@ pub class EmitWitness {
                 )
             }
 
-            // A conformer met structurally keeps its own result: a
-            // smaller set's panic result, or a plain value when it does not
-            // panic. A declared one returns the requirement's
-            // (panic_requirement_of), but one method may meet many
-            // interfaces, so the witness converts instead, as a widened `fn`
-            // value does: `__kairo_pcall<R>` forwards a panic result whole
-            // and makes a plain value (or nothing) Ok. A generator's handle
-            // of a smaller set is widened by the requirement's handle's
-            // converting constructor (PanicYield).
-            var *msub? = if (subs[i] != &null) => (subs[i]) else => subst
-            if (m->panic_result != &null || m->panic_gen != &null)
-                && self._member_ret(w, &null, "") != self._member_ret(
-                    m,
-                    msub,
-                    x,
-                ) {
+            if widens {
                 var want = self._member_ret(m, msub, x)
                 call = if (m->panic_result != &null) => (self._panic_as(want) + call + "; })")
                        else => want + "(" + call + ")"
@@ -1264,20 +1281,29 @@ pub class EmitWitness {
 
     /// What `row`'s forwarder for `m` is declared, so that a comparison
     /// through a bound evaluates in an eval fn exactly where
-    /// ConformanceChecking::_check_eval_op takes it: `consteval` over an eval
+    /// ConformanceChecking::_check_eval_op takes it, and an `eval(maybe)`
+    /// requirement wherever its witness does: `consteval` over an eval
     /// witness `w` (an ordinary function cannot call one), `constexpr` over
     /// a C++ constexpr member, a builtin's own comparison and a tuple's of
-    /// those. Nothing over any other: a constexpr function that can never be
-    /// constant is an error under --cxx-std=c++20.
+    /// those, and for an `eval(maybe)` `m` over a constexpr body and any
+    /// builtin operator. Nothing over any other: a constexpr function that can
+    /// never be constant is an error under --cxx-std=c++20. Two forms never
+    /// are, whatever `w` is: a member called on a slice view, whose
+    /// constructor is not constexpr, and a smaller panic set's result
+    /// `widens` to `m`'s, a bit cast of a union. Nor does an `eval(maybe)`
+    /// one wait for its body (_waits_for_body): made a template it could not be
+    /// named as a value where nothing gives the type
     priv fn _forwarder_eval(self,
-                            row: *ConformanceRow,
-                            m:   *FunctionDecl,
-                            w:   *FunctionDecl) -> string {
+                            row:    *ConformanceRow,
+                            m:      *FunctionDecl,
+                            w:      *FunctionDecl,
+                            widens: bool) -> string {
         if !decl_is_requirement(w) && w->is_eval() {
             return "consteval "
         }
 
-        if !m->is_operator || !OperatorFacts::compares(OperatorFacts::op_kind(m)) {
+        var maybe = m->is_eval_maybe()
+        if !maybe && (!m->is_operator || !OperatorFacts::compares(OperatorFacts::op_kind(m))) {
             return ""
         }
 
@@ -1288,24 +1314,28 @@ pub class EmitWitness {
                      m,
                      0,
                  ))
-                 else => OperatorFacts::compares_builtin(row->conformer)
+                 else => maybe || OperatorFacts::compares_builtin(row->conformer)
+        } else if maybe {
+            ce = (ce || w->is_constexpr())
+                && !self._through_view(row, w)
+                && !(widens && w->panic_result != &null)
+                && !self._waits_for_body(row, m, w)
         }
 
         return if (ce) => ("constexpr ") else => ""
     }
 
-    /// `row`'s consteval forwarder is written ahead of the body it calls, a
+    /// `row`'s forwarder for `m` is written ahead of the body it calls, a
     /// template's, which C++ instantiates only where it has seen the
-    /// definition: named in a full specialization it would stay undefined,
-    /// so the forwarder is made a template, instantiated by the constant
+    /// definition: named in a full specialization it would stay undefined, so a
+    /// consteval forwarder is made a template, instantiated by the constant
     /// expression that calls it. A generic row's partial specialization and
     /// a generic requirement's member are templates already.
     priv fn _waits_for_body(self,
                             row: *ConformanceRow,
                             m:   *FunctionDecl,
                             w:   *FunctionDecl) -> bool {
-        return w->is_eval()
-            && !decl_is_requirement(w)
+        return !decl_is_requirement(w)
             && fn_body_is_template(w)
             && !EmitWitness::is_generic_row(row)
             && m->generic_params.size() == 0
@@ -1485,16 +1515,27 @@ pub class EmitWitness {
     /// `static R name(RECV self, P p, ...)` for requirement `m` with Self
     /// spelled `self_s`. `eval_` goes ahead of the result (_forwarder_eval),
     /// and `late` makes the member a template (_waits_for_body).
+    ///
+    /// Before C++23 a constexpr function whose result or by-value parameter is
+    /// not a literal type is an error, but for a dependent type, whose instance
+    /// is then an ordinary function. So for that text, and for a header whose
+    /// reader is not known, an `eval(maybe)` requirement's member is constexpr
+    /// only where every such type is literal or dependent as it is spelled
+    /// (_literal_as_spelled). `within` is the Self the enclosing template
+    /// leaves dependent, "" in a full specialization
     priv fn _member_decl(self,
                          m:            *FunctionDecl,
                          subst:        *InstanceEntry?,
                          const self_s: string,
                          const eval_:  string = "",
                          late:         bool   = false,
-                         late_ret:     bool   = false) -> string {
+                         late_ret:     bool   = false,
+                         const within: string = "") -> string {
         var *saved_i? = self._spell->self_iface
         var saved_s   = self._spell->self_spelling.copy()
         self._self_as(m, self_s)
+        var asks = m->is_eval_maybe() && eval_ == "constexpr " && !self._cg->opts.cxx23
+        var ev = eval_.copy()
         var ps = ""
         if m->is_method() {
             ps = self._receiver(m, self_s) + " " + LowerTargets::witness_receiver_name()
@@ -1508,6 +1549,15 @@ pub class EmitWitness {
 
             if ps.size() > 0 {
                 ps += ", "
+            }
+
+            if asks
+                && !self._literal_as_spelled(
+                    m,
+                    self._spell->param_decl(p, "", subst, &null, m),
+                    within,
+                ) {
+                ev = ""
             }
 
             ps += self._spell->param_decl(p, self._pname(m, p), subst, &null, m)
@@ -1530,11 +1580,15 @@ pub class EmitWitness {
         }
 
         var ret = self._ret(m, subst)
+        if asks && ret != "void" && !self._literal_as_spelled(m, ret, within) {
+            ev = ""
+        }
+
         if late_ret && ret != "void" {
             ret = f"{LowerTargets::clang_pack_element()}<0 * __is_const({self_s}), {ret}>"
         }
 
-        var s = head + "static " + eval_ + Speller::call_conv_attr(
+        var s = head + "static " + ev + Speller::call_conv_attr(
             m->call_conv,
         ) + ret + " " + self._spell->witness_member_name(m) + "(" + ps
         s += ")"
@@ -1548,6 +1602,58 @@ pub class EmitWitness {
         self._spell->self_iface    = saved_i
         self._spell->self_spelling = saved_s.copy()
         return s
+    }
+
+    /// Type `ty` of `m`'s signature, as spelled, is literal (a reference, a
+    /// pointer, bool or a number of C++'s) or names a template parameter:
+    /// `within`, or one of `m`'s own
+    priv fn _literal_as_spelled(self,
+                                m:            *FunctionDecl,
+                                const ty:     string,
+                                const within: string) -> bool {
+        if ty.ends_with("&") || ty.ends_with("*") || EmitWitness::_names(ty, within) {
+            return true
+        }
+
+        for var i: usize = 0; i < m->generic_params.size(); ++i {
+            var g = self._spell->tok_name(
+                m->generic_params[i]->name,
+                Speller::fid_of(m),
+            )
+
+            if EmitWitness::_names(ty, g) {
+                return true
+            }
+        }
+
+        // builtin_for_cxx takes the name clang prints, with no `signed`
+        var worded = ty.starts_with("signed ") && ty != "signed char"
+        var b = builtin_for_cxx(
+            if (worded) => (ty[7..].copy()) else => ty.copy(),
+            "",
+            "",
+        )
+
+        if b == BuiltinKind::COUNT {
+            return false
+        }
+
+        var *bi = builtin_info(b)
+        return b == BuiltinKind::Bool || bi->is_integer() || bi->is_backend_float()
+    }
+
+    /// `ty` names `name`, not a declaration of that name in some namespace
+    priv static fn _names(const ty: string, const name: string) -> bool {
+        var at = find_word(ty, name, 0)
+        while at != usize::MAX {
+            if at == 0 || ty.data()[at - 1] != (':' as u8) {
+                return true
+            }
+
+            at = find_word(ty, name, at + 1)
+        }
+
+        return false
     }
 
     /// Every argument after the receiver, as its own declared type.

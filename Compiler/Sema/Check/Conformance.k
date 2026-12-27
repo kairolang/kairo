@@ -205,7 +205,11 @@ import Sema::Check::ClassLifecycle::{
 import Sema::Check::ConstEval::ConstEval
 import Sema::Check::ControlFlowAnalysis::FallThrough
 import Sema::Check::Destructible::DestructibleCheck
-import Sema::Check::EffectPropagation::panic_base_at
+import Sema::Check::EffectPropagation::{
+    PanicKnown,
+    panic_base_at,
+    panic_beyond,
+}
 import Sema::Check::ValueSlot::ValueSlot
 import Sema::Resolve::GenericArgs::GenericArgs
 import Sema::Resolve::MemberLookup::{
@@ -1345,6 +1349,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
         // parameter list.
         var ib = self._impl_blocker(f, rec, &d)
         if ib.bound == &null {
+            self._pred_rows(&vps, &d, &ib.rows)
             self.sc->instances->add_rows(self._member_home(inst, rec), &ib.rows)
 
             return false
@@ -5062,7 +5067,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
                 ok = false
             }
 
-            if ok && !self._value_preds_ok(e, prim, at, chain) {
+            if ok && !self._value_preds_ok(e, prim, at, chain, rows) {
                 ok = false
             }
 
@@ -5313,11 +5318,13 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
     /// the conjunct and why. A predicate the evaluator cannot decide (a
     /// struct's `sizeof`, an `eval fn`) is left to the emitted C++. A value
     /// parameter or an `eval` constant is read at the instance's arguments.
+    /// Where none is false, `rows` gets those of their tests (_pred_rows)
     priv fn _value_preds_ok(self,
                             e:     *InstanceEntry,
                             prim:  *Decl,
                             at:    SourceRange,
-                            chain: *InstanceEntry?) -> bool {
+                            chain: *InstanceEntry?,
+                            rows:  *[*ConformanceRow]) -> bool {
         // an extension member's predicates are its block's too
         var *x?          = decl_extension_of(prim)
         var vps: [*Expr]
@@ -5367,7 +5374,141 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
             return false
         }
 
+        self._pred_rows(&vps, &d, rows)
         return true
+    }
+
+    /// The rows of the conformances that make the value predicates `vps`
+    /// hold under `d`, appended to `rows`. A `T impl I` under `||` is the
+    /// interface's concept in C++, as a body's test is (_ask_tests): false
+    /// where no instance carries its row. A refused row stays out, since a
+    /// clause leaves a hidden member undecided (_constraint_vp_at)
+    priv fn _pred_rows(self, vps: *[*Expr], d: *Deduction, rows: *[*ConformanceRow]) {
+        var tests: [*ConstraintExpr]
+        for var i: usize = 0; i < vps->size(); ++i {
+            self._settling_tests(
+                (*vps)[i],
+                d,
+                self._values_decidable((*vps)[i]),
+                &tests,
+            )
+        }
+
+        var asked: [*ConformanceRow]
+        for var i: usize = 0; i < tests.size(); ++i {
+            self._constraint_vp_at(tests[i], d, 0, &asked)
+        }
+
+        for var i: usize = 0; i < asked.size(); ++i {
+            var seen: [*ConformanceRow]
+            if asked[i]->ok && !(asked[i] in *rows) && self._testable(asked[i], &seen) {
+                rows->push(asked[i])
+            }
+        }
+    }
+
+    /// Whether an instance may carry `row` for a test alone: its witness, and
+    /// that of each row it rests on, builds. A fixed array's names its
+    /// element's, which a clause does not ask for. A structural one whose
+    /// member may panic with more than its requirement allows is an error
+    /// where an instance carries it (PanicEffectChecking::hold_row). `seen`
+    /// holds the rows already walked: an associated type can lead back
+    priv fn _testable(self, row: *ConformanceRow, @inout seen: [*ConformanceRow]) -> bool {
+        if row in seen {
+            return true
+        }
+
+        seen.push(row)
+        if isa_and_present<FixedArrayType>(row->conformer) {
+            return false
+        }
+
+        if row->declared == &null {
+            for var i: usize = 0; i < row->witnesses.size(); ++i {
+                var beyond: [*Type]
+                if panic_beyond(&self.tu, row, i, &beyond) != PanicKnown::No {
+                    return false
+                }
+            }
+        }
+
+        for var i: usize = 0; i < row->bound_rows.size(); ++i {
+            if !self._testable(*row->bound_rows.get(i), &seen) {
+                return false
+            }
+        }
+
+        for var i: usize = 0; i < row->assoc_rows.size(); ++i {
+            if !self._testable(*row->assoc_rows.get(i), &seen) {
+                return false
+            }
+        }
+
+        return true
+    }
+
+    /// The `impl` tests that settle predicate `e0` under `d`, appended to
+    /// `out`. Where one operand settles a `||` or a `&&`, the tests of the
+    /// other are left out: a row makes its witness part of the program, and
+    /// the clause asks nothing of that one. An operand with no test is taken
+    /// before one with some
+    priv fn _settling_tests(self,
+                            e0:         *Expr?,
+                            d:          *Deduction,
+                            values:     bool,
+                            @inout out: [*ConstraintExpr]) {
+        var *e? = self.tu.strip_parens(e0)
+        if e == &null {
+            return
+        }
+
+        if isa<UnaryOperatorExpr>(e) {
+            self._settling_tests(
+                cast<UnaryOperatorExpr>(e)->operand,
+                d,
+                values,
+                &out,
+            )
+
+            return
+        }
+
+        if !isa<BinaryOperatorExpr>(e) {
+            var uses = _NestedUses()
+            uses.tests_only = true
+            uses.dispatch_expr(e)
+            for var i: usize = 0; i < uses.tests.size(); ++i {
+                out.push(uses.tests[i])
+            }
+
+            return
+        }
+
+        var *b                   = cast<BinaryOperatorExpr>(e)
+        var k                    = b->op_token.kind
+        var l: [*ConstraintExpr]
+        var r: [*ConstraintExpr]
+        self._settling_tests(b->lhs, d, values, &l)
+        self._settling_tests(b->rhs, d, values, &r)
+        var any = k == TokenKind::OpPipePipe || k == TokenKind::KwOr
+        if any || k == TokenKind::OpAmpAmp || k == TokenKind::KwAnd {
+            var lv      = self._vp(b->lhs, d, 0, values)
+            var rv      = self._vp(b->rhs, d, 0, values)
+            var settles = rv.known && (rv.v != 0) == any
+            if lv.known && (lv.v != 0) == any && (!settles || l.size() == 0 || r.size() > 0) {
+                r.clear()
+            } else if settles {
+                l.clear()
+            }
+        }
+
+        for var i: usize = 0; i < l.size(); ++i {
+            out.push(l[i])
+        }
+
+        for var i: usize = 0; i < r.size(); ++i {
+            out.push(r[i])
+        }
     }
 
     /// # a whole `requires` clause under a deduction
@@ -5913,18 +6054,22 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
         // tied is reported as the hidden member (report_hidden_tie). A test
         // in a body is decided: its instance carries the refused row, by
         // which the concept gives the same answer.
-        var *row?   = self.conforms(x, rhs)
-        var refused = row != &null && row->refused
+        var *row? = self.conforms(x, rhs)
+        if row == &null {
+            return out
+        }
+
+        var refused = row->refused
         if refused && rows != &null {
             unwrap!(rows)->push(unwrap!(row))
         }
 
-        if row != &null && !row->ok && row->hidden != &null && !(refused && self._in_body) {
+        if !row->ok && row->hidden != &null && !(refused && self._in_body) {
             return out
         }
 
         out.known = true
-        out.v     = if (row != &null && row->ok) => (1) else => 0
+        out.v     = if (row->ok) => (1) else => 0
         if out.v != 0 && rows != &null && !(unwrap!(row) in *unwrap!(rows)) {
             unwrap!(rows)->push(unwrap!(row))
         }
@@ -8719,6 +8864,10 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
     /// the same witness). A row that is not ok is never recorded either: it
     /// was one TU's view (or one moment's: the extension index skips a TU
     /// whose types have not been resolved yet), not a fact of the program.
+    ///
+    /// Null for no interface, and for a conformance asked for inside its own
+    /// question (`Item = Kids<Tree>`, whose extension asks whether Tree has
+    /// that Item): it is undecided there
     pub fn conforms(self, x: *Type?, iface: *Type?, declared: *Decl? = null) -> *ConformanceRow? {
         var *hit? = self.sc->instances->row_find(unwrap!(x), iface)
         if hit != &null && self._usable(hit) {
@@ -8730,6 +8879,28 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
             return &null
         }
 
+        var open: *[*Type] = &self.sc->deciding
+        for var i: usize = 0; i < open->size(); i += 2 {
+            if (*open)[i] == x && (*open)[i + 1] == iface {
+                return &null
+            }
+        }
+
+        open->push(unwrap!(x))
+        open->push(unwrap!(iface))
+        var *row? = self._decide_row(x, iface, unwrap!(idecl), declared, hit)
+        open->truncate(open->size() - 2)
+        return row
+    }
+
+    /// conforms for a pair whose table row, `hit`, this TU cannot use, or that
+    /// has none
+    priv fn _decide_row(self,
+                        x:        *Type?,
+                        iface:    *Type?,
+                        idecl:    *Declarations::InterfaceDecl,
+                        declared: *Decl?,
+                        hit:      *ConformanceRow?) -> *ConformanceRow? {
         self._hidden = &null
 
         var row = ConformanceRow()
@@ -9625,7 +9796,8 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
     }
 
     /// unmet_extension_bound for any member of extension `ext`, appending
-    /// the row of each bound met to `out` when it is not null, and naming
+    /// the row of each bound met and those of the clause's value predicates
+    /// (_pred_rows) to `out` when it is not null, and naming
     /// the unmet bound's argument and interface in `fail` when it is not
     /// null.
     priv fn _extension_bound_rows(self,
@@ -9639,8 +9811,13 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
 
         var xdd:    *Decl             = ext
         var bounds: [*ConstraintExpr]
+        var vps:    [*Expr]
         self._impl_bounds(decl_requires_clause(xdd), &bounds)
-        if bounds.size() == 0 {
+        if out != &null {
+            self._value_preds(decl_requires_clause(xdd), &vps)
+        }
+
+        if bounds.size() == 0 && vps.size() == 0 {
             return &null
         }
 
@@ -9682,6 +9859,11 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
             }
 
             var *row? = self.conforms(arg, iface)
+            // undecided: asked for inside its own question
+            if row == &null && self._iface_decl(iface) != &null {
+                continue
+            }
+
             if row == &null || !row->ok {
                 if fail != &null {
                     fail->x     = arg
@@ -9694,6 +9876,10 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
             if out != &null && !(row in *out) {
                 out->push(row)
             }
+        }
+
+        if out != &null {
+            self._pred_rows(&vps, &d, &*out)
         }
 
         return &null

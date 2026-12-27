@@ -223,6 +223,18 @@ extend CompilerInstance {
 
         var diag_id = diag_from_code(code)
         var explain = diag_explain(diag_id)
+        if explain.is_empty() && (code.ends_with("E") || code.ends_with("F")) {
+            // A warning raised to an error prints the error's letter, and its
+            // entry is the warning's
+            diag_id = diag_from_code(code[0..code.size() - 1].copy() + "W")
+            explain = diag_explain(diag_id)
+            if !explain.is_empty() {
+                var name = DiagCode(diag_id) as string
+                var raised = f"{code} is the warning {name}, raised to an error. `-W {name}` makes it a warning again, `-A {name}` allows it."
+                explain = f"{raised}\n\n{explain}"
+            }
+        }
+
         if explain.is_empty() {
             // SC028 without its severity letter: the explained codes of that
             // number, one or an error that names them.

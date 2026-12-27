@@ -107,6 +107,10 @@ pub class EmitOptions {
     pub var stack_budget: u64 = 0
     /// The triple the C++ is compiled for; "" before the driver resolved it.
     pub var target_triple: string = ""
+    /// The text is compiled as C++23 or later, by this compiler: a constexpr
+    /// function there may have a type that is not literal and need never be
+    /// constant. Off for a written header, whose reader is not known
+    pub var cxx23: bool = true
     /// The C++ is compiled for the Microsoft C++ ABI (an `msvc`
     /// environment, with or without a version after it).
     pub var msvc: bool = false
@@ -239,6 +243,7 @@ pub class CodegenContext {
         if !is_null_addr(ctx->ci) {
             self.opts.warn_unproven_shift = ctx->ci->diag.wshift_count_unproven
             self.opts.target_triple = ctx->ci->target.effective_triple.copy()
+            self.opts.cxx23         = !ctx->ci->target.cxx_std.ends_with("20")
             self.opts.msvc          = ctx->ci->target.ms_abi()
             self.opts.c_float_regs = self.opts.msvc
                 && ctx->ci->target.resolved

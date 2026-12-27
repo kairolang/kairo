@@ -29,7 +29,7 @@ Every message a user sees goes through the diagnostic engine with a stable code;
 
 ## Code shape
 
-- Strings: a byte is read with `s.data()[i]`; a string is built with `push(c)` and `push_str(s)`. A move-only value is passed by borrow (`const`) or copied with `.copy()` on purpose.
+- Strings: a byte is read with `s.data()[i]`; a string is built with `push(c)` and `push_string(s)`. A move-only value is passed by borrow (`const`) or copied with `.copy()` on purpose.
 - Containment is `x in s`, never `.contains(...)`.
 - `Analyzer/` uses no C++ standard containers (`cxx::std::vector`, `cxx::std::map` and the like): Kairo `[T]` and `{K: V}`, or `llvm::SmallVector` where an LLVM API takes an `ArrayRef`. A new C++ standard container in `Analyzer/` is a finding.
 - Names carry no invented prefixes (`k`, `kairo_`, `K`); an affix appears only for a real clash. Identifiers never start with `__kairo_`.

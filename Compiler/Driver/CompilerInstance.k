@@ -296,6 +296,7 @@ pub class CompilerInstance {
     /// The link echoes lld's stderr as lld wrote it (LinkJob::verbatim_stderr):
     /// kcc's link of linker words alone, which build systems probe.
     prot var _link_verbatim: bool = false
+    prot var _is_kcc:        bool = false ///< built from kcc's words
     /// The command line as given (argv, or kcc's words): incremental
     /// Sema keys the whole of it (Driver/ModuleRecords.k). Empty for an
     /// instance built from an invocation, which then never records.
@@ -350,6 +351,9 @@ pub class CompilerInstance {
     /// Every fid an earlier input's FrontendAction took (claim_fid). Widened
     /// to u64: u32(-1) is DenseSet<u32>'s empty key.
     priv var _claimed: llvm::DenseSet<u64>
+    /// The first output of each named Kairo input, by fid: the target of its
+    /// make rule (_write_make_rules)
+    pub var main_outputs: {u32: string}
     /// A C/C++ input includes a .k (_discover_includes).
     prot var _includes_kairo: bool = false
     /// `--emit-headers`: every fid of every input's graph so far, in the
@@ -460,6 +464,7 @@ pub class CompilerInstance {
         register_kairo_flags(self._cmd)
         // A leading placeholder: setup() skips word 0, argv's program name.
         self.incr_words.push("kcc")
+        self._is_kcc = true
         for *w in words {
             self.incr_words.push(w->copy())
         }
@@ -838,6 +843,17 @@ pub class CompilerInstance {
     /// included file may be claimed by an importer's action.
     fn kairo_feeds_includes(self) -> bool {
         return self._includes_kairo
+    }
+
+    /// true when a clang word asks for a make rule (-M, -MM, -MD, -MMD)
+    fn asks_make_rule(self) -> bool {
+        for *w in self.invocation()->codegen.cxx_flags {
+            if w->starts_with("-M") {
+                return true
+            }
+        }
+
+        return false
     }
 
     /// true the first time `fid` is asked for: the asking action
@@ -1406,6 +1422,10 @@ pub class CompilerInstance {
 
         if fe->stops_at_preprocess() || fe->stops_at_parse() {
             return "the run stops before Sema"
+        }
+
+        if self.asks_make_rule() {
+            return "a make rule lists the import graph"
         }
 
         for *w in self.incr_words {
@@ -2033,7 +2053,7 @@ pub class CompilerInstance {
         // the link or, under the bare flags, the objects name.
         if !result.aborted && self._diag->error_count() == 0 {
             var _t = TimeRegion("NativeCompile")
-            if !self._compile_sources(natives) {
+            if !self._compile_sources(natives) || !self._write_make_rules() {
                 result.aborted = true
             }
 
