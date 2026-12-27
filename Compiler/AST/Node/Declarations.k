@@ -1217,6 +1217,10 @@ pub class FunctionDecl
         return (self.modifiers & FnModifier::IsConst) != FnModifier::None
     }
 
+    pub fn is_volatile(self) -> bool {
+        return (self.modifiers & FnModifier::IsVolatile) != FnModifier::None
+    }
+
     pub fn is_unsafe(self) -> bool {
         return (self.modifiers & FnModifier::IsUnsafe) != FnModifier::None
     }
@@ -1328,6 +1332,11 @@ pub class VariableDecl derives Decl, FFILinkage<VariableDecl>, HeapOwner {
     pub var type_:     *Type?       = null ///< null => inferred from init.
     pub var init:      *Expr?       = null ///< initializer; null for `var x: T` default-init.
     pub var is_thread: bool         = false ///< `thread` (or `static thread`): thread_local storage; `storage` is Static.
+    /// The word `default` of `var x: T = default`, invalid when it is not
+    /// written. `init` stays null, so the binding starts from its type's
+    /// default as `var x: T` does. What the word adds: a type with no
+    /// default is an error here, never delayed initialization
+    pub var default_init: SourceRange = SourceRange::invalid()
     /// The value clang computed for an imported `constexpr` integer or
     /// enumeration variable (`ffi_constexpr`); `ok` is false for any other
     /// variable, and for one whose value needs more than 64 bits. ConstEval
@@ -1630,6 +1639,7 @@ pub class FieldDecl derives Decl {
     pub var storage:       StorageClass = StorageClass::Var
     pub var type_:         *Type?       = null ///< field type; null only in recovery.
     pub var init:          *Expr?       = null ///< at-decl default; null if none, or once FieldInitLowering has consumed it.
+    pub var default_init:  SourceRange  = SourceRange::invalid() ///< `= default`; see VariableDecl::default_init
     pub var is_mutable:    bool         = false ///< `mutable var` escapes const-self.
     pub var is_thread:     bool         = false ///< `thread` (or `static thread`): thread_local storage; `storage` is Static.
     pub var const_binding: bool         = false ///< `static const` member; see VariableDecl::const_binding.
@@ -1788,6 +1798,13 @@ pub class FieldDecl derives Decl {
 
     pub fn is_const(self) -> bool {
         return self.storage == StorageClass::Const || self.const_binding
+    }
+
+    /// How a field with no `init` is declared, for the note of an error that
+    /// asks for its value: read after "is declared here "
+    pub fn no_value_text(const self) -> string {
+        return if (self.default_init.is_valid()) => ("with '= default', which gives it no value")
+               else => "without an initializer"
     }
 }
 

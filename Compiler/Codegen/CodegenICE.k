@@ -30,7 +30,10 @@
 ///
 /// ------------------------------------------------------------------------ ///
 
+ffi "c++" import "Native/Shims.hh"
 ffi "c++" import "Native/Types.hh"
+ffi "c++" import "llvm/Support/PrettyStackTrace.h"
+ffi "c++" import "llvm/Support/Signals.h"
 
 import AST::Context::ASTContext::ASTContext
 import Diagnostic::Code::DiagCode
@@ -74,12 +77,30 @@ pub fn codegen_ice(ctx: *ASTContext, id: DiagID, at: SourceRange, const msg: str
 
     b.first(at)
     b.emit()
+    _print_all(ctx)
+    kairo::std::ice_fail(f"{msg}, at {where_}")
+}
+
+/// Ends the compile after an error of the program that an emitter reported in
+/// `ctx`: the text it was writing lacks the expression, so nothing may read it,
+/// neither the backend nor a header. An output the backend has open is
+/// removed. Never returns
+pub fn codegen_stop(ctx: *ASTContext) {
+    _print_all(ctx)
+    // On Windows the handlers print a crash report as well as removing the files
+    llvm::setBugReportMsg("")
+    llvm::RestorePrettyStackState(&null)
+    llvm::sys::RunInterruptHandlers()
+    kairo::aside_exit(1)
+}
+
+/// Prints what `ctx` has reported: the end of the run, which prints it, is not
+/// reached
+priv fn _print_all(ctx: *ASTContext) {
     if !is_null_addr(ctx->diags) {
         ctx->diag_sink.drain_into(ctx->diags, ctx->sm)
         ctx->diags->flush_consumers_for_ice()
     }
-
-    kairo::std::ice_fail(f"{msg}, at {where_}")
 }
 
 /// ICE at `at`, reported as I003E (internal invariant violation).

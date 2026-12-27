@@ -1207,6 +1207,11 @@ extend EmitIR {
             } else if n->type_ == &null && n->init != &null && self._duck_rooted_expr(n->init) {
                 self._cg->out()->kw_auto(n->name)
             } else if n->type_ == &null {
+                // A refused initializer is why there is no type
+                if n->init != &null && unwrap!(n->init)->is_poisoned() {
+                    self._refused(unwrap!(n->init))
+                }
+
                 var nm = self._cg->ctx->get_spelling(n->name)
                 self._cg->ctx->diag_sink.report(
                     DiagCode(DiagID::I011W),

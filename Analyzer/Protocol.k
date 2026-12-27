@@ -298,6 +298,8 @@ pub const OPT_INDEX_COMPLETION: string = "indexCompletion"
 pub const OPT_MAX_WORKERS:      string = "maxWorkers"
 /// initializationOptions: the most characters of an inlay hint shown; the rest is an ellipsis. 0 shows it whole.
 pub const OPT_INLAY_MAX_LENGTH: string = "inlayHintMaxLength"
+/// initializationOptions: `false` leaves out the `= default` hints
+pub const OPT_INLAY_DEFAULTS: string = "inlayHintDefaultValue"
 
 /// MarkupKind of every hover and documentation string the server writes:
 /// Markdown, or plain text for a client whose format list for that answer

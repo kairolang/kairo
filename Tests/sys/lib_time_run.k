@@ -13,7 +13,7 @@ fn main() -> i32 {
     time::sleep_until(c + 1000000)
     if time::monotonic_ns() < c + 1000000 { return 3 }
     // 2020-01-01 in nanoseconds since 1970
-    if time::wall_ns() < 1577836800000000000 { return 4 }
+    if (time::wall_ns() ?? 0) < 1577836800000000000 { return 4 }
     return 0
 }
 

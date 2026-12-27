@@ -121,6 +121,7 @@ import AST::Node::Types::{
     PointerType,
 }
 import AST::ParamMode::ParamMode
+import Codegen::CodegenICE::codegen_stop
 import Codegen::Emit::Calls
 import Codegen::Emit::Convert
 import Codegen::Emit::Ctors
@@ -136,6 +137,8 @@ import Codegen::Emit::Stmts
 import Codegen::Plan::Visitors::CaptureWrites
 import Codegen::Spell::Records::CxxHeap
 import Codegen::Spell::Spell::Speller
+import Diagnostic::Code::DiagCode
+import Diagnostic::Registry::DiagID
 import Location::SourceRange::SourceRange
 import Sema::Type::TargetFeatures::file_line_text
 import Support::NullAddr::is_null_addr
@@ -253,23 +256,43 @@ extend EmitIR {
 
     /// # Expressions
 
+    /// `e`, which the typer refused. It has said so already, except in a
+    /// branch of an `eval if` that compares types: the error is reported here
+    /// and ends the compile. Never returns
+    prot fn _refused(self, e: *Expr) {
+        var *t? = self._type_test
+        if t == &null {
+            self._ice(
+                e->range,
+                "EmitIR: poisoned expr reached codegen; sema gate failure",
+            )
+
+            return
+        }
+
+        var b = self._cg->ctx->diag_sink.report(
+            DiagCode(DiagID::SC001E),
+            e->range.start,
+            "this expression does not type-check",
+        )
+
+        b.first(e->range)
+        b.note(
+            DiagCode(DiagID::SC001N),
+            t->range.start,
+            "a type parameter compared here keeps its general type in the branch; to use a value as the type it is compared with, write an overload for that type",
+        )->child_first(t->range)
+        b.emit()
+        codegen_stop(self._cg->ctx)
+    }
+
     fn emit(self, e: *Expr) {
         if is_null_addr(e) {
             kairo::std::ice_fail("EmitIR: null expr reached codegen")
         }
 
-        if e->kind == ExprKind::RecoveryExpr {
-            self._ice(
-                e->range,
-                "EmitIR: poisoned expr reached codegen; sema gate failure",
-            )
-        }
-
-        if e->is_poisoned() {
-            self._ice(
-                e->range,
-                "EmitIR: poisoned expr reached codegen; sema gate failure",
-            )
+        if e->kind == ExprKind::RecoveryExpr || e->is_poisoned() {
+            self._refused(e)
         }
 
         match e->kind {

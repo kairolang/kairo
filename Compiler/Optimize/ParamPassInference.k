@@ -156,7 +156,10 @@ import AST::DeclFacts::{
     param_is_type_pack,
     param_only_reads,
 }
-import AST::ExprFacts::callee_expr_decl
+import AST::ExprFacts::{
+    arg_place_or,
+    callee_expr_decl,
+}
 import AST::Kind::TypeKind::TypeKind
 import AST::LangItems::{
     LangAttrs,
@@ -1119,8 +1122,9 @@ pub class ParamPassInference derives RecursiveASTVisitor<ParamPassInference> {
                     continue
                 }
 
-                if i < view.size() {
-                    if param_only_reads(view[i]) {
+                var at = arg_place_or(n->args, i, unwrap!(f), view, i)
+                if at < view.size() {
+                    if param_only_reads(view[at]) {
                         self._approve(a)
                     }
                 } else if f->is_variadic || f->ffi_c_variadic {
@@ -1846,12 +1850,13 @@ pub class ParamPassInference derives RecursiveASTVisitor<ParamPassInference> {
                     continue
                 }
 
-                if i >= view.size() {
+                var at = arg_place_or(n->args, i, unwrap!(f), view, i)
+                if at >= view.size() {
                     self._pl_read(a, a->type_)
                     continue
                 }
 
-                var *p = view[i]
+                var *p = view[at]
                 // An extension member's receiver, an argument once lowered:
                 // read only through `const self`.
                 if p->is_self {

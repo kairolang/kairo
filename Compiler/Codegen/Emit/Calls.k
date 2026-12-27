@@ -40,9 +40,11 @@ import AST::DeclFacts::{
     peel_ref,
 }
 import AST::ExprFacts::{
+    arg_place,
     called_generic_closure,
     callee_decl,
     ffi_runtime_array,
+    past_expansion,
     runtime_array_of,
     strip_parens,
     strip_unsafe,
@@ -2093,8 +2095,23 @@ extend EmitIR {
                 pi = i + 1 - run
             }
 
+            // an expansion ahead is one argument here and any number at the
+            // instance
+            var open = f != &null && past_expansion(n->args, i)
+            if open {
+                var at = arg_place(n->args, i, unwrap!(f), params)
+                if at != usize::MAX {
+                    pi   = at
+                    open = false
+                }
+            }
+
             if pi < params.size() {
                 p = params[pi]
+            }
+
+            if open && self._instance_number(a, p) {
+                continue
             }
 
             var alias = self._alias_ptr_spelling(f, p, a, &null, i)
@@ -2131,6 +2148,42 @@ extend EmitIR {
             self._push_site = n
             self._push_call = &null
         }
+    }
+
+    /// Argument `a` when only the instance knows its parameter, `p` being one
+    /// it may be: a number that `p` would convert goes out as a value of its
+    /// own type, which C++ converts to the parameter it reaches. True when it
+    /// emitted
+    priv fn _instance_number(self, a: *Expr, p: *ParamDecl?) -> bool {
+        if p == &null || p->mode != ParamMode::Value || p->is_pack {
+            return false
+        }
+
+        var *t? = Speller::strip_ref(a->type_)
+        var *w? = Speller::strip_ref(p->type_)
+        if t == w || !EmitIR::_cxx_number(t) || !EmitIR::_cxx_number(w) {
+            return false
+        }
+
+        self._cg->out()->spell(
+            a->range,
+            "static_cast<" + self._spell.type_specifier(t) + ">(",
+        )
+
+        self.emit(a)
+        self._cg->out()->spell(a->range, ")")
+        return true
+    }
+
+    /// `t` is a `bool`, a character, an integer or a float the backend computes
+    /// in: C++ converts any of them to any other with no cast written
+    priv static fn _cxx_number(t: *Type?) -> bool {
+        var *b? = dyn_cast_if_present<BuiltinType>(t)
+        return b != &null
+            && (b->builtin == BuiltinKind::Bool
+                || b->builtin == BuiltinKind::Char
+                || b->info()->is_integer()
+                || b->info()->is_backend_float())
     }
 
     /// The imported parameter's own C++ spelling when `a` must be cast to

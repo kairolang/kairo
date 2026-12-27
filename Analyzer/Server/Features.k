@@ -473,7 +473,8 @@ extend Server {
                     hl = sh.to_new(hl)
                 }
 
-                if hl >= 0 {
+                var tip = s->get_str(h, K_TOOLTIP)
+                if (hl >= 0) && (self.inlay_defaults || tip.is_empty()) {
                     // A type or parameter hint is cut to the configured
                     // width, its full text kept in the tooltip. The block
                     // after an interface's brace (no kind) is shown whole.
@@ -510,6 +511,12 @@ extend Server {
                             "```kairo\n" + inlay_tooltip_text(label, kind) + "\n```",
                         )
 
+                        iw.end_object()
+                    } else if !tip.is_empty() {
+                        iw.key(K_TOOLTIP)
+                        iw.begin_object()
+                        iw.field(K_KIND, MARKUP_MARKDOWN)
+                        iw.field(K_VALUE, tip)
                         iw.end_object()
                     }
 

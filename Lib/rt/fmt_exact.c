@@ -181,7 +181,7 @@ int kairo_rt_fmt_exact_shortest_(const fval *v, unsigned char *digits, int *k_ou
     int est, k, n = 0;
 
     /* The interval [v - mm, v + mp] scaled so that mp and mm are integers;
-     * a power of two has a closer lower neighbour, except at the bottom of
+     * a power of two has a closer lower neighbor, except at the bottom of
      * the normal range where the subnormal gap is the same size. */
     bn_set_u128(r, v->m);
     if (v->e >= 0) {

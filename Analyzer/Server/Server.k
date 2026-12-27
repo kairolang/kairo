@@ -149,6 +149,7 @@ pub class Server {
     pub var refresh_lenses:   bool    = false
     pub var highlight_panics: bool    = false ///< initializationOptions.highlightPanics: send `panics`
     pub var inlay_max:        usize   = 39 ///< initializationOptions.inlayHintMaxLength: 0 is no limit
+    pub var inlay_defaults:   bool    = true ///< initializationOptions.inlayHintDefaultValue
 
     /// Scratch files a finished worker may still have open; removed once no
     /// worker is running.

@@ -1014,7 +1014,7 @@ pub class CtorInitCheck derives RecursiveASTVisitor<CtorInitCheck> {
                     b.first(at)
                     b.note(
                         fd->range.start,
-                        f"'{nm}' is declared here without an initializer; give it one, or write the constructor",
+                        f"'{nm}' is declared here {fd->no_value_text()}; give it one, or write the constructor",
                     )->child_first(fd->name.range)
                     b.emit()
                 } else {
@@ -1028,7 +1028,7 @@ pub class CtorInitCheck derives RecursiveASTVisitor<CtorInitCheck> {
                     b.first(at)
                     b.note(
                         fd->range.start,
-                        f"'{nm}' is declared here without an initializer; give it one, or write the constructor",
+                        f"'{nm}' is declared here {fd->no_value_text()}; give it one, or write the constructor",
                     )->child_first(fd->name.range)
                     b.emit()
                 }
@@ -1849,7 +1849,7 @@ pub class CtorInitCheck derives RecursiveASTVisitor<CtorInitCheck> {
         b.first(at)
         b.note(
             f->range.start,
-            f"'{nm}' is declared here without an initializer; the constructor must build it whole first ('self.{nm} = ...'), or give it an initializer",
+            f"'{nm}' is declared here {f->no_value_text()}; the constructor must build it whole first ('self.{nm} = ...'), or give it an initializer",
         )->child_first(f->name.range)
         var how = self._part_note(f)
         if how.size() > 0 {
@@ -2094,6 +2094,11 @@ pub class CtorInitCheck derives RecursiveASTVisitor<CtorInitCheck> {
             return false
         }
 
+        // refused where it is declared (InitCheck): one error
+        if !Substitution(self.sc).why_default_refused(unwrap!(f)).is_empty() {
+            return false
+        }
+
         for var j: usize = 0; j < self._dependent.size(); ++j {
             if self._dependent[j] == f {
                 return true
@@ -2219,7 +2224,7 @@ pub class CtorInitCheck derives RecursiveASTVisitor<CtorInitCheck> {
             b.first(at)
             b.note(
                 fd->range.start,
-                f"'{nm}' is declared here without an initializer; assign it in every constructor, or give it one",
+                f"'{nm}' is declared here {fd->no_value_text()}; assign it in every constructor, or give it one",
             )->child_first(fd->name.range)
             b.emit()
             return
@@ -2235,7 +2240,7 @@ pub class CtorInitCheck derives RecursiveASTVisitor<CtorInitCheck> {
         b.first(at)
         b.note(
             fd->range.start,
-            f"'{nm}' is declared here without an initializer; assign it whole in every constructor ('self.{nm} = ...'), or give it one",
+            f"'{nm}' is declared here {fd->no_value_text()}; assign it whole in every constructor ('self.{nm} = ...'), or give it one",
         )->child_first(fd->name.range)
         // Writing its elements one by one is the likely attempt: they need
         // the whole value to exist first.

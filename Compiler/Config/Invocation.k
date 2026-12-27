@@ -24,6 +24,7 @@ import Config::Frontend::{
     FrontendOptions,
 }
 import Config::Language::LangOptions
+import Config::LibraryRoots::library_roots
 import Config::Linker::LinkerOptions
 import Config::Preprocessor::PreprocessorOptions
 import Config::Target::{
@@ -119,6 +120,23 @@ pub class CompilerInvocation {
 
         for *d in self.cxx_includes {
             out.push(d->copy())
+        }
+
+        return out
+    }
+
+    /// Where the library's own files lie: each root as the resource layout
+    /// places it, and the directory passed in its place ("" for none)
+    pub fn library_dirs(self) -> [string] {
+        var out: [string]
+        for var row: usize = 0; row < library_roots()->size(); ++row {
+            if !self.target.resource_dir.is_empty() {
+                out.push(
+                    self.target.resource_dir.copy() + "/" + (*library_roots())[row].subdir,
+                )
+            }
+
+            out.push(self.pp.root_dir(row))
         }
 
         return out

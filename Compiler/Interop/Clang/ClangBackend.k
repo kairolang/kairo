@@ -172,7 +172,7 @@ pub struct ClangBackendConfig {
     pub var no_stack_clash: bool     = false ///< -fno-stack-clash-protection: a runtime array's TU is not probed either
     pub var user_cc1:       [string] ///< the user's -I / -D / -U: Kairo's line and its header sets only, never the runtime's
     pub var late_cc1:       [string] ///< after user_cc1 on every line: the env macro, the runtime root, CPATH
-    pub var wargs:          [string] ///< diagnostic -W/-Wno-/-Werror= args from user policy, injected pre-CreateFromArgs
+    pub var wargs:          [string] ///< diagnostic -W/-Wno- args from user policy, injected pre-CreateFromArgs
     pub var opt_level:      i32      = 0 ///< -O level, 0-3 (s and z are 2)
     pub var opt_size:       i32      = 0 ///< 0 none, 1 -Os, 2 -Oz
     pub var vectorize:      bool     = true ///< loop + SLP vectorizers above -O0 (-f[no-]vectorize)
@@ -1540,19 +1540,14 @@ pub class ClangBackend {
         // says why kairo asks for them at every level above -O0.)
 
         // User diagnostic policy for clang-sourced diagnostics: -W<grp> (enable),
-        // -Wno-<grp> (silence), -Werror=<grp> (promote/forbid). Resolved from
-        // Kairo C-codes to clang warning groups by the driver. Injected here so
-        // clang honours them at analysis time, not just post-hoc at emit.
-        for *a in self._cfg.wargs {
-            self._arg(&*argv, (*a))
-        }
-
-        // clang would count a denied one as an error even where the adapter
-        // drops it as codegen's own; the engine's policy promotes the rest
+        // -Wno-<grp> (silence). Resolved from Kairo C-codes to clang warning
+        // groups by the driver. Injected here so clang honours them at analysis
+        // time, not just post-hoc at emit. The runtime compiles inside the
+        // user's build on a cold cache, and none of them is about its text
         if kairo_v {
-            self._arg(&*argv, "-Wno-error=invalid-offsetof")
-            self._arg(&*argv, "-Wno-error=c++23-extensions")
-            self._arg(&*argv, "-Wno-error=c++26-extensions")
+            for *a in self._cfg.wargs {
+                self._arg(&*argv, (*a))
+            }
         }
     }
 

@@ -57,6 +57,7 @@ import Native::ClangDiag::{
     clang_diag_function,
     clang_diag_mutable_copy,
     clang_diag_names_namespace,
+    clang_diag_not_asked,
     clang_diag_returns_c_record,
     clang_names_record,
     clang_param_of_record,
@@ -248,7 +249,8 @@ pub class ClangDiagAdapter derives clang::DiagnosticConsumer {
     /// Show the re-anchored error's C++ instantiation chain (--diag-cxx-chain).
     pub var cxx_chain: bool = false
     /// Directories whose `.k` files are the library's (builtin, std): a frame
-    /// there is never the anchor, the user's call into it is.
+    /// there is never the anchor, the user's call into it is, and a warning of
+    /// clang's there is not reported
     pub var lib_roots: [string]
 
     /// The group being collected: clang's primary and the notes after it,
@@ -364,14 +366,17 @@ pub class ClangDiagAdapter derives clang::DiagnosticConsumer {
             }
         }
 
-        // Kairo source follows no C++ standard: a construct newer than the one
-        // the C++ of the build is compiled as is codegen's or the builtin
-        // library's spelling. A C++ header the file imports keeps the warning
+        // -Wall is about the C++ of the build, as it is where a C++ file includes
+        // a .k (KairoFileWarnings). And Kairo source follows no C++ standard: a
+        // construct newer than the one the C++ is compiled as is codegen's or
+        // the builtin library's spelling. A C++ header the file imports keeps
+        // both
         if lvl == clang::DiagnosticsEngine::Warning
             && kloc.is_valid()
             && self._in_kairo_source(kloc) {
             var group = ClangDiagAdapter::_warning_group(info)
-            if group.starts_with("c++") && group.ends_with("-extensions") {
+            if (group.starts_with("c++") && group.ends_with("-extensions"))
+                || clang_diag_not_asked(info) {
                 self._dropped = true
                 return
             }
@@ -413,6 +418,13 @@ pub class ClangDiagAdapter derives clang::DiagnosticConsumer {
         var own  = take_instance_diag(&msg)
         if own != DiagID::Invalid {
             code = DiagCode(own)
+        } else if lvl == clang::DiagnosticsEngine::Warning
+            && kloc.is_valid()
+            && self._in_kairo_source(kloc)
+            && !self._user_kairo(kloc) {
+            // the library's own text, or a helper codegen wrote
+            self._dropped = true
+            return
         }
 
         // A float literal out of its type's range in Kairo source names the

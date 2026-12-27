@@ -265,6 +265,10 @@ pub class InterfacePCH {
         a->ksm    = be->ksm()
         a->kfid   = self._fids[0]
         a->locmap = self._locmap
+        if !is_null_addr(self._ctxs[0]->ci) {
+            a->lib_roots = self._ctxs[0]->ci->library_dirs()
+        }
+
         a->BeginSourceFile(be->invocation()->getLangOpts(), &null)
 
         var ok = self._parse(ci, be, mounts, a, fe->Inputs[0])

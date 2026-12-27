@@ -632,6 +632,7 @@ fn io_variable_decl(ar: *ASTArchive, n: *Declarations::VariableDecl) {
     ar->en<Declarations::StorageClass>(&n->storage)
     ar->type_<Type>(&n->type_)
     ar->expr<Expr>(&n->init)
+    ar->range(&n->default_init)
     ar->num32(&n->pointer_depth)
     ar->range(&n->pointer_range)
     ar->range(&n->storage_kw)
@@ -673,6 +674,7 @@ fn io_field_decl(ar: *ASTArchive, n: *Declarations::FieldDecl) {
     ar->en<Declarations::StorageClass>(&n->storage)
     ar->type_<Type>(&n->type_)
     ar->expr<Expr>(&n->init)
+    ar->range(&n->default_init)
     ar->num32(&n->index)
     eval if !defined!(NDEBUG) {
         ar->sema_zero(n->fold_pin as u64, "FieldDecl::fold_pin")

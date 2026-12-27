@@ -53,6 +53,7 @@ import Optimize::ParamPassInference::ParamPassInference
 import Optimize::PatternCompilation::PatternCompilation
 import Sema::Check::AlwaysInline::AlwaysInlineCheck
 import Sema::Check::ArenaEscape::ArenaEscapeCheck
+import Sema::Check::ArgumentOrderLint::ArgumentOrderLint
 import Sema::Check::ArrayIndex::{
     ArrayIndexCheck,
     ExtentInstanceCheck,
@@ -920,6 +921,9 @@ pub class Sema {
         // reads only inferred slots. Before every lowering, so each decl it
         // sees was written by the user.
         self._pass<ShorthandLint>("ShorthandLint")
+
+        // `f(b: 1, 3)`: a positional argument after a named one (SC521W)
+        self._pass<ArgumentOrderLint>("ArgumentOrderLint")
 
         // A write to a by-value `for` binder that nothing reads afterwards:
         // it was meant for the element (SC275W). REQUIRES ExprTyper: reads

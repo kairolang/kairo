@@ -273,9 +273,12 @@ pub class ConformanceRow derives HeapOwner {
     /// A DETACHED row only: no TU can use a conformance here, yet the C++
     /// concept alone would hold, since it sees a member that is not public or
     /// is `@unavailable`, takes a constructor by conversion and leaves a
-    /// generic requirement out. An instance whose `eval if` asks for it
-    /// carries the row (InstanceEntry::rows), and its specialization, with no
-    /// member but the mark (LowerTargets::witness_refused), turns the test false.
+    /// generic requirement out, or the witness of a generic declaration
+    /// stands for the conformer whatever its clause says
+    /// (ConformanceChecking::_stands). An instance whose `eval if` asks for
+    /// it carries the row (InstanceEntry::rows), and so does the conformer
+    /// itself in the second case. The row's specialization, with no member but
+    /// the mark (LowerTargets::witness_refused), turns the test false
     pub var refused: bool = false
     /// Parallel to `witnesses` once WitnessBodyLowering ran for the row
     /// (`bodies_done`; empty before): the member's body as lowered Kairo
@@ -664,7 +667,7 @@ pub class ExtentLiteral {
     pub var unset_written: bool   = false
     /// Braces on a generic record, `type_`: checked here against the fields
     /// of one declaration, judged at an instance another one serves (a
-    /// specialization declares its own).
+    /// specialization declares its own) and for the fields they leave out
     pub var braces: *Expr? = null
     /// Of `braces`: the fields as written, which lowering reorders and
     /// rewrites before a later TU reads this, and the reads of what a
@@ -2663,15 +2666,92 @@ pub class InstantiationRegistry {
             return hit
         }
 
-        var *row                     = self._row_copy(r)
-        var rk                       = self._row_hash(r->conformer, r->iface)
-        var ck                       = self._conformer_hash(r->conformer)
+        return self._row_enter(self._row_copy(r))
+    }
+
+    /// Enter `row`, which the table does not hold, unless its key is taken;
+    /// THE row for the key. Caller holds the lock
+    priv fn _row_enter(self, row: *ConformanceRow) -> *ConformanceRow {
+        var *hit? = self._row_probe(row->conformer, row->iface)
+        if hit != &null {
+            return hit
+        }
+
+        var rk = self._row_hash(row->conformer, row->iface)
+        var ck                       = self._conformer_hash(row->conformer)
         var same: *[*ConformanceRow] = &self._rows[rk]
         push_small(same, row)
         var by_conformer: *[*ConformanceRow] = &self._rows_by_conformer[ck]
         push_small(by_conformer, row)
-
         return row
+    }
+
+    /// Record `rows`, detached ones (row_detached) that may name each other,
+    /// in one step: no other TU sees one of them without the rest. Each
+    /// element is then THE row for its key
+    pub fn rows_add(self, rows: *[*ConformanceRow]) {
+        if self._frozen_now() {
+            self._frozen_write("rows_add")
+        }
+
+        var lock                   = kairo::std::LockGuard(self._mu)
+        var was: [*ConformanceRow]
+        for var i: usize = 0; i < rows->size(); ++i {
+            was.push((*rows)[i])
+            (*rows)[i] = self._row_enter((*rows)[i])
+        }
+
+        for var i: usize = 0; i < rows->size(); ++i {
+            var *r = was[i]
+            if (*rows)[i] != r {
+                continue
+            }
+
+            var assoc: [*ConformanceRow]
+            var bound: [*ConformanceRow]
+            for var k: usize = 0; k < r->assoc_rows.size(); ++k {
+                assoc.push(
+                    InstantiationRegistry::_entered(
+                        r->assoc_rows[k],
+                        &was,
+                        rows,
+                    ),
+                )
+            }
+
+            for var k: usize = 0; k < r->bound_rows.size(); ++k {
+                bound.push(
+                    InstantiationRegistry::_entered(
+                        r->bound_rows[k],
+                        &was,
+                        rows,
+                    ),
+                )
+            }
+
+            r->assoc_rows = self._freeze_vec(&assoc)
+            r->bound_rows = self._freeze_vec(&bound)
+            if r->covered_by != &null {
+                r->covered_by = InstantiationRegistry::_entered(
+                    unwrap!(r->covered_by),
+                    &was,
+                    rows,
+                )
+            }
+        }
+    }
+
+    /// The row `now` has where `was` has `r`; `r` when it is not in `was`
+    priv static fn _entered(r:   *ConformanceRow,
+                            was: *[*ConformanceRow],
+                            now: *[*ConformanceRow]) -> *ConformanceRow {
+        for var i: usize = 0; i < was->size(); ++i {
+            if (*was)[i] == r {
+                return (*now)[i]
+            }
+        }
+
+        return r
     }
 
     /// `more` joins `row`'s bound_rows, each once: the rows its witnesses'

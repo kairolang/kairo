@@ -65,7 +65,9 @@ import AST::Node::Expressions::{
     InitField,
     ListLiteralExpr,
     MatchExpr,
+    NamedArgExpr,
     NamedInitializerExpr,
+    PackExpansionExpr,
     ParenExpr,
     RangeExpr,
     StmtExpr,
@@ -1099,9 +1101,85 @@ pub fn callee_decl(call: *CallExpr?,
     return callee_expr_decl(call->callee, opts)
 }
 
+/// An expansion `xs...` stands ahead of argument `i` of `list`, so the
+/// arguments ahead of `i` do not say how many parameters are
+pub fn past_expansion(list: FrozenList<*Expr>, i: usize) -> bool {
+    for var k: usize = 0; k < i && k < list.size(); ++k {
+        if !is_null_addr(list[k]) && isa_and_present<PackExpansionExpr>(strip_parens(list[k])) {
+            return true
+        }
+    }
+
+    return false
+}
+
+/// The place in `view`, the parameters of `f` that the arguments `list` go
+/// to, of the positional argument `i`; usize::MAX where it is the instance's
+/// to say. A pack expansion's length is unknown: an argument before every
+/// expansion counts from the front, which a pack of `f` ends, one after every
+/// expansion from the back, which a pack, a defaulted parameter or a C `...`
+/// leaves unknown. A named argument before `i` stops the count from the
+/// front, one after it the count from the back
+pub fn arg_place(list:       FrozenList<*Expr>,
+                 i:          usize,
+                 f:          *FunctionDecl,
+                 const view: [*ParamDecl]) -> usize {
+    var front = true
+    var back  = !f->ffi_c_variadic
+    for var k: usize = 0; k < list.size(); ++k {
+        if is_null_addr(list[k])
+            || !isa<NamedArgExpr>(list[k])
+                && !isa_and_present<PackExpansionExpr>(strip_parens(list[k])) {
+            continue
+        }
+
+        front = front && k > i
+        back  = back && k < i
+    }
+
+    if front {
+        for var j: usize = 0; j <= i && j < view.size(); ++j {
+            if view[j]->is_pack {
+                return usize::MAX
+            }
+        }
+
+        return i
+    }
+
+    if !back || list.size() - i > view.size() {
+        return usize::MAX
+    }
+
+    for p in view {
+        if p->is_pack || p->has_default || p->default_val != &null || p->default_thunk != &null {
+            return usize::MAX
+        }
+    }
+
+    return view.size() - (list.size() - i)
+}
+
+/// The place in `view` of argument `i` of `list` (arg_place) behind an
+/// expansion; `counted`, its place with one parameter for each argument, for
+/// any other argument and where only the instance knows
+pub fn arg_place_or(list:       FrozenList<*Expr>,
+                    i:          usize,
+                    f:          *FunctionDecl,
+                    const view: [*ParamDecl],
+                    counted:    usize) -> usize {
+    if !past_expansion(list, i) {
+        return counted
+    }
+
+    var at = arg_place(list, i, f, view)
+    return if (at != usize::MAX) => at else => counted
+}
+
 /// Per argument of `n`, a call of `f` by name with its arguments in the
 /// parameters' order (after CallLowering), the parameter it is passed to:
-/// a pack takes several, and `self` is an argument only `with_self`.
+/// a pack takes several, and `self` is an argument only `with_self`. An
+/// argument behind an expansion goes where arg_place_or says
 pub fn params_of_args(n: *CallExpr, f: *FunctionDecl, with_self: bool = false) -> [*ParamDecl] {
     var ps: [*ParamDecl]
     for var i: usize = 0; i < f->params.size(); ++i {
@@ -1122,6 +1200,20 @@ pub fn params_of_args(n: *CallExpr, f: *FunctionDecl, with_self: bool = false) -
         for var k: usize = 0; k < takes; ++k {
             out.push(p)
         }
+    }
+
+    for var i: usize = 0; i < n->args.size(); ++i {
+        var at = arg_place_or(n->args, i, f, ps, usize::MAX)
+        if at >= ps.size() {
+            continue
+        }
+
+        // expansions of no elements leave more arguments than parameters
+        while out.size() <= i {
+            out.push(ps[at])
+        }
+
+        out[i] = ps[at]
     }
 
     return out

@@ -38,7 +38,7 @@ fn put(const path: string) panic(FsError!) {
 // FAT counts in steps of two seconds, and a loaded host may take some more
 fn put_now(const path: string) panic(FsError!) {
     put(path)
-    const ago = time::wall_ns() / SECOND - modified(path)
+    const ago = (time::wall_ns() ?? 0) / SECOND - modified(path)
     say(
         f"{path}: {if ago >= -2 && ago < 60 => string("the wall clock's time") else => f"{ago} s before it"}",
     )

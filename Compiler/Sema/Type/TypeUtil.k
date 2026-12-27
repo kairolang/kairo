@@ -636,7 +636,7 @@ pub class TypeUtil {
         return self.is_builtin(t, BuiltinKind::Never)
     }
 
-    fn is_integer(self, t: *Type?) -> bool {
+    pub fn is_integer(self, t: *Type?) -> bool {
         var k = self.kind_of(t)
         if k == BuiltinKind::COUNT {
             return false

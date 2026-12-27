@@ -13,7 +13,8 @@
 ///   \par Which parameter
 ///     The callee is the promoted decl (CallTyping wrote it) or a fn-pointer
 ///     type. Arguments map positionally, skipping a bound receiver, by name for
-///     named arguments; a pack tail is by value.
+///     named arguments, and from the last one behind a pack expansion
+///     (arg_place_or); a pack tail is by value.
 ///
 ///   \par Boundary
 ///     Called by Exprs.k (CallExpr), Assign.k and Inits.k (_open_list). Writes
@@ -39,6 +40,7 @@ import AST::DeclFacts::{
     type_may_be_destructive,
 }
 import AST::ExprFacts::{
+    arg_place_or,
     callee_binds_receiver,
     callee_expr_decl,
     subscript_of,
@@ -229,8 +231,8 @@ extend MoveCheck {
                             break
                         }
                     }
-                } else if pos < view.size() {
-                    p = view[pos]
+                } else if arg_place_or(n->args, i, unwrap!(f), view, pos) < view.size() {
+                    p = view[arg_place_or(n->args, i, unwrap!(f), view, pos)]
                     pos += 1
                 } else if view.size() > 0 { // an imported pack leaves FunctionDecl::is_variadic false (DeclImport), so look at the params.
                     // The pack tail: every argument past the pack's own position is the

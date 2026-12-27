@@ -68,14 +68,16 @@ pub inline fn monotonic_ns() -> u64
 /// the first use, and the monotonic clock goes on from there: the firmware's
 /// clock on UEFI, the CMOS clock on a PC without it. Any other board states
 /// the time with `sys::standin::clock::set_wall_ns`, and a clock that keeps
-/// local time its zone with `set_wall_zone`. Where the date is not known
-/// (no clock, a flat battery) the value is the time since start
+/// local time its zone with `set_wall_zone`. The result is null where the
+/// date is not known: the machine has no clock, or its battery was flat, and
+/// the program did not state the time. With an OS (Linux, macOS, Windows,
+/// FreeBSD, NetBSD) and on WASI it is never null
 //@ posix:   clock_gettime(CLOCK_REALTIME, out ts) => timespec_ns(ts.tv_sec, ts.tv_nsec)
 //@ windows: GetSystemTimePreciseAsFileTime(out ft) => filetime_ns(ft.dwLowDateTime, ft.dwHighDateTime)
 //@ wasi:    clock_time_get(CLOCKID_REALTIME, 1, out t) => t as i64
 //@ else:    hand
 //@ on any => crash
-pub inline fn wall_ns() -> i64
+pub inline fn wall_ns() -> i64?
 
 /// Returns once `monotonic_ns()` has reached `deadline`. An interrupted
 /// sleep goes back to sleep. With no OS the thread sleeps in the os layer's
@@ -98,8 +100,8 @@ priv inline fn timespec_ns(sec: i64, nsec: i64) -> i64 {
 }
 
 eval if backend!(uefi, legacy16, legacy, freestanding) {
-    priv inline fn wall_ns_else() -> i64 {
-        return standin_clock::wall_clock_ns() ?? (monotonic_ns() as i64)
+    priv inline fn wall_ns_else() -> i64? {
+        return standin_clock::wall_clock_ns()
     }
 }
 

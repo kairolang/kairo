@@ -169,6 +169,7 @@ import AST::Node::Statements::{
     PanicStmt,
     RangedForStmt,
     ReturnStmt,
+    RuntimeAssertStmt,
     TryCatchStmt,
 }
 import AST::Node::Types::{
@@ -995,6 +996,13 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
 
         self._to_slot(at, self._b.targets.size() - 1, v, &out)
         return out
+    }
+
+    /// Asked before the message is lowered, which turns a panicking call into
+    /// a jump or a `return`
+    fn transform_runtime_assert_stmt(self, n: *RuntimeAssertStmt) -> [*Stmt] {
+        n->message_leaves = self._leaves(n->message)
+        return ASTWriter<PanicLowering>::transform_runtime_assert_stmt(self, n)
     }
 
     /// An ADT construction whose payload can leave the function: its fields

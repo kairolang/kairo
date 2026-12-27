@@ -1694,6 +1694,35 @@ extend Speller {
         }
     }
 
+    /// Every `impl` test of requires clause `e`, under `!`, `||` and
+    /// parentheses too: a head written from it names each one's concept
+    static fn impl_tests(e: *Expr?, out: *[*ConstraintExpr]) {
+        if e == &null {
+            return
+        }
+
+        var *p? = dyn_cast<ParenExpr>(e)
+        if p != &null {
+            Speller::impl_tests(p->inner, out)
+            return
+        }
+
+        var *u? = dyn_cast<UnaryOperatorExpr>(e)
+        if u != &null {
+            Speller::impl_tests(u->operand, out)
+            return
+        }
+
+        var *b? = dyn_cast<BinaryOperatorExpr>(e)
+        if b != &null {
+            Speller::impl_tests(b->lhs, out)
+            Speller::impl_tests(b->rhs, out)
+            return
+        }
+
+        Speller::impl_bounds(e, out)
+    }
+
     /// Whether requires clause `e` tests `derives` anywhere, under `!`, `||`
     /// and parentheses too: a head written from it may name LowerTargets::
     /// derives_concept (EmitPlan::needs_derives).

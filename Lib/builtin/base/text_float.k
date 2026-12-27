@@ -148,7 +148,7 @@ prot fn f64_to_decimal(bits: u64) -> FloatDecimal {
     var lower = vbl + odd
     var upper = vbr - odd
 
-    // One digit fewer when exactly one of the two neighbours at that length
+    // One digit fewer when exactly one of the two neighbors at that length
     // lies in the interval.
     var s = vb >> 2
     if s >= 10 {

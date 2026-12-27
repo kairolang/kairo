@@ -104,15 +104,15 @@ fn main() -> i32 {
     const b? = clock::wall_clock_ns()
     if a != null && b != null {
         say(f"goes on: {b - a >= 200000000 && b - a < 30 * SECOND}")
-        const w = time::wall_ns()
+        const w = time::wall_ns() ?? 0
         say(f"wall_ns: {w >= b && w - b < 30 * SECOND}")
     }
 
     eval if defined!(STATED) {
         // the counter's time halves here, by a tenth of a second at least
-        const before = time::wall_ns()
+        const before = time::wall_ns() ?? 0
         clock::set_counter_hz(clock::counter_rate() * 2)
-        if time::wall_ns() < before {
+        if (time::wall_ns() ?? 0) < before {
             say("the counter's rate moved the date")
         }
     }
@@ -130,9 +130,9 @@ fn main() -> i32 {
     }
 
     clock::set_wall_zone(-300)
-    say(f"at -300: {word(clock::wall_clock_ns(), start + 5 * hour)}")
+    say(f"at -300: {word(time::wall_ns(), start + 5 * hour)}")
     clock::set_wall_zone(60)
-    say(f"at 60: {word(clock::wall_clock_ns(), start - hour)}")
+    say(f"at 60: {word(time::wall_ns(), start - hour)}")
     say("wall clock done")
     eval if defined!(__UEFI__) {
         // the runner ends the run at the line above

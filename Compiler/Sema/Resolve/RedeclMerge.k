@@ -279,6 +279,10 @@ import AST::Node::Types::{
 }
 import AST::OperatorFacts::OperatorFacts
 import AST::ParamMode::ParamMode
+import AST::VisibilityFacts::{
+    default_visibility_of,
+    visibility_word,
+}
 import Codegen::CodegenContext::CodegenContext
 import Codegen::Spell::Spell::Speller
 import Codegen::Spell::Types::ParamPass
@@ -3676,7 +3680,15 @@ pub class RedeclMerge {
                                   const name: string,
                                   prev:       *Declarations::FunctionDecl,
                                   cur:        *Declarations::FunctionDecl) {
-        if prev->abi == cur->abi {
+        // A definition that names no linkage takes its declaration's; two
+        // named ones are two symbols. A header's is clang's business
+        var two = !self._cxx_owned(prev)
+            && !self._cxx_owned(cur)
+            && prev->has_ffi_linkage()
+            && cur->has_ffi_linkage()
+            && prev->ffi_linkage != cur->ffi_linkage
+
+        if prev->abi == cur->abi && !two {
             return
         }
 
@@ -3732,6 +3744,14 @@ pub class RedeclMerge {
             && !self._cxx_owned(cur)
             && prev->is_inline() != cur->is_inline() {
             what = "inline"
+        } else if !self._cxx_owned(prev)
+            && !self._cxx_owned(cur)
+            && prev->is_const_fn != cur->is_const_fn {
+            what = "const"
+        } else if !self._cxx_owned(prev)
+            && !self._cxx_owned(cur)
+            && prev->is_volatile() != cur->is_volatile() {
+            what = "volatile"
         }
 
         if what.size() == 0 {
@@ -3747,6 +3767,46 @@ pub class RedeclMerge {
             DiagCode(DiagID::R039N),
             prev->range.start,
             previously_declared_here(),
+        )->child_first(prev->range)->emit()
+        cur->poison()
+    }
+
+    /// Who may name a function is one answer for its whole chain. A later
+    /// declaration that writes no keyword takes the earlier one's; one that
+    /// writes another contradicts it. A member's out-of-line definition may
+    /// write none at all (R071E)
+    priv fn _check_visibility_agrees(self,
+                                     const name: string,
+                                     prev:       *Declarations::FunctionDecl,
+                                     cur:        *Declarations::FunctionDecl) {
+        if cur->visibility == VisibilityKind::None
+            || cur->is_out_of_line()
+            || self._cxx_owned(prev)
+            || self._cxx_owned(cur) {
+            return
+        }
+
+        var had = prev->visibility
+        if had == VisibilityKind::None {
+            had = prev->first_decl()->visibility
+        }
+
+        if had == VisibilityKind::None {
+            had = default_visibility_of(prev)
+        }
+
+        if had == cur->visibility {
+            return
+        }
+
+        self.sc->diag->report(
+            DiagID::R039E,
+            cur->range.start,
+            f"'{name}' redeclared as '{visibility_word(cur->visibility)}'; the parameter types are identical, so this is one function",
+        ).first(cur->range)->note(
+            DiagCode(DiagID::R039N),
+            prev->range.start,
+            f"previously declared here as '{visibility_word(had)}'",
         )->child_first(prev->range)->emit()
         cur->poison()
     }
@@ -3968,6 +4028,7 @@ pub class RedeclMerge {
         self._check_defaults_once(prev, cur)
         self._check_linkage_agrees(name, prev, cur)
         self._check_modifiers_agree(name, prev, cur)
+        self._check_visibility_agrees(name, prev, cur)
         self._check_conv_agrees(name, prev, cur)
         self._check_always_inline_agrees(name, prev, cur)
 

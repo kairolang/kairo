@@ -262,6 +262,9 @@ pub class Substitution {
     /// The walk is of a `const` field braces leave out, so a `const` field
     /// inside it is judged by _why_const_left_out too.
     priv var _const_left_out: bool = false
+    /// The value is a global's or a `static`'s, whose fields no read is
+    /// followed for: one a base leaves unset counts as having no default
+    pub var is_global: bool = false
 
     fn Substitution(self) { }
 
@@ -2808,7 +2811,7 @@ pub class Substitution {
     /// binding that has no initializer: a local, a static (InitCheck), a
     /// field a constructor must build (CtorInitCheck) and a base
     /// (BaseInitCheck).
-    fn why_no_default(self, t: *Type?) -> string {
+    pub fn why_no_default(self, t: *Type?) -> string {
         return self._why_no_default(t, 0, false)
     }
 
@@ -2857,7 +2860,7 @@ pub class Substitution {
     /// (MoveCheck). A generic body is judged by its bounds, once, never by
     /// the instance an argument makes. Empty for any other type, and for a
     /// parameter that C++ checks (`: type`).
-    fn why_param_no_default(self, t: *Type?) -> string {
+    pub fn why_param_no_default(self, t: *Type?) -> string {
         if t == &null {
             return ""
         }
@@ -2876,10 +2879,60 @@ pub class Substitution {
         return f"no bound of '{ts}' declares a constructor taking no arguments, so it has no default"
     }
 
+    /// Why a type parameter leaves `= default` on a value of type `t` with
+    /// nothing to build: why_param_no_default of `t`, or of an element of the
+    /// array or the tuple it is, at any depth. The word asks for a default of
+    /// each element, which the declaration without it does not. Empty for
+    /// every other type; a list, a map and a nullable have a default
+    /// whatever their argument is
+    pub fn why_param_default_refused(self, t: *Type?) -> string {
+        var *el? = self.tu.element_of(t)
+        if el != &null {
+            return self.why_param_default_refused(el)
+        }
+
+        if !self.tu.is_tuple(t) {
+            return self.why_param_no_default(t)
+        }
+
+        var elems = self.tu.tuple_elems(t)
+        for var i: usize = 0; i < elems.size(); ++i {
+            var why = self.why_param_default_refused(elems[i])
+            if !why.is_empty() {
+                return f"element {i} of '{self.tu.str(t)}' has no default ({why})"
+            }
+        }
+
+        return ""
+    }
+
+    /// Why `= default` on the field `f` is refused: its type has no default.
+    /// The parts of a record that stay unset are no reason: they are
+    /// followed to their first read, as on a field without the word. Empty
+    /// for a field without it, and for an `eval` one, which needs a value
+    /// written (SC185E)
+    fn why_default_refused(self, f: *FieldDecl) -> string {
+        if !f->default_init.is_valid()
+            || f->is_eval()
+            || f->type_ == &null
+            || unwrap!(f->type_)->canonical == &null {
+            return ""
+        }
+
+        var *t? = unwrap!(f->type_)->canonical
+        var why = self.why_param_default_refused(t)
+        if !why.is_empty() {
+            return why
+        }
+
+        return if (f->is_static()) => (self.why_no_default(t))
+               else => self.why_no_default_leaving_unset(t)
+    }
+
     /// The parts a value of `t` built from nothing leaves unset, appended
     /// to `unset` under `prefix` ("" or "f."). False, the parts unsaid,
     /// when it cannot be built from nothing even so.
-    fn collect_unset(self, t: *Type?, const prefix: string) -> bool {
+    pub fn collect_unset(self, t: *Type?, const prefix: string) -> bool {
         self._unset_prefix = prefix.copy()
         return self._leaving_unset(t, 0).is_empty()
     }
@@ -2907,6 +2960,26 @@ pub class Substitution {
             var fnm = self.sc->ctx->get_spelling(f->name)
             if names.find(kairo::sref(fnm)) == names.end() {
                 out.push(f)
+            }
+        }
+
+        return out
+    }
+
+    /// Those of `fs` built from nothing whose type only an instance decides:
+    /// whether it has a default is that instance's answer
+    fn by_instance(self, const fs: [*FieldDecl]) -> [*FieldDecl] {
+        var out: [*FieldDecl]
+        for var i: usize = 0; i < fs.size(); ++i {
+            if is_null_addr(fs[i]) || !self.built_from_nothing(fs[i]) {
+                continue
+            }
+
+            var *t? = fs[i]->type_
+            if t != &null
+                && t->canonical != &null
+                && unwrap!(t->canonical)->is_dependent() {
+                out.push(fs[i])
             }
         }
 
@@ -3067,6 +3140,12 @@ pub class Substitution {
             return ""
         }
 
+        // a tuple's elements are not tracked either (see the array above)
+        if self._leave_unset && self.tu.is_tuple_decl(rd) {
+            var s = Substitution(self.sc)
+            return s._why_no_default(t, depth, edge)
+        }
+
         var nm = self.tu.decl_name(rd)
         if self.sc->only_forward(rd) {
             if edge {
@@ -3111,9 +3190,9 @@ pub class Substitution {
     /// What `rd`'s own declaration is judged by answers empty here, so a
     /// use of the record is not a second error for it: a base
     /// TypeUtil::base_checked_at_decl names (BaseInitCheck reports it at
-    /// the class), and a field _why_field_through leaves to InitCheck. A
-    /// base that is a type parameter is its argument, which
-    /// ConformanceChecking judges where the instance is named.
+    /// the class) unless `is_global` counts it, and a field _why_field_through
+    /// leaves to InitCheck. A base that is a type parameter is its argument,
+    /// which ConformanceChecking judges where the instance is named
     priv fn _why_no_implicit(self, of: *Type?, rd: *Decl, depth: u32) -> string {
         var nm = self.tu.decl_name(rd)
         if decl_is_instance(self.tu.record_decl(of)) {
@@ -3147,6 +3226,18 @@ pub class Substitution {
                         if !bw.is_empty() {
                             self.unset.cut(n0)
                         }
+
+                        continue
+                    }
+
+                    if !self.is_global {
+                        continue
+                    }
+
+                    var *bt? = self.base_through(of, e)
+                    var bw   = self._why_no_default(bt, depth + 1, true)
+                    if !bw.is_empty() && self.can_leave_unset(bt) {
+                        return f"'{nm}' has no default constructor: the implicit one cannot build its base ({bw})"
                     }
 
                     continue
@@ -3173,8 +3264,13 @@ pub class Substitution {
 
             var fnm      = self.sc->ctx->get_spelling(f->name)
             var is_const = f->storage == StorageClass::Const
-            if is_const && !self._const_left_out {
-                return f"'{nm}' has no default constructor: the implicit one cannot give const field '{fnm}' a value, and it has no initializer"
+            // braces build a record with no virtual method in place, where a
+            // const number left out is 0; one with a virtual method only its
+            // constructor builds, and there is none to give the value
+            if is_const && (!self._const_left_out || self.tu.is_polymorphic(rd)) {
+                var none = if (f->default_init.is_valid()) => ("neither does '= default'")
+                           else => "it has no initializer"
+                return f"'{nm}' has no default constructor: the implicit one cannot give const field '{fnm}' a value, and {none}"
             }
 
             // a field left unset is recorded under its path; a nested
@@ -3192,7 +3288,7 @@ pub class Substitution {
                      ))
                      else => self._why_field_through(of, rd, f, depth + 1)
             self._unset_prefix = pre.copy()
-            if !fw.is_empty() && self._leave_unset && !self.tu.is_tuple_decl(rd) {
+            if !fw.is_empty() && self._leave_unset {
                 var *st? = self.field_through(of, f)
                 if st != &null && self._unset_leaf(st, depth + 1) {
                     self.unset.cut(n0)
@@ -3208,7 +3304,9 @@ pub class Substitution {
             }
 
             if !fw.is_empty() {
-                return f"'{nm}' has no default constructor: the implicit one cannot build field '{fnm}', which has no initializer ({fw})"
+                var none = if (f->default_init.is_valid()) => ("which starts from '= default'")
+                           else => "which has no initializer"
+                return f"'{nm}' has no default constructor: the implicit one cannot build field '{fnm}', {none} ({fw})"
             }
         }
 

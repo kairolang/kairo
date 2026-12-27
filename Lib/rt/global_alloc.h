@@ -26,7 +26,7 @@
  *   the block (false: nothing changed); realloc may (null: nothing
  *   changed). Every function returns with the scoped-allocator stack as
  *   it found it: one that opens a scope closes it before it returns. The
- *   optimiser's alloc-split pass relies on this: it treats a call to
+ *   optimizer's alloc-split pass relies on this: it treats a call to
  *   these as one that cannot open or close a scope, so the scope test
  *   before an allocation still holds at the free after it.
  *

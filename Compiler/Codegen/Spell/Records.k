@@ -496,8 +496,12 @@ extend Speller {
     }
 
     /// The member specializations of class method `m0` the build knows
-    /// (InstantiationRegistry::register_fn_spec), in registration order.
-    pub static fn member_specs_of(m0: *Decl, out: *[*Decl], reg: *InstantiationRegistry?) {
+    /// (InstantiationRegistry::register_fn_spec), in registration order;
+    /// with `poisoned`, the ones an error was reported at too
+    pub static fn member_specs_of(m0:       *Decl,
+                                  out:      *[*Decl],
+                                  reg:      *InstantiationRegistry?,
+                                  poisoned: bool = false) {
         var *m? = Speller::rep(m0)
         if m == &null || reg == &null {
             return
@@ -506,7 +510,7 @@ extend Speller {
         var all: [*Decl]
         reg->fn_specs_of(m, &all)
         for var i: usize = 0; i < all.size(); ++i {
-            if Speller::is_member_spec(all[i]) && !all[i]->is_poisoned() {
+            if Speller::is_member_spec(all[i]) && (poisoned || !all[i]->is_poisoned()) {
                 out->push(all[i])
             }
         }

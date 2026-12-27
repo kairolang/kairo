@@ -187,24 +187,15 @@ extend CompilerInstance {
     /// handler (_checks_end_in_library). Known once the C and C++ inputs are
     /// objects, so after the runtime, and never part of a cached Kairo library.
     prot fn _compile_library_checks(self) -> bool {
-        var check          = ResourceLayout::check_fail_stem()
-        var lazy: [string]
-        for const *o in self._lib_lazy {
-            if Path::stem_of(*o) != check {
-                lazy.push(o->copy())
-            }
-        }
-
         var parts: [InputKind]
         for *k in self._runtime_sources() {
-            if Path(k->path).stem() == check {
+            if Path(k->path).stem() == ResourceLayout::check_fail_stem() {
                 parts.push(k->copy())
             }
         }
 
         // _run_facts tells the runtime's objects from the program's by this list
         var objs = self._rt_objs.copy()
-        self._lib_lazy = lazy
         // it holds the other build of the file; _link writes one of _lib_lazy
         self._lib_archive       = ""
         self._rt_library_checks = true
@@ -606,6 +597,23 @@ extend CompilerInstance {
         return true
     }
 
+    /// Takes the object of the runtime file `stem` out of the lazy objects, for
+    /// the one this run compiled: the link has one of each file, as
+    /// _place_runtime can make any of them an object of the link, where two
+    /// clash. The Kairo library's archive (_lib_archive) keeps its copy, which
+    /// a linker takes for an undefined symbol alone
+    priv fn _drop_library_copy(self, const stem: string) {
+        var copy           = ResourceLayout::rt_object("", stem.copy())
+        var kept: [string]
+        for const *o in self._lib_lazy {
+            if !o->ends_with(copy) {
+                kept.push(o->copy())
+            }
+        }
+
+        self._lib_lazy = kept
+    }
+
     priv fn _finish_runtime(self) -> bool {
         if !self._rt_started {
             return true
@@ -651,6 +659,8 @@ extend CompilerInstance {
                     self._rt_used.push(self._rt_ents[i].copy())
                 }
             }
+
+            self._drop_library_copy(stem)
 
             // uefi_main's efi_main joins only when the program has none;
             // the rest of a UEFI runtime links whole, --freestanding too.

@@ -218,6 +218,7 @@ import Sema::Resolve::MemberLookup::{
 }
 import Sema::Resolve::NameLookup::NameLookup
 import Sema::SemaContext::{
+    OpenMark,
     SemaContext,
     SemaPhase,
 }
@@ -726,6 +727,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
         // What the instances this TU uses reach, to the fixpoint: their
         // nonconformance is this TU's to report, beside its own.
         self.discover()
+        self._carry_refused()
         self._check_global_allocator()
     }
 
@@ -1927,27 +1929,173 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
         return !self._negates(e)
     }
 
-    /// Predicate `e` under `d`: literals, `!` `&&` `||`, comparisons and
-    /// integer arithmetic, `sizeof` / `alignof` where Sema knows the layout
-    /// (_measured), `typeof A == B` and `!=`, the kind queries (_kind_vp),
-    /// the trivially-copyable / -destructible facts (`is_..!(T)` and the
-    /// `__builtin_is_...<T>()` lang items), from ClassLifecycle, and a
-    /// conformance or `derives` test (_constraint_vp); with `values`, an
-    /// integer value parameter or constant too, which a clause leaves to the
-    /// backend. Anything else is unknown (InstantiationRegistry::
-    /// requires_holds is the same shape for a partial's clause).
+    /// Test `e`, whose operands were read since `m`, asks for more than that
+    /// they hold (`!`, a comparison), and one of them rests on an open
+    /// question: that answer is an assumption, so `e` stays undecided, and is
+    /// reported if the question closes with yes (OpenConformances::deny)
+    priv fn _denies(self, e: *Expr, const m: OpenMark) -> bool {
+        var *q   = &self.sc->open_rows
+        var open = q->rests != usize::MAX && q->given == usize::MAX
+        if open {
+            q->deny(e)
+        }
+
+        q->keep(m)
+        return open
+    }
+
+    /// _vp for `b`, an `&&` or `||`, or for its negation with `neg`, which is
+    /// the other one over negated sides. `any`: one side that holds is enough.
+    /// A side that settles the answer without an open question takes the
+    /// other one out of it, with what that one rests on and the tests it
+    /// denies; so does one that may hold beside one whose test is denied
+    priv fn _joined_vp(self,
+                       b:      *BinaryOperatorExpr,
+                       any:    bool,
+                       d:      *Deduction,
+                       depth:  u32,
+                       values: bool,
+                       neg:    bool) -> PartialPredValue {
+        var out = PartialPredValue{}
+        out.v = if (any) => (1) else => 0
+        var *q = &self.sc->open_rows
+        var m  = q->mark()
+        var l  = self._vp(b->lhs, d, depth + 1, values, neg)
+        if l.known && (l.v != 0) == any && q->rests == usize::MAX {
+            q->forget(m)
+            out.known = true
+            return out
+        }
+
+        var l_free = q->tests.size() == m.tests
+        var n      = q->mark()
+        var r      = self._vp(b->rhs, d, depth + 1, values, neg)
+        if r.known && (r.v != 0) == any && q->rests == usize::MAX {
+            q->forget(m)
+            out.known = true
+            return out
+        }
+
+        var r_free = q->tests.size() == n.tests
+        if any && l_free && !r_free && (!l.known || l.v != 0) {
+            q->forget(n)
+            q->keep(m)
+            out.known = l.known
+            return out
+        }
+
+        if any && r_free && !l_free && (!r.known || r.v != 0) {
+            q->forget(m)
+            r         = self._vp(b->rhs, d, depth + 1, values, neg)
+            out.known = r.known
+            return out
+        }
+
+        q->keep(n)
+        q->keep(m)
+        if l.known && (l.v != 0) == any || r.known && (r.v != 0) == any {
+            out.known = true
+        } else if l.known && r.known {
+            out.known = true
+            out.v     = if (any) => (0) else => 1
+        }
+
+        return out
+    }
+
+    /// The operand that `b` compares with a boolean literal, null where it is
+    /// no such comparison: it is that test itself, or with `flips` its negation
+    priv fn _bool_tested(self, b: *BinaryOperatorExpr, @inout flips: bool) -> *Expr? {
+        var k = b->op_token.kind
+        if k != TokenKind::OpEqualEqual && k != TokenKind::OpExclaimEqual {
+            return &null
+        }
+
+        var *l? = dyn_cast_if_present<BooleanLiteralExpr>(
+            self.tu.strip_parens(b->lhs),
+        )
+
+        var *r? = dyn_cast_if_present<BooleanLiteralExpr>(
+            self.tu.strip_parens(b->rhs),
+        )
+
+        if (l == &null) == (r == &null) {
+            return &null
+        }
+
+        var lit = if (l != &null) => (unwrap!(l)->value) else => unwrap!(r)->value
+        flips = lit == (k == TokenKind::OpExclaimEqual)
+        return if (l != &null) => (b->rhs) else => b->lhs
+    }
+
+    /// Predicate `e` under `d`, or its negation with `neg`: literals, `!`
+    /// `&&` `||`, comparisons and integer arithmetic, `sizeof` / `alignof`
+    /// where Sema knows the layout (_measured), `typeof A == B` and `!=`, the
+    /// kind queries (_kind_vp), the trivially-copyable / -destructible facts
+    /// (`is_..!(T)` and the `__builtin_is_...<T>()` lang items), from
+    /// ClassLifecycle, and a conformance or `derives` test (_constraint_vp);
+    /// with `values`, an integer value parameter or constant too, which a
+    /// clause leaves to the backend. Anything else is unknown
+    /// (InstantiationRegistry::requires_holds is the same shape for a
+    /// partial's clause)
     priv fn _vp(self,
                 e:      *Expr?,
                 d:      *Deduction,
                 depth:  u32,
-                values: bool = false) -> PartialPredValue {
+                values: bool = false,
+                neg:    bool = false) -> PartialPredValue {
         var out = PartialPredValue{}
+        var *q  = &self.sc->open_rows
         if e == &null || depth > 64 {
             return out
         }
 
         if isa<ParenExpr>(e) {
-            return self._vp(cast<ParenExpr>(e)->inner, d, depth + 1, values)
+            return self._vp(
+                cast<ParenExpr>(e)->inner,
+                d,
+                depth + 1,
+                values,
+                neg,
+            )
+        }
+
+        if isa<UnaryOperatorExpr>(e) {
+            var *u  = cast<UnaryOperatorExpr>(e)
+            var k   = u->op_token.kind
+            var *x? = self.tu.strip_parens(u->operand)
+            if (k == TokenKind::OpExclaim || k == TokenKind::KwNot)
+                && (neg
+                    || isa_and_present<UnaryOperatorExpr>(x)
+                    || isa_and_present<BinaryOperatorExpr>(x)) {
+                return self._vp(u->operand, d, depth + 1, values, !neg)
+            }
+        }
+
+        if isa<BinaryOperatorExpr>(e) {
+            var *b  = cast<BinaryOperatorExpr>(e)
+            var k   = b->op_token.kind
+            var any = k == TokenKind::OpPipePipe || k == TokenKind::KwOr
+            if any || k == TokenKind::OpAmpAmp || k == TokenKind::KwAnd {
+                return self._joined_vp(b, any != neg, d, depth, values, neg)
+            }
+
+            var flips = false
+            var *t?   = self._bool_tested(b, &flips)
+            if t != &null {
+                return self._vp(t, d, depth + 1, values, neg != flips)
+            }
+        }
+
+        if neg {
+            var m = q->mark()
+            var x = self._vp(e, d, depth + 1, values)
+            if !self._denies(e, m) && x.known {
+                out.known = true
+                out.v     = if (x.v == 0) => (1) else => 0
+            }
+
+            return out
         }
 
         if isa<BooleanLiteralExpr>(e) {
@@ -2064,13 +2212,15 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
 
         if isa<UnaryOperatorExpr>(e) {
             var *u = cast<UnaryOperatorExpr>(e)
+            var k  = u->op_token.kind
+            var no = k == TokenKind::OpExclaim || k == TokenKind::KwNot
+            var m  = q->mark()
             var x  = self._vp(u->operand, d, depth + 1, values)
-            if !x.known {
+            if self._denies(e, m) || !x.known {
                 return out
             }
 
-            var k = u->op_token.kind
-            if k == TokenKind::OpExclaim || k == TokenKind::KwNot {
+            if no {
                 out.known = true
                 out.v     = if (x.v == 0) => (1) else => 0
                 return out
@@ -2096,53 +2246,10 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
                 return self._typeof_vp(bn, d)
             }
 
+            var m = q->mark()
             var l = self._vp(bn->lhs, d, depth + 1, values)
-            if k == TokenKind::OpAmpAmp || k == TokenKind::KwAnd {
-                if l.known && l.v == 0 {
-                    out.known = true
-                    out.v     = 0
-                    return out
-                }
-
-                var r = self._vp(bn->rhs, d, depth + 1, values)
-                if r.known && r.v == 0 {
-                    out.known = true
-                    out.v     = 0
-                    return out
-                }
-
-                if l.known && r.known {
-                    out.known = true
-                    out.v     = 1
-                }
-
-                return out
-            }
-
-            if k == TokenKind::OpPipePipe || k == TokenKind::KwOr {
-                if l.known && l.v != 0 {
-                    out.known = true
-                    out.v     = 1
-                    return out
-                }
-
-                var r = self._vp(bn->rhs, d, depth + 1, values)
-                if r.known && r.v != 0 {
-                    out.known = true
-                    out.v     = 1
-                    return out
-                }
-
-                if l.known && r.known {
-                    out.known = true
-                    out.v     = 0
-                }
-
-                return out
-            }
-
             var r = self._vp(bn->rhs, d, depth + 1, values)
-            if !l.known || !r.known {
+            if self._denies(e, m) || !l.known || !r.known {
                 return out
             }
 
@@ -4255,7 +4362,12 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
         }
 
         var d = Deduction(self.sc, &null)
-        d.bind_from_record(c)
+        if decl_extension_of(f) == &null {
+            d.bind_from_record(c)
+        } else if !d.bind_from_extension(f, c) {
+            return false
+        }
+
         if self._requires_blocker(f, &d).known {
             return true
         }
@@ -4319,13 +4431,17 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
         var out          = PredFalse{}
         var vps: [*Expr]
         self._value_preds(req, &vps)
+        var *q = &self.sc->open_rows
+        var m  = q->mark()
         for var i: usize = 0; i < vps.size(); ++i {
             out = self._pred_false(vps[i], d, 0, self._values_decidable(vps[i]))
             if out.known {
+                q->forget(m)
                 return out
             }
         }
 
+        q->keep(m)
         return out
     }
 
@@ -4351,6 +4467,17 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
             return out
         }
 
+        // _vp noted what `p` rests on; the parts read again below add nothing
+        var *q = &self.sc->open_rows
+        var m  = q->mark()
+        out = self._parts_false(p, d, depth, values)
+        q->forget(m)
+        return out
+    }
+
+    /// _pred_false for a predicate _vp does not find false
+    priv fn _parts_false(self, p: *Expr?, d: *Deduction, depth: u32, values: bool) -> PredFalse {
+        var out = PredFalse{}
         var *x? = self.tu.strip_parens(p)
         var *t? = self._transfer_pred_false(x, d)
         if t != &null {
@@ -5492,8 +5619,13 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
         self._settling_tests(b->rhs, d, values, &r)
         var any = k == TokenKind::OpPipePipe || k == TokenKind::KwOr
         if any || k == TokenKind::OpAmpAmp || k == TokenKind::KwAnd {
-            var lv      = self._vp(b->lhs, d, 0, values)
-            var rv      = self._vp(b->rhs, d, 0, values)
+            // which side settles it, not whether the clause holds: what that
+            // rests on is noted where the clause is read
+            var *q = &self.sc->open_rows
+            var m  = q->mark()
+            var lv = self._vp(b->lhs, d, 0, values)
+            var rv = self._vp(b->rhs, d, 0, values)
+            q->forget(m)
             var settles = rv.known && (rv.v != 0) == any
             if lv.known && (lv.v != 0) == any && (!settles || l.size() == 0 || r.size() > 0) {
                 r.clear()
@@ -5563,6 +5695,8 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
         var out         = ClauseFalse{}
         var cs: [*Expr]
         conjuncts(req, &cs)
+        var *q = &self.sc->open_rows
+        var m  = q->mark()
         for var i: usize = 0; i < cs.size(); ++i {
             var *c = cs[i]
             var no = false
@@ -5574,6 +5708,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
             }
 
             if no {
+                q->forget(m)
                 out.known = true
                 out.part  = c
                 // A member whose clause names its type's parameter alone.
@@ -5591,6 +5726,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
             }
         }
 
+        q->keep(m)
         return out
     }
 
@@ -6056,6 +6192,10 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
         // which the concept gives the same answer.
         var *row? = self.conforms(x, rhs)
         if row == &null {
+            // asked for inside its own question: met, and an answer only where
+            // it is given (_row_given)
+            out.known = self.sc->open_rows.given != usize::MAX
+            out.v     = 1
             return out
         }
 
@@ -7095,8 +7235,14 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
 
         var d = Deduction(self.sc, &null)
         d.bind_partial(spec, binds)
-        var v = self._constraint_vp(c, &d)
-        if !v.known {
+        // The selection is kept, so a yes that rests on an open question is
+        // no answer to it
+        var *q   = &self.sc->open_rows
+        var m    = q->mark()
+        var v    = self._constraint_vp(c, &d)
+        var open = q->rests != usize::MAX || q->given != usize::MAX
+        q->keep(m)
+        if !v.known || open {
             return -1
         }
 
@@ -8866,8 +9012,9 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
     /// whose types have not been resolved yet), not a fact of the program.
     ///
     /// Null for no interface, and for a conformance asked for inside its own
-    /// question (`Item = Kids<Tree>`, whose extension asks whether Tree has
-    /// that Item): it is undecided there
+    /// question, which counts as met there (OpenConformances). A row that
+    /// rests on an open question is held back, and one that is not ok is asked
+    /// for once while any is open
     pub fn conforms(self, x: *Type?, iface: *Type?, declared: *Decl? = null) -> *ConformanceRow? {
         var *hit? = self.sc->instances->row_find(unwrap!(x), iface)
         if hit != &null && self._usable(hit) {
@@ -8879,18 +9026,298 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
             return &null
         }
 
-        var open: *[*Type] = &self.sc->deciding
-        for var i: usize = 0; i < open->size(); i += 2 {
-            if (*open)[i] == x && (*open)[i + 1] == iface {
-                return &null
+        var *q                      = &self.sc->open_rows
+        var n                       = q->asked.size()
+        var known: *ConformanceRow? = null
+        if n > 0 && q->answer(unwrap!(x), unwrap!(iface), &known) {
+            return known
+        }
+
+        if n > 0 && (q->endless || self._without_end(unwrap!(x), unwrap!(idecl))) {
+            return &null
+        }
+
+        var m = q->mark()
+        q->asked.push(unwrap!(x))
+        q->asked.push(unwrap!(iface))
+        var *row? = self._decide_row(x, iface, unwrap!(idecl), declared, hit)
+        q->asked.truncate(n)
+        if q->given != usize::MAX {
+            q->hold(row)
+            q->hand_on(n / 2, m)
+        } else if row != &null && !row->ok {
+            q->forget(m)
+            q->unmet.push(unwrap!(row))
+        } else if q->rests == usize::MAX {
+            q->keep(m)
+        } else {
+            row = self._close_question(
+                unwrap!(x),
+                unwrap!(iface),
+                declared,
+                hit,
+                row,
+                n / 2,
+                m,
+            )
+        }
+
+        if n == 0 {
+            q->endless = false
+            q->unmet.clear()
+            while q->bodies.size() > 0 {
+                var *b = q->bodies[q->bodies.size() - 1]
+                q->bodies.truncate(q->bodies.size() - 1)
+                self._witness_body_rows(b)
             }
         }
 
-        open->push(unwrap!(x))
-        open->push(unwrap!(iface))
-        var *row? = self._decide_row(x, iface, unwrap!(idecl), declared, hit)
-        open->truncate(open->size() - 2)
         return row
+    }
+
+    /// How many instances of one declaration may ask for one interface inside
+    /// each other: more than a type the backend takes can nest
+    priv fn _question_limit(self) -> usize {
+        return (self._depth_limit() as usize) * 2
+    }
+
+    /// Whether the open questions lead from one type to a larger one without
+    /// end, now to `x` and `idecl` (`class <T> Grow { type Item =
+    /// Kids<Grow<Kids<T>>> }`, where Kids<T> asks for the conformance of T):
+    /// the declaration of `x` has asked for the interface as often as
+    /// _question_limit allows. Reported once per file, at that declaration
+    priv fn _without_end(self, x: *Type, idecl: *Declarations::InterfaceDecl) -> bool {
+        var *q   = &self.sc->open_rows
+        var lim  = self._question_limit()
+        var *xd? = self.tu.record_decl(x)
+        if q->asked.size() / 2 < lim || xd == &null {
+            return false
+        }
+
+        var *pd           = unwrap!(self.tu.pattern_of(xd))
+        var same: [usize]
+        for var i: usize = 0; i < q->asked.size(); i += 2 {
+            var *d?   = self.tu.record_decl(q->asked[i])
+            var *own? = self._iface_decl(q->asked[i + 1])
+            if d != &null && own == idecl && self.tu.pattern_of(d) == pd {
+                same.push(i)
+            }
+        }
+
+        if same.size() < lim {
+            return false
+        }
+
+        q->endless = true
+        if q->endless_told {
+            return true
+        }
+
+        q->endless_told = true
+        var one    = _shortened(self.tu.str(q->asked[same[0]]))
+        var two    = _shortened(self.tu.str(q->asked[same[1]]))
+        var is     = self.tu.str(q->asked[same[0] + 1])
+        var lifted = self.sc->diag->lift_suppress()
+        var b = self.sc->diag->report(
+            DiagID::SC160E,
+            pd->range.start,
+            f"conformance depth exceeds {lim}: whether '{one}' implements '{is}' is decided by whether '{two}' does, and so on without end",
+        )
+
+        b.first(pd->range)
+        b.note("the limit is twice --cmax-generic-depth")
+        b.emit()
+        self.sc->diag->restore_suppress(lifted)
+        return true
+    }
+
+    /// The row (`x`, `iface`) gets where every question inside its own that
+    /// leads back to it is answered with `given`, null for met. Nothing found
+    /// on the way is kept. Null where it rests on an outer question
+    priv fn _row_given(self,
+                       x:        *Type,
+                       iface:    *Type,
+                       declared: *Decl?,
+                       hit:      *ConformanceRow?,
+                       given:    *ConformanceRow?) -> *ConformanceRow? {
+        var *q = &self.sc->open_rows
+        var m  = q->mark()
+        var at = q->asked.size() / 2
+        q->given    = at
+        q->given_is = given
+        q->asked.push(x)
+        q->asked.push(iface)
+        var *row? = self._decide_row(
+            x,
+            iface,
+            unwrap!(self._iface_decl(iface)),
+            declared,
+            hit,
+        )
+
+        q->asked.truncate(at * 2)
+        q->given = usize::MAX
+        var outer = q->rests < at
+        q->forget(m)
+        return if (outer) => (&null) else => row
+    }
+
+    /// The row that (`x`, `iface`) has whether it is assumed to conform or
+    /// not, when both times it does not: a clause that asks for the
+    /// conformance and for its opposite (`T impl I && !(T impl I)`). Null
+    /// where the assumption decides
+    priv fn _unmet_either_way(self,
+                              x:        *Type,
+                              iface:    *Type,
+                              declared: *Decl?,
+                              hit:      *ConformanceRow?) -> *ConformanceRow? {
+        var *met? = self._row_given(x, iface, declared, hit, &null)
+        if met == &null || met->ok {
+            return &null
+        }
+
+        var no = ConformanceRow()
+        no.conformer  = x
+        no.iface      = iface
+        no.iface_decl = self._iface_decl(iface)
+        no.ok         = false
+        var *row? = self._row_given(
+            x,
+            iface,
+            declared,
+            hit,
+            self.sc->instances->row_detached(&no),
+        )
+
+        return if (row == &null || row->ok) => (&null) else => row
+    }
+
+    /// Question `at`, (`x`, `iface`), asked at `m`, closed with yes, and that
+    /// rests on it or on an outer one. `row` is held back while an outer one
+    /// is open; otherwise it and every row that rests on it are facts, unless
+    /// a test denies the question. Null for no row: two implementations that
+    /// exist only where it is met. `declared` and `hit` are _decide_row's
+    priv fn _close_question(self,
+                            x:        *Type,
+                            iface:    *Type,
+                            declared: *Decl?,
+                            hit:      *ConformanceRow?,
+                            row:      *ConformanceRow?,
+                            at:       usize,
+                            const m:  OpenMark) -> *ConformanceRow? {
+        var *q                    = &self.sc->open_rows
+        var me: [*ConformanceRow]
+        if row != &null {
+            me.push(unwrap!(row))
+        }
+
+        // a row that asked for this one inside its question names it as any other
+        var kept = m.links
+        for var i = m.links; i < q->link_to.size(); ++i {
+            var *from? = if (q->link_from[i] != &null) => (q->link_from[i]) else => row
+            if q->link_to[i] < at {
+                q->link_from[kept] = from
+                q->link_to[kept]   = q->link_to[i]
+                ++kept
+            } else if from != &null && row != &null && from != row {
+                self.sc->instances->row_add_bounds(unwrap!(from), &me)
+            }
+        }
+
+        q->link_from.truncate(kept)
+        q->link_to.truncate(kept)
+        q->hold(row)
+        if q->rests < at {
+            q->hand_on(at, m)
+            return row
+        }
+
+        var denied: [*Expr]
+        for var i = m.tests; i < q->tests.size(); ++i {
+            denied.push(q->tests[i])
+        }
+
+        var facts: [*ConformanceRow]
+        for var i = m.held; i < q->held.size(); ++i {
+            facts.push(q->held[i])
+        }
+
+        q->forget(m)
+        if denied.size() > 0 {
+            var *no? = self._unmet_either_way(x, iface, declared, hit)
+            if no != &null {
+                q->unmet.push(unwrap!(no))
+                return no
+            }
+        }
+
+        for var i: usize = 0; i < denied.size(); ++i {
+            self._report_denied(denied[i], x, iface)
+        }
+
+        self.sc->instances->rows_add(&facts)
+        for var i: usize = 0; i < facts.size(); ++i {
+            self._witness_body_rows(facts[i])
+        }
+
+        return if (row != &null) => (facts[facts.size() - 1]) else => &null
+    }
+
+    /// `cond` holds only where `x` does not conform to `iface`, and `x`
+    /// conforms only where `cond` holds: neither answer is right. Reported
+    /// where it is found, also while a call is tried out: the row is a fact
+    /// from here on, so nothing asks again
+    priv fn _report_denied(self, cond: *Expr, x: *Type, iface: *Type) {
+        var *q = &self.sc->open_rows
+        if cond in q->told {
+            return
+        }
+
+        q->told.push(cond)
+        var lifted = self.sc->diag->lift_suppress()
+        var xs     = self.tu.str(x)
+        var is     = self.tu.str(iface)
+        var b = self.sc->diag->report(
+            DiagID::SC001E,
+            cond->range.start,
+            f"this test contradicts itself: '{xs}' would implement '{is}' only if it did not",
+        )
+
+        b.first(cond->range)
+        var why = f"whether '{xs}' implements '{is}' is decided by this test, through an associated type, and each answer leads to the other one; ask for the conformance itself, or leave the test out of the clause"
+        var *xd? = self.tu.record_decl(x)
+        if xd != &null {
+            b.note(xd->range.start, why)->child_first(xd->range)
+        } else {
+            b.note(why)
+        }
+
+        b.emit()
+        self.sc->diag->restore_suppress(lifted)
+    }
+
+    /// Give the instance of each conformer in SemaContext::turned_away its
+    /// refused row, so that every file that names the instance has the
+    /// specialization that turns the concept false. Asked again: the first
+    /// time may have been before every extension was indexed
+    priv fn _carry_refused(self) {
+        var *away = &self.sc->turned_away
+        for var i: usize = 0; i < away->size(); i += 2 {
+            var *x    = (*away)[i]
+            var *row? = self.conforms(x, (*away)[i + 1])
+            if row == &null || row->ok || !row->refused {
+                continue
+            }
+
+            var rows: [*ConformanceRow]
+            rows.push(unwrap!(row))
+            self.sc->instances->add_rows(
+                self.sc->instances->entry_of(self.tu.record_decl(x)),
+                &rows,
+            )
+        }
+
+        away->clear()
     }
 
     /// conforms for a pair whose table row, `hit`, this TU cannot use, or that
@@ -9026,9 +9453,32 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
         // An implementation only another file sees is no refusal: the row is
         // that file's.
         row.refused = !row.ok && !two && hit == &null && (held || loose && self._hidden == &null)
+        if !row.ok
+            && !two
+            && hit == &null
+            && self._hidden == &null
+            && !unwrap!(x)->is_dependent()
+            && self._covering(unwrap!(x), iface, &row) != &null {
+            row.refused = true
+            self._turn_away(unwrap!(x), unwrap!(iface))
+        }
+
         // Two implementations this TU sees: the row is not ok whichever the
         // table holds, and its clash is the row the other one makes.
+        var *q   = &self.sc->open_rows
+        var open = q->rests != usize::MAX
         if two && row.ok {
+            // One of them may exist only where an open question is met
+            var *clause? = if (open && q->given == usize::MAX) => (self._rival_clause(
+                               &ws,
+                               &alt,
+                           ))
+                           else => &null
+            if clause != &null {
+                q->deny(unwrap!(clause))
+                return &null
+            }
+
             row.ok        = false
             row.witnesses = self._view(&alt)
             var *other? = self.sc->instances->row_detached(&row)
@@ -9089,14 +9539,52 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
 
         row.bound_rows = self._view(&brows)
         row.seen_by.push(self.sc->ctx->fid)
+        if q->rests != usize::MAX || q->given != usize::MAX {
+            return self.sc->instances->row_detached(&row)
+        }
+
         var *out? = self.sc->instances->row_add(&row)
         self._witness_body_rows(out)
         return out
     }
 
+    /// The clause of the extension that gives the second implementation in
+    /// `alt` where it differs from `ws`, or of the one that gives the first
+    priv fn _rival_clause(self, ws: *[*Decl?], alt: *[*Decl?]) -> *Expr? {
+        for var i: usize = 0; i < ws->size(); ++i {
+            if (*ws)[i] == (*alt)[i] {
+                continue
+            }
+
+            var *b? = decl_extension_of((*alt)[i])
+            var *a? = decl_extension_of((*ws)[i])
+            if b != &null && decl_requires_clause(b) != &null {
+                return decl_requires_clause(b)
+            }
+
+            return if (a != &null) => (decl_requires_clause(a)) else => &null
+        }
+
+        return &null
+    }
+
+    /// Note (`x`, `iface`) for _carry_refused, once
+    priv fn _turn_away(self, x: *Type, iface: *Type) {
+        var *away = &self.sc->turned_away
+        for var i: usize = 0; i < away->size(); i += 2 {
+            if (*away)[i] == x && (*away)[i + 1] == iface {
+                return
+            }
+        }
+
+        away->push(x)
+        away->push(iface)
+    }
+
     /// The tuples concrete `row`'s witnesses compare in their bodies: a
     /// generic extension's member is reached through the row and no instance
-    /// of it is made, so the Eq rows its body needs come with `row`.
+    /// of it is made, so the Eq rows its body needs come with `row`: later,
+    /// where one of them rests on an open question
     priv fn _witness_body_rows(self, row: *ConformanceRow?) {
         if row == &null || row->witnesses.size() == 0 {
             return
@@ -9107,6 +9595,8 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
             return
         }
 
+        var *q                      = &self.sc->open_rows
+        var m                       = q->mark()
         var rows: [*ConformanceRow]
         for var k: usize = 0; k < row->witnesses.size(); ++k {
             var ea: [*Type]
@@ -9137,6 +9627,13 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
             }
         }
 
+        if q->rests != usize::MAX {
+            q->forget(m)
+            q->bodies.push(unwrap!(row))
+            return
+        }
+
+        q->keep(m)
         if rows.size() > 0 {
             self.sc->instances->row_add_bounds(unwrap!(row), &rows)
         }
@@ -9473,6 +9970,9 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
     /// declares Eq too, _check_declared) is covered the same way by the decl
     /// that names `iface` itself: two partials over one conformer, each under
     /// its own bounds, are ambiguous to C++. One that is named stands.
+    ///
+    /// For a `row` that is not ok: the generic row whose witness C++ would
+    /// take for `x` all the same (_stands)
     priv fn _covering(self, x: *Type, iface: *Type?, row: *ConformanceRow) -> *ConformanceRow? {
         if !isa<RecordType>(x) || iface == &null {
             return &null
@@ -9550,6 +10050,86 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
         return &null
     }
 
+    /// _covers for a `row` that is not ok: the generic row that `by`'s edge
+    /// `bi` declares, for the interface itself or one that derives it, when
+    /// its head admits `x`. The head carries `by`'s `impl` bounds and nothing
+    /// else, so C++ does not see that `x` lacks a member of an extension
+    /// whose clause is false for it, or that an associated type does not meet
+    /// its bounds. It does see a member of the record itself dropped
+    priv fn _stands(self,
+                    by:    *Decl,
+                    gx:    *Type,
+                    bi:    *Type,
+                    x:     *Type,
+                    iface: *Type,
+                    row:   *ConformanceRow) -> *ConformanceRow? {
+        var *want? = self._iface_decl(iface)
+        var *have? = self._iface_decl(bi)
+        if !self._iface_decl_derives(have, want, 0) {
+            return &null
+        }
+
+        var d = Deduction(self.sc, &null)
+        if d.unify(gx, x, false) == ImplicitRank::None {
+            return &null
+        }
+
+        // a deriving interface names `iface` over its own arguments: one of
+        // its row's sources
+        var *gi = bi
+        if have != want {
+            var *full? = self.conforms(gx, bi, by)
+            if full == &null || !full->ok {
+                return &null
+            }
+
+            for var i: usize = 0; i < full->sources.size(); ++i {
+                var *s? = self._canon(full->sources[i])
+                if s == &null || self._iface_decl(s) != want {
+                    continue
+                }
+
+                var *si? = d.substitute(s)
+                if si != &null && canon_unqual(si) == iface {
+                    gi = unwrap!(s)
+                    break
+                }
+            }
+        }
+
+        var *at? = d.substitute(gi)
+        if at == &null || canon_unqual(at) != iface {
+            return &null
+        }
+
+        if isa<Declarations::ExtensionDecl>(by)
+            && self._extension_bound_rows(
+                cast<Declarations::ExtensionDecl>(by),
+                x,
+                &null,
+                &null,
+            ) != &null {
+            return &null
+        }
+
+        var *g? = self.conforms(gx, gi, by)
+        if g == &null || !g->ok || g->witnesses.size() != row->witnesses.size() {
+            return &null
+        }
+
+        for var i: usize = 0; i < g->witnesses.size(); ++i {
+            if row->witnesses[i] == &null
+                && (decl_extension_of(g->witnesses[i]) != &null
+                    || isa_and_present<Declarations::TypeAliasDecl>(
+                        row->reqs[i],
+                    )) {
+                return g
+            }
+        }
+
+        return &null
+    }
+
     /// _covering for one `impl` edge `base` of `by`, whose conformer is
     /// `gx`: its generic row when that covers `row`, else null.
     priv fn _covers(self,
@@ -9570,6 +10150,10 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
 
         // both sides *Decl?: == of a *D? and a *B? fails in the backend
         var idecl: *Decl? = self._iface_decl(bi)
+        if !row->ok {
+            return self._stands(by, unwrap!(gx), unwrap!(bi), x, unwrap!(iface), row)
+        }
+
         if idecl != row->iface_decl {
             return &null
         }
@@ -9859,7 +10443,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
             }
 
             var *row? = self.conforms(arg, iface)
-            // undecided: asked for inside its own question
+            // asked for inside its own question: met (OpenConformances)
             if row == &null && self._iface_decl(iface) != &null {
                 continue
             }
@@ -10052,13 +10636,17 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
         // not exist for `x`: `extend <T impl I> Box<T> impl I` makes
         // `Box<A>` an `I` only where `A` is one. The same holds of a value
         // predicate of its clause.
+        var *q     = &self.sc->open_rows
+        var before = q->mark()
         if self.unmet_extension_bound(f, h) != &null || self.ext_value_false(f, h) {
+            q->forget(before)
             return &null
         }
 
         // An extension this TU does not import implements nothing here
         // (the extension-visibility rule); kept for the diagnostic.
         if !self._sees(f) {
+            q->forget(before)
             if note_hidden && self._hidden == &null {
                 self._hidden = NameLookup::representative(f)
             }
@@ -10066,6 +10654,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
             return &null
         }
 
+        q->keep(before)
         return f
     }
 
@@ -10319,7 +10908,8 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
         var elems       = self.tu.tuple_elems(self._canon(x))
         for var i: usize = 0; i < elems.size(); ++i {
             var *r? = self.conforms(elems[i], iface)
-            if r == &null || !r->ok {
+            // null: asked for inside its own question, so met
+            if r != &null && !r->ok {
                 miss = i
                 break
             }

@@ -513,6 +513,10 @@ pub class ELFArgs {
 
         if o->f_gc_sections == 1 {
             argv.push("--gc-sections")
+            // the program reads the panic sites between the section's
+            // __start_ and __stop_ symbols, which lld takes for no use of it
+            argv.push("-z")
+            argv.push("nostart-stop-gc")
         }
 
         if o->f_gc_sections == 0 {

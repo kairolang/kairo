@@ -284,6 +284,18 @@ extend MoveCheck {
                 self._leave_by_panic(self._panic_type(n->payload))
                 self._st.dead = true
                 return s
+            } case StmtKind::RuntimeAssertStmt {
+                // The message runs on the condition's false state, and no path
+                // through it reaches the next statement
+                var *n = cast<Statements::RuntimeAssertStmt>(s)
+                var r  = self._cond(n->condition)
+                if n->message != &null {
+                    self._st = r.f
+                    self.dispatch_expr(n->message)
+                }
+
+                self._st = r.t
+                return s
             } case StmtKind::StaticAssertStmt {
                 if cast<Statements::StaticAssertStmt>(s)->unknown_body {
                     self._st.dead = true

@@ -182,10 +182,12 @@ import AST::DeclFacts::{
     peel_ref,
 }
 import AST::ExprFacts::{
+    arg_place,
     callee_decl,
     const_lvalue,
     for_by_pointer,
     member_path,
+    past_expansion,
     place_subscript,
     subscript_of,
 }
@@ -1986,6 +1988,43 @@ pub fn null_call_writes(d: *Decl?, i: usize, named: bool, recv: bool) -> bool {
     return false
 }
 
+/// A call of `d` may write argument `i` of `args` (null_call_writes). One
+/// behind an expansion is given to the parameter arg_place finds; where only
+/// the instance knows, to any that no argument ahead of the expansion fills
+pub fn null_arg_writes(d:     *Decl?,
+                       args:  FrozenList<*Expr>,
+                       i:     usize,
+                       named: bool,
+                       recv:  bool) -> bool {
+    var *f? = dyn_cast_if_present<FunctionDecl>(d)
+    if named || f == &null || !past_expansion(args, i) {
+        return null_call_writes(d, i, named, recv)
+    }
+
+    var view: [*ParamDecl]
+    for var k: usize = 0; k < f->params.size(); ++k {
+        if !(recv && f->is_method() && f->params[k]->is_self) {
+            view.push(f->params[k])
+        }
+    }
+
+    var at = arg_place(args, i, unwrap!(f), view)
+    if at < view.size() {
+        return param_may_write(f, view[at])
+    }
+
+    for var k: usize = 0; k < view.size(); ++k {
+        var filled = k < args.size()
+            && !past_expansion(args, k + 1)
+            && arg_place(args, k, unwrap!(f), view) == k
+        if !filled && !view[k]->is_self && param_may_write(f, view[k]) {
+            return true
+        }
+    }
+
+    return false
+}
+
 /// `d`, the root of a place, is storage the caller of the function shares:
 /// it may write it while the function is suspended.
 pub fn null_shared_with_caller(d: *Decl?) -> bool {
@@ -3477,9 +3516,11 @@ pub class NullLoopScan derives RecursiveASTVisitor<NullLoopScan> {
                 a = v
             }
 
-            var *mk? = mode_marker_like(a)
+            // the parameter at `i` is not the one behind an expansion's
+            var behind = past_expansion(n->args, i)
+            var *mk?   = mode_marker_like(a)
             self._place_form(mk)
-            if mk != &null && self._all_inout_at(&ds, i, recv) {
+            if mk != &null && !behind && self._all_inout_at(&ds, i, recv) {
                 // The `@inout` marker: a write at the call, no pointer kept.
                 self._scan_used(mk)
                 var q = self._place(mk)
@@ -3487,12 +3528,12 @@ pub class NullLoopScan derives RecursiveASTVisitor<NullLoopScan> {
                 continue
             }
 
-            if self._all_const_at(&ds, i, recv) {
+            if !behind && self._all_const_at(&ds, i, recv) {
                 self._scan_used(if (mk != &null) => (unwrap!(mk)) else => a)
                 continue // nothing is written through it.
             }
 
-            if v == &null && self._all_fit(&ds, i, recv, a) {
+            if v == &null && !behind && self._all_fit(&ds, i, recv, a) {
                 self._scan_used(a)
             } else {
                 self.scan_expr(n->args[i])
@@ -3541,7 +3582,7 @@ pub class NullLoopScan derives RecursiveASTVisitor<NullLoopScan> {
             var *v?    = named_call_arg_value(a)
             var writes = ds.size() == 0
             for var k: usize = 0; k < ds.size() && !writes; ++k {
-                writes = null_call_writes(ds[k], i, v != &null, recv)
+                writes = null_arg_writes(ds[k], n->args, i, v != &null, recv)
             }
 
             var *x = if (v != &null) => (unwrap!(v)) else => a
@@ -4857,10 +4898,15 @@ pub class NullnessFlow {
             for var i: usize = 0; i < n->args.size(); ++i {
                 var *a  = n->args[i]
                 var *v? = named_call_arg_value(a)
-                if v == &null {
+                if v == &null && !past_expansion(n->args, i) {
                     self.passed(a, f, null_param_at(f, i, recv), a->range)
-                } else if null_call_writes(d, i, true, recv) {
-                    self.call_writes(v, false, NullWhy::Passed, a->range)
+                } else if null_arg_writes(d, n->args, i, v != &null, recv) {
+                    self.call_writes(
+                        if (v != &null) => (unwrap!(v)) else => a,
+                        false,
+                        NullWhy::Passed,
+                        a->range,
+                    )
                 }
             }
 
@@ -5168,7 +5214,7 @@ pub class NullnessFlow {
             var *a  = n->args[i]
             var *v? = named_call_arg_value(a)
             var *x  = if (v != &null) => (unwrap!(v)) else => a
-            if !null_call_writes(f, i, v != &null, recv) {
+            if !null_arg_writes(f, n->args, i, v != &null, recv) {
                 continue
             }
 

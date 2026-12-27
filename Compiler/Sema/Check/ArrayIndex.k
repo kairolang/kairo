@@ -1556,7 +1556,8 @@ pub class ArrayIndexCheck derives RecursiveASTVisitor<ArrayIndexCheck> {
     }
 
     /// Braces on a record type only an instance knows, recorded for
-    /// ExtentInstanceCheck when a specialization may serve it.
+    /// ExtentInstanceCheck when a specialization may serve it, or when they
+    /// leave out a field whose type the instance decides
     priv fn _dependent_braces(self, n: *Expr) {
         if n->is_poisoned() || is_null_addr(self.sc->instances) {
             return
@@ -1564,8 +1565,20 @@ pub class ArrayIndexCheck derives RecursiveASTVisitor<ArrayIndexCheck> {
 
         var *rt? = Speller::dependent_record(n->type_)
         var *o?  = self._generic_owner(true)
-        if rt == &null || o == &null || Speller::serving(rt, self.sc->instances).size() < 2 {
+        if rt == &null || o == &null {
             return
+        }
+
+        if Speller::serving(rt, self.sc->instances).size() < 2 {
+            var *rd? = self._tu.default_record(rt)
+            if rd == &null {
+                return
+            }
+
+            var sub = Substitution(self.sc)
+            if sub.by_instance(sub.omitted_fields(n, unwrap!(rd))).is_empty() {
+                return
+            }
         }
 
         var given: [InitField]
@@ -2863,9 +2876,9 @@ pub class ExtentInstanceCheck {
     }
 
     /// The braces of `lit` do not build `x`, their type at the instance
-    /// `e`, reported at the use that made it. Only where another declaration
-    /// serves `x` than the one they were checked against. True: reported (one
-    /// report per instance).
+    /// `e`, reported at the use that made it: another declaration serves `x`
+    /// than the one they were checked against, or a field they leave out has
+    /// no value there. True: reported (one report per instance)
     priv fn _braces_fault(self,
                           cc:   *ConformanceChecking,
                           d:    *Deduction,
@@ -2877,8 +2890,13 @@ pub class ExtentInstanceCheck {
         var *n        = unwrap!(lit->braces)
         var *body?    = self._tu.default_record(x)
         var *checked? = self.sc->record_body(lit->type_)
-        if body == &null || body == checked {
+        if body == &null || x->is_dependent() {
             return false
+        }
+
+        // checked already but for what the braces leave out
+        if body == checked {
+            return self._left_out_fault(cc, d, e, lit, x, unwrap!(body))
         }
 
         var ty = self._tu.str(x)
@@ -2971,9 +2989,24 @@ pub class ExtentInstanceCheck {
             )
         }
 
+        return self._left_out_fault(cc, d, e, lit, x, unwrap!(body))
+    }
+
+    /// Of _braces_fault: `body`, which serves `x`, has no value for a field
+    /// the braces leave out: one with no default, or one that stays unset and
+    /// is read before anything sets it
+    priv fn _left_out_fault(self,
+                            cc:   *ConformanceChecking,
+                            d:    *Deduction,
+                            e:    *InstanceEntry,
+                            lit:  *ExtentLiteral,
+                            x:    *Type,
+                            body: *Decl) -> bool {
+        var *n   = unwrap!(lit->braces)
+        var ty   = self._tu.str(x)
         var fs   = decl_fields(body)
         var sub  = Substitution(self.sc)
-        var left = sub.omitted_fields(n, unwrap!(body))
+        var left = sub.omitted_fields(n, body)
         for var i: usize = 0; i < left.size(); ++i {
             var why = Substitution(self.sc).why_omitted_field_has_no_default(
                 x,
@@ -2993,7 +3026,7 @@ pub class ExtentInstanceCheck {
                 f"this initializer leaves out field '{nm}' of '{ty}', which then needs a default, and {why}",
                 lit->at,
                 left[i]->range,
-                f"'{nm}' is declared here without an initializer",
+                f"'{nm}' is declared here {left[i]->no_value_text()}",
             )
         }
 

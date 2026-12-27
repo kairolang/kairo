@@ -2180,7 +2180,7 @@ pub class FrontendAction {
         insts->fn_spec_primaries(&prims)
         for var i: usize = 0; i < prims.size(); ++i {
             var here: [SpecOverlap]
-            member_spec_overlaps(prims[i], insts, &here)
+            member_spec_overlaps(prims[i], self._global_scope, &here)
             if here.is_empty() || !self._specs_known(Speller::fid_of(prims[i])) {
                 continue
             }

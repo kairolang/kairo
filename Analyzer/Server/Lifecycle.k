@@ -190,6 +190,9 @@ extend Server {
             self.inlay_max = iml as usize
         }
 
+        self.inlay_defaults = (d->get(opts, OPT_INLAY_DEFAULTS) == json_none())
+            || d->get_bool(opts, OPT_INLAY_DEFAULTS)
+
         // On unless the client says `liveCheck: false` (the default, see
         // LanguageServer.md section 10). The environment
         // decides for a whole session whatever the editor sends:

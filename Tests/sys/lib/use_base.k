@@ -49,7 +49,7 @@ pub fn base() -> usize {
     rand::fill(&buf)
     time::sleep_ns(1)
     time::sleep_until(time::monotonic_ns())
-    total += (time::wall_ns() as u64 + time::monotonic_ns()) as usize
+    total += ((time::wall_ns() ?? 0) as u64 + time::monotonic_ns()) as usize
     total += info::cpu_count() + info::os_version().major as usize
     const home: OsString? = env::get(OsStr::of("HOME"))
     if home != null { total += home.size() }

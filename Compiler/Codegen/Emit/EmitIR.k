@@ -176,6 +176,7 @@ import AST::Node::Declarations::{
     VariableDecl,
 }
 import AST::Node::Expressions::{
+    BinaryOperatorExpr,
     CallExpr,
     ClosureExpr,
     ParenExpr,
@@ -432,6 +433,10 @@ pub class EmitIR {
     /// the Unpredictable lang item there is spelled bare (EmitIR::_call),
     /// since clang drops the hint when anything wraps it.
     prot var _if_cond: *Expr? = null
+    /// The type comparison of the innermost `eval if` on one whose branch is
+    /// being written. The typer reports nothing it refuses there, so emit does
+    /// (EmitIR::_refused)
+    prot var _type_test: *BinaryOperatorExpr? = null
 
     fn EmitIR(self, cg: *CodegenContext) {
         self._cg    = cg

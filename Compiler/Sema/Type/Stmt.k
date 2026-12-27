@@ -2745,10 +2745,12 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
 
         if n->init == &null {
             if n->type_ == &null {
+                var nm = self.dyn()->tu.decl_name((unsafe (n as *Decl)))
                 self.dyn()->sc->diag->report(
                     DiagID::SC046E,
                     n->range.start,
-                    f"'{self.dyn()->tu.decl_name((unsafe (n as *Decl)))}' has neither a type nor an initializer",
+                    if (n->default_init.is_valid()) => (f"'= default' takes its value from the type, and '{nm}' declares none; write '{nm}: T = default'")
+                    else => f"'{nm}' has neither a type nor an initializer",
                 ).first(n->range)->emit()
                 n->poison()
             }
@@ -2869,23 +2871,18 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
 
         // An attributed statement (`@note` NL `p`) was written to be there.
         if t != &null && !n->has_attribute() && self._discards_pure_value(n->expr) {
-            // `x = a` NEWLINE `+ b` is two statements (a newline ends one),
-            // the second a value thrown away: a silent miscompile of the
-            // continuation it looks like, as C++'s -Wunused-value.
+            // `x = a` NEWLINE `+ b` is two statements (a newline ends one), and
+            // the value of the first is not what the two lines read as. That has
+            // a code of its own, an error by default (_apply_invocation)
+            var continues = follows && self._opens_as_continuation(n->expr)
             var b = self.dyn()->sc->diag->report(
-                DiagID::SC268W,
+                if (continues) => (DiagID::SC520W) else => (DiagID::SC268W),
                 n->expr->range.start,
-                "expression result unused; the statement has no effect",
+                if (continues) => ("a newline ends a statement: an operator that continues the line above belongs at the end of that line")
+                else => ("expression result unused; the statement has no effect"),
             )
 
             b.first(n->expr->range)
-            if follows && self._opens_as_continuation(n->expr) {
-                b.note(
-                    n->expr->range.start,
-                    "a newline ends a statement: an operator that continues the line above belongs at the end of that line",
-                )
-            }
-
             b.emit()
         } else if t != &null && !n->has_attribute() {
             self._warn_dropped_must_use(n->expr)
@@ -2903,13 +2900,18 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
             return false
         }
 
-        var fid   = sm->resolve(e->range.start).fid as u32
-        var above = sm->get_line_text(fid, (at.line - 1) as u32)
-        var j     = self._indent_of(above)
+        var fid           = sm->resolve(e->range.start).fid as u32
+        var above: string = sm->get_line_text(fid, (at.line - 1) as u32)
+        var j             = self._indent_of(above)
         if j == above.size()
             || j + 1 < above.size()
                 && above[j] == ('/' as u8)
                 && (above[j + 1] == ('/' as u8) || above[j + 1] == ('*' as u8)) {
+            return false
+        }
+
+        // the last line of a block comment holds no code
+        if above.trim().ends_with("*/") && !("/*" in above) {
             return false
         }
 
@@ -2927,7 +2929,8 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
             }
         }
 
-        var opens = "+-*/%&|^~!<>=?.("
+        // `!` and `~` are only ever a prefix: nothing above goes on with them
+        var opens = "+-*/%&|^<>=?.("
         for var k: usize = 0; k < opens.size(); ++k {
             if line[first] == opens[k] {
                 return true
@@ -5930,10 +5933,16 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
         }
 
         // The message is evaluated when the assertion fails, as a `string`.
+        // No path through it reaches the next statement, so nothing it checks,
+        // assigns or leaves by counts there
         if n->message != &null {
+            var after = null_env_copy(self.dyn()->flow.env)
+            var c     = self.dyn()->flow.cond_of(n->condition)
+            self.dyn()->flow.env = null_env_copy(c.f)
             var unsafe *st = self.dyn()->tu.string_type()
             self.dyn()->type_of(n->message, st)
             self.dyn()->check_convertible(n->message, st)
+            self.dyn()->flow.env = null_env_copy(after)
         }
 
         return n

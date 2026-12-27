@@ -1141,6 +1141,7 @@ group = "ast"
     - missing `{` to open the body
     - missing `}` to close the body
     - a member does not start with `var`, `const`, `static`, `eval`, or `fn`
+    - a field in the body of an `extend` or an interface, which holds functions and types only
     - a method modifier (`virtual`, `override`, `final`) not followed by `fn`
     - an unrecognised token in a type body position
     - missing or malformed enum variant or payload field

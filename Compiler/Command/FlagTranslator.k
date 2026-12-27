@@ -56,7 +56,11 @@ import Config::Target::{
     ObjectFormat,
     TargetOptions,
 }
-import Diagnostic::ClangDiagLookup::clang_diag_group
+import Diagnostic::ClangDiagLookup::{
+    clang_diag_group,
+    clang_diag_number,
+}
+import Native::ClangDiag::clang_group_options
 import Support::Ascii::split
 import std::c_char
 
@@ -1741,28 +1745,26 @@ pub class FlagTranslator {
     /// switches by their clang names, and each C-code the user
     /// allowed, enabled, denied or forbade, as its clang warning group.
     /// cc1 and the driver spell these the same.
-    ///   allow  -> -Wno-<grp>   deny/forbid -> -Werror=<grp>
+    ///   allow  -> -Wno-<grp>   deny/forbid -> -Werror=<grp> (cc1: -W<grp>)
     ///   warn   -> -W<grp>
     /// Native (non-C) codes are skipped; the emit layer governs them.
-    /// Without `bulk`, -Wall, -Wextra and -Wpedantic are left out: beside a
-    /// C++ input of kcc's they are flags of the C++ file
-    pub static fn warnings(const d: DiagnosticOptions,
-                           sp:      ClangSpelling,
-                           bulk:    bool = true) -> [string] {
+    /// On kairo's own line a denied code is only turned on: the emit layer makes
+    /// the error, after ClangDiagAdapter has dropped what is not the user's
+    pub static fn warnings(const d: DiagnosticOptions, sp: ClangSpelling) -> [string] {
         var out: [string]
         if d.suppress_warnings {
             out.push("-w")
         }
 
-        if bulk && d.wall {
+        if d.wall {
             out.push("-Wall")
         }
 
-        if bulk && d.wextra {
+        if d.wextra {
             out.push("-Wextra")
         }
 
-        if bulk && d.wpedantic {
+        if d.wpedantic {
             out.push("-Wpedantic")
         }
 
@@ -1798,11 +1800,12 @@ pub class FlagTranslator {
             }
         }
 
+        var deny = if (sp == ClangSpelling::CC1) => ("-W") else => "-Werror="
         for const *c in d.deny_list {
             if _fx_is_clang_code(*c) {
                 var g = clang_diag_group(_fx_code_number(*c))
                 if !g.is_empty() {
-                    out.push(f"-Werror={g}")
+                    out.push(f"{deny}{g}")
                 }
             }
         }
@@ -1811,8 +1814,27 @@ pub class FlagTranslator {
             if _fx_is_clang_code(*c) {
                 var g = clang_diag_group(_fx_code_number(*c))
                 if !g.is_empty() {
-                    out.push(f"-Werror={g}")
+                    out.push(f"{deny}{g}")
                 }
+            }
+        }
+
+        return out
+    }
+
+    /// The codes of the warnings in the clang group a denied or forbidden
+    /// `code` names. A diagnostic has the code of its own group, so C1098
+    /// (unused) alone would match no unused variable (C1120)
+    pub static fn group_codes(const code: string) -> [string] {
+        var out: [string]
+        if !_fx_is_clang_code(code) {
+            return out
+        }
+
+        for *g in clang_group_options(clang_diag_group(_fx_code_number(code))) {
+            var num = clang_diag_number(g->copy())
+            if num != 0 {
+                out.push(f"C{num}")
             }
         }
 

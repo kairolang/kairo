@@ -150,6 +150,7 @@ import Sema::Check::ClassLifecycle::{
     lifecycle_of,
 }
 import Sema::Check::Conformance::ConformanceChecking
+import Sema::Check::ParamEscape::call_param_arg
 import Sema::Check::ScopeEscape::{
     ScopeGuardKind,
     scope_guard_kind,
@@ -558,57 +559,63 @@ pub class ArenaEscapeCheck derives RecursiveASTVisitor<ArenaEscapeCheck> {
             return
         }
 
-        var fname = self._tu.decl_name(f)
-        for var i: usize = 0; i < f->params.size() && i < n->arg_map.size(); ++i {
+        for var i: usize = 0; i < f->params.size(); ++i {
             var *p = f->params[i]
-            var ai = n->arg_map[i]
-            if ai < 0 || (ai as usize) >= n->args.size() {
-                continue
-            }
-
-            var *pointee? = self._grown_through(p)
-            if !p->is_inout() && pointee == &null {
-                continue
-            }
-
-            var *arg? = self._tu.strip_parens(n->args[ai as usize])
-            if arg == &null {
-                continue
-            }
-
-            var pname = self._tu.decl_name(p)
-            var how   = f"the '@inout' parameter '{pname}' of '{fname}' is given"
-            if !p->is_inout() {
-                how = f"the parameter '{pname}' of '{fname}', a pointer to a value that is not 'const', is given a pointer to"
-            }
-
-            var *place? = address_operand(arg)
-            if place == &null && p->is_inout() {
-                place = arg
-            } else if place == &null {
-                self._outer_changed(
-                    si,
-                    pointee,
-                    pointee_home(
-                        &self._tu,
-                        arg,
-                        self._outer_decls(si),
-                        PlaceRules { pointer_locals: true },
-                    ),
-                    isa<NamedIdentExpr>(arg),
-                    arg->range,
-                    how,
-                )
+            if p->is_pack {
+                // the arguments a pack takes; none are known beside an expansion
+                var first = if (i < n->arg_map.size()) => (n->arg_map[i]) else => -1
+                for var k: usize = 0; first >= 0 && k < (n->pack_len as usize); ++k {
+                    self._handed_to(si, f, p, n->args[(first as usize) + k])
+                }
 
                 continue
             }
 
-            if place == &null {
-                continue
+            var by_recv = false
+            var *given? = call_param_arg(n, f, i, &by_recv)
+            if !by_recv {
+                self._handed_to(si, f, p, given)
             }
-
-            self._check_outer(place->type_, place, arg->range, how)
         }
+    }
+
+    /// _inout_args for the argument `given` of parameter `p` of `f`, in the
+    /// scope `si`
+    priv fn _handed_to(self, si: usize, f: *FunctionDecl, p: *ParamDecl, given: *Expr?) {
+        var *pointee? = self._grown_through(p)
+        var *arg?     = self._tu.strip_parens(given)
+        if arg == &null || !p->is_inout() && pointee == &null {
+            return
+        }
+
+        var fname = self._tu.decl_name(f)
+        var pname = self._tu.decl_name(p)
+        var how   = f"the '@inout' parameter '{pname}' of '{fname}' is given"
+        if !p->is_inout() {
+            how = f"the parameter '{pname}' of '{fname}', a pointer to a value that is not 'const', is given a pointer to"
+        }
+
+        var *place? = address_operand(arg)
+        if place == &null && !p->is_inout() {
+            self._outer_changed(
+                si,
+                pointee,
+                pointee_home(
+                    &self._tu,
+                    arg,
+                    self._outer_decls(si),
+                    PlaceRules { pointer_locals: true },
+                ),
+                isa<NamedIdentExpr>(arg),
+                arg->range,
+                how,
+            )
+
+            return
+        }
+
+        var *on = if (place != &null) => (unwrap!(place)) else => unwrap!(arg)
+        self._check_outer(on->type_, on, arg->range, how)
     }
 
     /// The type a call may grow through parameter `p` when `p` is a pointer

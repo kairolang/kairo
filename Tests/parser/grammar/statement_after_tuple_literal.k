@@ -56,7 +56,7 @@ fn main() -> i32 {
 // --- lit wiring ---
 
 // RUN: rm -f %t.exe
-// RUN: %kairo %s -o %t.exe
+// RUN: %kairo %s -W SC520W -o %t.exe
 // RUN: %t.exe
 
 // BEGIN-GENERATED-CHECKS(AST) mode=ast -- regenerate with Tests/gen_checks.py, do not hand-edit
@@ -191,8 +191,6 @@ fn main() -> i32 {
 // AST: -- 0 error(s), 0 warning(s) --
 //
 // -- diagnostics (order matches emission order) --
-// AST: {{.*}}:23:5: warning [SC268W]: expression result unused; the statement has no effect
-// AST: {{.*}}:23:5: note [I900N]: a newline ends a statement: an operator that continues the line above belongs at the end of that line
-// AST: {{.*}}:30:6: warning [SC268W]: expression result unused; the statement has no effect
-// AST: {{.*}}:30:6: note [I900N]: a newline ends a statement: an operator that continues the line above belongs at the end of that line
+// AST: {{.*}}:23:5: error [SC520E]: a newline ends a statement: an operator that continues the line above belongs at the end of that line
+// AST: {{.*}}:30:6: error [SC520E]: a newline ends a statement: an operator that continues the line above belongs at the end of that line
 // END-GENERATED-CHECKS(AST)

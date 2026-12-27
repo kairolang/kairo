@@ -3383,6 +3383,7 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
         )
 
         f->init          = vd->init
+        f->default_init  = vd->default_init
         f->is_thread     = vd->is_thread
         f->const_binding = vd->const_binding
         f->visibility    = vd->visibility

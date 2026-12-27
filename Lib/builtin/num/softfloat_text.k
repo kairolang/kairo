@@ -317,7 +317,7 @@ pub fn sfb_divmod(q: *SfB, r: *SfB, u: *const SfB, nu: i32, v: *const SfB, nv: i
         return
     }
 
-    // D1: normalise so the divisor's top limb has its high bit set.
+    // D1: normalize so the divisor's top limb has its high bit set
     var s       = sf_clz32(v->w[n - 1])
     var vn: SfB
     var un: SfB
@@ -373,7 +373,7 @@ pub fn sfb_divmod(q: *SfB, r: *SfB, u: *const SfB, nu: i32, v: *const SfB, nv: i
         j -= 1
     }
 
-    // D8: the remainder, unnormalised.
+    // D8: the remainder, unnormalized
     sfb_copy(r, &un, n)
     sfb_shr(r, n, s)
 }

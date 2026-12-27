@@ -419,7 +419,7 @@ pub class FmtBuf {
 
     // clang defines __FLT16_MAX__ exactly where _Float16 exists.
     eval if defined!(__FLT16_MAX__) {
-        /// Appends an `f16` hole via the runtime formatter (rt/fmt.h), honouring the sign bit of
+        /// Appends an `f16` hole via the runtime formatter (rt/fmt.h), honoring the sign bit of
         /// -0.0 (a NaN prints as nan whatever its sign). Precision, width, fill and alignment come from `spec`; the `e` base selects
         /// exponent form, `E` with the upper flag, and the `f` base fixed notation.
         pub inline fn put_f16(self, v: f16, spec: u64) {
@@ -439,7 +439,7 @@ pub class FmtBuf {
     // MIPS or SPARC.
     eval if defined!(__SSE2__) || defined!(__aarch64__) || defined!(__arm__)
          || defined!(__riscv) || defined!(__loongarch__) || defined!(__wasm__) {
-        /// Appends an `bf16` hole via the runtime formatter (rt/fmt.h), honouring the sign bit of
+        /// Appends an `bf16` hole via the runtime formatter (rt/fmt.h), honoring the sign bit of
         /// -0.0 (a NaN prints as nan whatever its sign). Precision, width, fill and alignment come from `spec`; the `e` base selects
         /// exponent form, `E` with the upper flag, and the `f` base fixed notation.
         pub inline fn put_bf16(self, v: bf16, spec: u64) {
@@ -453,7 +453,7 @@ pub class FmtBuf {
         }
     }
 
-    /// Appends an `f32` hole via the runtime formatter (rt/fmt.h), honouring the sign bit of
+    /// Appends an `f32` hole via the runtime formatter (rt/fmt.h), honoring the sign bit of
     /// -0.0 (a NaN prints as nan whatever its sign). Precision, width, fill and alignment come from `spec`; the `e` base selects
     /// exponent form, `E` with the upper flag, and the `f` base fixed notation. With `spec == 0` it writes the shortest round-trip
     /// digits in place.
@@ -506,7 +506,7 @@ pub class FmtBuf {
         self.number_(&self.data[slot], n as usize, neg, spec)
     }
 
-    /// Appends an `f64` hole via the runtime formatter (rt/fmt.h), honouring the sign bit of
+    /// Appends an `f64` hole via the runtime formatter (rt/fmt.h), honoring the sign bit of
     /// -0.0 (a NaN prints as nan whatever its sign). Precision, width, fill and alignment come from `spec`; the `e` base selects
     /// exponent form, `E` with the upper flag, and the `f` base fixed notation. With `spec == 0` it writes the shortest round-trip
     /// digits in place.
@@ -575,7 +575,7 @@ pub class FmtBuf {
     // facts. Elsewhere an f80 hole is LiteralTyping's SC081E. Soft float
     // (x86-64 --kernel-mode) has no x87 and no f80.
     eval if (defined!(__x86_64__) || defined!(__i386__)) && !defined!(_MSC_VER) && !defined!(__ANDROID__) && !defined!(__KAIRO_SOFT_FLOAT__) {
-        /// Appends an `f80` hole via the runtime formatter (rt/fmt.h), honouring the sign bit of
+        /// Appends an `f80` hole via the runtime formatter (rt/fmt.h), honoring the sign bit of
         /// -0.0 (a NaN prints as nan whatever its sign) (x87 extended: the sign is bit 79). Precision, width, fill and alignment
         /// come from `spec`; the `e` base selects exponent form, `E` with the upper flag,
         /// and the `f` base fixed notation.
@@ -594,7 +594,7 @@ pub class FmtBuf {
     // __SIZEOF_FLOAT128__ marks __float128; wasm32 has the type (its long
     // double is binary128) without the macro.
     eval if defined!(__SIZEOF_FLOAT128__) || defined!(__wasm__) {
-        /// Appends an `f128` hole via the runtime formatter (rt/fmt.h), honouring the sign bit of
+        /// Appends an `f128` hole via the runtime formatter (rt/fmt.h), honoring the sign bit of
         /// -0.0 (a NaN prints as nan whatever its sign). Precision, width, fill and alignment come from `spec`; the `e` base selects
         /// exponent form, `E` with the upper flag, and the `f` base fixed notation.
         pub inline fn put_f128(self, v: f128, spec: u64) {

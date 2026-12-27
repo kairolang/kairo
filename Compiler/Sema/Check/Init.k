@@ -55,6 +55,11 @@
 ///     reached only through defaulted arguments is legal but not compiled
 ///     yet (SC116E, fix-it `= T()`): the defaults are CallLowering's.
 ///
+///     `var x: T = default` is that same declaration with the word written:
+///     same value, same storage. It asks for the object there, so a T with
+///     no default is SC519E at the word, a local a later assignment would
+///     build and a field a constructor sets included.
+///
 ///     A class or struct that declares no constructor holds every field
 ///     to the same rule at its declaration: a field with no initializer
 ///     starts from its type's default whether the record is built by the
@@ -98,11 +103,15 @@ import AST::Node::Declarations::{
     AdtRole,
     ClassDecl,
     EnumDecl,
+    EvalBlockDecl,
+    FFIBlockDecl,
     FieldDecl,
     FunctionDecl,
+    ModuleDecl,
     StructDecl,
     TransferKind,
     VariableDecl,
+    VisibilityGroupDecl,
 }
 import AST::Node::Expressions::{
     AnonInitializerExpr,
@@ -118,6 +127,7 @@ import AST::Node::Statements::{
 import AST::Visitor::RecursiveASTVisitor::RecursiveASTVisitor
 import Codegen::Spell::Spell::Speller
 import Diagnostic::Code::DiagCode
+import Diagnostic::DiagBuilder::DiagBuilder
 import Diagnostic::Registry::DiagID
 import Location::SourceRange::SourceRange
 import Sema::SemaContext::SemaContext
@@ -247,10 +257,7 @@ pub class InitCheck derives RecursiveASTVisitor<InitCheck> {
             match item.kind {
                 case TopLevelKind::Decl {
                     var *d = item.as_decl()
-                    if !is_null_addr(d) && d->kind == DeclKind::VariableDecl {
-                        self._check_default_init(cast<VariableDecl>(d))
-                    }
-
+                    self._check_scope_decl(d)
                     self.dispatch_decl(d)
                 } case TopLevelKind::Stmt {
                     self.dispatch_stmt(item.as_stmt())
@@ -261,8 +268,54 @@ pub class InitCheck derives RecursiveASTVisitor<InitCheck> {
         }
     }
 
+    /// A declaration of a file or of a block that groups declarations
+    /// (`module`, `pub { }`, `ffi "c" { }`, `eval { }`): a variable there is
+    /// a global whichever holds it
+    priv fn _check_scope_decl(self, d: *Decl) {
+        if !is_null_addr(d) && d->kind == DeclKind::VariableDecl {
+            self._check_plain_default(cast<VariableDecl>(d))
+        }
+    }
+
+    fn visit_module_decl(self, n: *ModuleDecl) -> bool {
+        for var i: usize = 0; i < n->dc_decls.size(); ++i {
+            self._check_scope_decl(*n->dc_decls.get(i))
+        }
+
+        return true
+    }
+
+    fn visit_visibility_group_decl(self, n: *VisibilityGroupDecl) -> bool {
+        for var i: usize = 0; i < n->members.size(); ++i {
+            self._check_scope_decl(*n->members.get(i))
+        }
+
+        return true
+    }
+
+    fn visit_ffi_block_decl(self, n: *FFIBlockDecl) -> bool {
+        for var i: usize = 0; i < n->body.size(); ++i {
+            self._check_scope_decl(*n->body.get(i))
+        }
+
+        return true
+    }
+
+    fn visit_eval_block_decl(self, n: *EvalBlockDecl) -> bool {
+        for var i: usize = 0; i < n->body.size(); ++i {
+            self._check_scope_decl(*n->body.get(i))
+        }
+
+        return true
+    }
+
     /// Once per field: an instance shares its pattern's fields.
     fn visit_field_decl(self, n: *FieldDecl) -> bool {
+        if n->default_init.is_valid() {
+            self._check_default_field(n)
+            return true
+        }
+
         if n->init == &null && n->is_static() && !n->is_poisoned() {
             self._check_static_default(n)
             return true
@@ -272,9 +325,7 @@ pub class InitCheck derives RecursiveASTVisitor<InitCheck> {
             return true
         }
 
-        var *odc?   = n->semantic_dc
-        var *owner? = if (odc != &null) => (odc->owner_decl()) else => &null
-        if owner != &null && decl_is_instance(owner) {
+        if self._of_instance(n) {
             return true
         }
 
@@ -288,10 +339,28 @@ pub class InitCheck derives RecursiveASTVisitor<InitCheck> {
     /// initializer too, and each of those is bound, not default-built.
     fn visit_decl_stmt(self, n: *DeclStmt) -> bool {
         if !is_null_addr(n->decl) && n->decl->kind == DeclKind::VariableDecl {
-            self._check_default_init(cast<VariableDecl>(n->decl))
+            self._check_plain_default(cast<VariableDecl>(n->decl))
         }
 
         return true
+    }
+
+    /// `= default` asks for the value wherever it is written, a declaration
+    /// inside a module, an `ffi` block or a `pub { }` group included
+    fn visit_variable_decl(self, n: *VariableDecl) -> bool {
+        if n->default_init.is_valid() {
+            self._check_default_init(n)
+        }
+
+        return true
+    }
+
+    /// `var x: T` with nothing after the type; visit_variable_decl has the
+    /// one that writes `= default`
+    priv fn _check_plain_default(self, v: *VariableDecl) {
+        if !v->default_init.is_valid() {
+            self._check_default_init(v)
+        }
     }
 
     fn traverse_conditional_stmt(self, n: *ConditionalStmt) -> *ConditionalStmt {
@@ -518,7 +587,7 @@ pub class InitCheck derives RecursiveASTVisitor<InitCheck> {
             b.note(
                 DiagCode(DiagID::SC371N),
                 f->range.start,
-                f"'{fnm}' is declared here without an initializer; give it a value in the braces",
+                f"'{fnm}' is declared here {f->no_value_text()}; give it a value in the braces",
             )->child_first(f->range)
             b.emit()
             e->poison()
@@ -529,6 +598,12 @@ pub class InitCheck derives RecursiveASTVisitor<InitCheck> {
         // A local that starts empty is built by its first assignment, and a
         // use before that is MoveCheck's error at the use.
         if v->init != &null || v->is_poisoned() || v->type_ == &null || v->starts_empty {
+            return
+        }
+
+        // `eval x: T = default`: no value is written, which is SC185E
+        var spelled = v->default_init.is_valid()
+        if spelled && v->is_eval() {
             return
         }
 
@@ -544,16 +619,17 @@ pub class InitCheck derives RecursiveASTVisitor<InitCheck> {
         var nm  = self.sc->ctx->get_spelling(v->name)
         var why = ""
         if self._eval_if == 0 {
-            why = Substitution(self.sc).why_param_no_default(t)
+            var s = Substitution(self.sc)
+            why = if (spelled) => (s.why_param_default_refused(t)) else => s.why_param_no_default(t)
         }
 
         // a local's fields are delayed init's: one left unset is an error
         // at its first read (MoveCheck), not here
         if why.size() == 0 {
-            why = if (holds_unset_fields(v)) => (Substitution(self.sc).why_no_default_leaving_unset(
-                      t,
-                  ))
-                  else => self._why_no_default(t)
+            var s = Substitution(self.sc)
+            s.is_global = !holds_unset_fields(v)
+            why = if (s.is_global) => (s.why_no_default(t))
+                  else => s.why_no_default_leaving_unset(t)
         }
 
         if why.size() == 0 {
@@ -570,16 +646,28 @@ pub class InitCheck derives RecursiveASTVisitor<InitCheck> {
                 return
             }
 
-            var rn = self._record_name(rd)
+            var rn  = self._record_name(rd)
+            var how = if (spelled) => ("with '= default'") else => "without an initializer"
             var g = self.sc->diag->report(
                 DiagID::SC116E,
                 v->range.start,
-                f"'{nm}' would be built by a constructor whose arguments all default; declaring it without an initializer is not yet supported",
+                f"'{nm}' would be built by a constructor whose arguments all default; declaring it {how} is not yet supported",
             )
 
             g.first(v->name.range)
-            g.insert(v->range.end, f" = {rn}()", "call the constructor")
+            if spelled {
+                g.fix(v->default_init, f"{rn}()", "call the constructor")
+            } else {
+                g.insert(v->range.end, f" = {rn}()", "call the constructor")
+            }
+
             g.emit()
+            v->poison()
+            return
+        }
+
+        if spelled {
+            self._refuse_default(nm, v->default_init, t, why)
             v->poison()
             return
         }
@@ -591,16 +679,59 @@ pub class InitCheck derives RecursiveASTVisitor<InitCheck> {
         )
 
         b.first(v->name.range)
-        // An instance is written nowhere: point at the declaration it takes its
-        // body from. A plain record's own SC179E text already names it.
-        var *rec? = self._tu.record_decl(t)
-        if decl_is_instance(rec) && self._user_record(t) != &null {
-            self.sc->note_no_body(&b, rec, self._tu.str(t))
-        }
-
+        self._note_instance(&b, t)
         b.insert(v->range.end, " = ...", "initialize it")
         b.emit()
         v->poison()
+    }
+
+    /// SC519E at `at`, the word `default` of the declaration of `nm`, whose
+    /// type `t` has no default. No fix-it: only the program knows the value
+    priv fn _refuse_default(self, const nm: string, at: SourceRange, t: *Type?, const why: string) {
+        var b = self.sc->diag->report(
+            DiagID::SC519E,
+            at.start,
+            f"'{nm}' cannot start from a default: {why}",
+        )
+
+        b.first(at)
+        self._note_instance(&b, t)
+        b.emit()
+    }
+
+    /// An instance is written nowhere: point at the declaration it takes its
+    /// body from. A plain record's own text already names it
+    priv fn _note_instance(self, b: *DiagBuilder, t: *Type?) {
+        var *rec? = self._tu.record_decl(t)
+        if decl_is_instance(rec) && self._user_record(t) != &null {
+            self.sc->note_no_body(b, rec, self._tu.str(t))
+        }
+    }
+
+    /// `var f: T = default`: T has a default, whether or not a constructor
+    /// sets the field later. An instance's fields are its pattern's
+    priv fn _check_default_field(self, f: *FieldDecl) {
+        if f->is_poisoned() || self._of_instance(f) {
+            return
+        }
+
+        var why = Substitution(self.sc).why_default_refused(f)
+        if why.is_empty() {
+            return
+        }
+
+        self._refuse_default(
+            self.sc->ctx->get_spelling(f->name),
+            f->default_init,
+            unwrap!(f->type_)->canonical,
+            why,
+        )
+    }
+
+    priv fn _of_instance(self, f: *FieldDecl) -> bool {
+        var *odc?   = f->semantic_dc
+        var *owner? = if (odc != &null) => (odc->owner_decl()) else => &null
+        return owner != &null && decl_is_instance(owner)
     }
 
     /// A record that declares no constructor is built by its implicit
@@ -624,7 +755,8 @@ pub class InitCheck derives RecursiveASTVisitor<InitCheck> {
         var fs = decl_fields(rd)
         for var i: usize = 0; i < fs.size(); ++i {
             var *f = fs[i]
-            if is_null_addr(f) || f->is_poisoned() {
+            // `= default` is judged at the field (_check_default_field)
+            if is_null_addr(f) || f->is_poisoned() || f->default_init.is_valid() {
                 continue
             }
 
@@ -667,9 +799,7 @@ pub class InitCheck derives RecursiveASTVisitor<InitCheck> {
             return
         }
 
-        var *odc?   = f->semantic_dc
-        var *owner? = if (odc != &null) => (odc->owner_decl()) else => &null
-        if owner != &null && decl_is_instance(owner) {
+        if self._of_instance(f) {
             return
         }
 

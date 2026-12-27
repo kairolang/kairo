@@ -147,7 +147,9 @@ extend EmitPlan {
         // and the call rejected. A specialization's _witness_dep below makes it
         // complete too, but a row the primary serves never reaches that. A
         // generic row's conformer is dependent: its template is handled there.
-        if !EmitWitness::is_generic_row(row) {
+        // A refused row may be its own conformer's (InstanceEntry::rows), which
+        // is then being admitted
+        if !EmitWitness::is_generic_row(row) && !(seen && row->refused) {
             self._admit_type(row->conformer, PlanNeed::Complete)
         }
 
@@ -478,10 +480,10 @@ extend EmitPlan {
         var cs: [*ConstraintExpr]
         var *x?                   = DeclFacts::decl_extension_of(f)
         if x != &null {
-            Speller::impl_bounds(DeclFacts::decl_requires_clause(x), &cs)
+            Speller::impl_tests(DeclFacts::decl_requires_clause(x), &cs)
         }
 
-        Speller::impl_bounds(DeclFacts::decl_requires_clause(f), &cs)
+        Speller::impl_tests(DeclFacts::decl_requires_clause(f), &cs)
         for var i: usize = 0; i < cs.size(); ++i {
             var *c = cs[i]
             if is_null_addr(c->rhs)

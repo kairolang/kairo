@@ -1,0 +1,15 @@
+# Tests/sema/incremental/replay_spec_one_type.k: both.k is never edited.
+step same_level
+replace s/beside.k:::fn other_too(self):::fn <> m<usize>(self)
+step same_level_gone
+replace s/beside.k:::fn <> m<usize>(self):::fn other_too(self)
+step wider
+replace s/wide.k:::fn other(self):::fn <> m<usize>(self)
+step body_while_reported
+replace s/wide.k:::return 2:::return 5
+step wider_equal_type
+replace s/wide.k:::fn <> m<usize>(self):::fn <> m<u64>(self)
+step wider_again
+replace s/wide.k:::fn <> m<u64>(self):::fn <> m<usize>(self)
+step gone
+replace s/wide.k:::fn <> m<usize>(self):::fn other(self)

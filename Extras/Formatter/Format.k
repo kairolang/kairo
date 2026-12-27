@@ -3612,12 +3612,12 @@ pub class Formatter {
 
         if isa<VariableDecl>(d) {
             var *v = cast<VariableDecl>(d)
-            return self._var(st, en, v->type_, v->init, e)
+            return self._var(st, en, v->type_, v->init, v->default_init, e)
         }
 
         if isa<FieldDecl>(d) {
             var *f = cast<FieldDecl>(d)
-            return self._var(st, en, f->type_, f->init, e)
+            return self._var(st, en, f->type_, f->init, f->default_init, e)
         }
 
         if isa<FunctionDecl>(d) {
@@ -3764,8 +3764,15 @@ pub class Formatter {
     }
 
     /// `var`/`const`/field. Rule 11.2 columns: everything before the name,
-    /// `name:` (the `:` glued, 6.7), the type, the initializer.
-    priv fn _var(self, st: u32, en: u32, ty: *Type?, init: *Expr?, e: *Entry?) -> Doc {
+    /// `name:` (the `:` glued, 6.7), the type, the initializer. `dflt` is the
+    /// word of `= default`, a cell like any other initializer
+    priv fn _var(self,
+                 st:   u32,
+                 en:   u32,
+                 ty:   *Type?,
+                 init: *Expr?,
+                 dflt: SourceRange,
+                 e:    *Entry?) -> Doc {
         if self._comment_in(st, en) || ty == &null && init == &null {
             return self._v(st, en)
         }
@@ -3822,25 +3829,28 @@ pub class Formatter {
 
             // an initializer the parser holds no expression for (a macro use
             // whose macro is not defined here) is still code after the type
-            if init == &null && self._has_sig(te, en) {
+            var has_init = init != &null || dflt.is_valid()
+            if !has_init && self._has_sig(te, en) {
                 return self._v(st, en)
             }
 
             var tyd = self._span(self.toks[k].end, te)
             var ini = Doc::nothing()
-            if init != &null {
+            if has_init {
+                var at = if (init != &null) => (self._lead_start(
+                             init->range.start.raw(),
+                         ))
+                         else => dflt.start.raw()
                 var eq = self._sig_after(te)
                 if self._kind_at(eq) != TokenKind::OpEqual
-                    || self._sig_after(self.toks[eq].end) != self._sig_after(
-                        self._lead_start(init->range.start.raw()),
-                    ) {
+                    || self._sig_after(self.toks[eq].end) != self._sig_after(at) {
                     return self._v(st, en)
                 }
 
-                ini = self.fx(init, true)
+                ini = if (init != &null) => (self.fx(init, true)) else => Doc::text("default")
             }
 
-            if init != &null && !rules().decl_eq_column {
+            if has_init && !rules().decl_eq_column {
                 // no `=` column: the initializer rides in the type cell
                 self._fill_row(
                     e,
@@ -3867,7 +3877,7 @@ pub class Formatter {
 
             var head = if kw.is_empty() => Doc::text(name.copy() + ": ")
                        else => Doc::concat2(kw, Doc::text(" " + name + ": "))
-            if init == &null {
+            if !has_init {
                 return Doc::concat2(head, tyd)
             }
 
