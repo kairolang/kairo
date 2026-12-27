@@ -107,6 +107,7 @@ pub const M_WORKSPACE_SYMBOL:          string = "workspace/symbol"
 pub const M_PUBLISH_DIAGNOSTICS:       string = "textDocument/publishDiagnostics"
 pub const M_SEMANTIC_TOKENS_REFRESH:   string = "workspace/semanticTokens/refresh"
 pub const M_INLAY_HINT_REFRESH:        string = "workspace/inlayHint/refresh"
+pub const M_CODE_LENS_REFRESH:         string = "workspace/codeLens/refresh"
 pub const M_WORK_DONE_PROGRESS_CREATE: string = "window/workDoneProgress/create"
 pub const M_REGISTER_CAPABILITY:       string = "client/registerCapability"
 

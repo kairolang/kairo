@@ -709,6 +709,11 @@ pub class Document {
     pub var held_tmp: string = ""
     pub var held_rev: u64    = 0
 
+    /// The code lenses the editor was last given, and the `revision` they
+    /// were for: what a run is compared with to know that a count changed
+    pub var lens_sent: string = ""
+    pub var lens_rev:  u64    = 0
+
     pub var side_has: bool = false
     pub var side_at:  u64  = 0
     /// A text whose syntax pass was `unsure` is tried aside first; when the

@@ -11,10 +11,11 @@
 ///   unchanged and silently.
 ///
 ///   Input from the firmware or BIOS keyboard is cooked until `console_raw`
-///   turns that off: keys are echoed, Backspace edits the line and a read
-///   ends at Enter with "\n". Raw, each key is handed over as typed, Enter as
-///   "\r", Backspace as DEL and the cursor keys as the VT escape sequences a
-///   terminal sends.
+///   turns that off: keys are echoed, Backspace edits the line, and Enter
+///   ends it with "\n". Reads then hand the line out in pieces of any size,
+///   and the next line starts when it is used up. Raw, each key is handed
+///   over as typed, Enter as "\r", Backspace as DEL and the cursor keys as the
+///   VT escape sequences a terminal sends.
 ///
 ///   Part of the Kairo Project, under the Apache License v2.0 with the
 ///   Kairo Runtime Library Exception.
@@ -32,10 +33,12 @@ eval if defined!(__UEFI__) {
     import os::uefi::image as efi_image
     import os::uefi::misc as efi_misc
     import os::uefi::simpletextout as efi_out_protocol
+    import module::sync
 } else if backend!(legacy16) {
     import os::arch::thread as arch_thread
     import os::legacy::int10
     import os::legacy::int16
+    import module::sync
 } else if backend!(legacy) {
     import os::arch::thread as arch_thread
     import os::arch::x86 as arch_x86
@@ -44,26 +47,18 @@ eval if defined!(__UEFI__) {
     import module::sync
 }
 
+// What set_console installed. The target's own console is not reached through
+// a function value: a program that only writes does not carry the keyboard
+priv static installed:  bool                                        = false
+priv static read_hook:  fn(isize, unsafe *u8, usize) -> usize       = no_input
+priv static write_hook: fn(isize, unsafe *const u8, usize) -> usize = discard
+
 priv fn no_input(slot: isize, buf: unsafe *u8, size: usize) -> usize {
     return 0
 }
 
 priv fn discard(slot: isize, bytes: unsafe *const u8, size: usize) -> usize {
     return size
-}
-
-eval if defined!(__UEFI__) {
-    priv static read_hook:  fn(isize, unsafe *u8, usize) -> usize       = efi_read
-    priv static write_hook: fn(isize, unsafe *const u8, usize) -> usize = efi_write
-} else if backend!(legacy16) {
-    priv static read_hook:  fn(isize, unsafe *u8, usize) -> usize       = bios_read
-    priv static write_hook: fn(isize, unsafe *const u8, usize) -> usize = bios_write
-} else if backend!(legacy) {
-    priv static read_hook:  fn(isize, unsafe *u8, usize) -> usize       = hw_read
-    priv static write_hook: fn(isize, unsafe *const u8, usize) -> usize = hw_write
-} else {
-    priv static read_hook:  fn(isize, unsafe *u8, usize) -> usize       = no_input
-    priv static write_hook: fn(isize, unsafe *const u8, usize) -> usize = discard
 }
 
 // keys typed are handed over as they come, not edited as a line
@@ -77,6 +72,7 @@ pub fn set_console(read:  fn(isize, unsafe *u8, usize) -> usize,
                    write: fn(isize, unsafe *const u8, usize) -> usize) {
     read_hook  = read
     write_hook = write
+    installed  = true
 }
 
 /// Turns the line editing of the firmware or BIOS keyboard off (`on`) or
@@ -95,7 +91,15 @@ pub fn console_read(slot: isize, @inout buf: [u8;]) -> usize {
         return 0
     }
 
-    return read_hook(slot, unsafe &buf[0], buf.size())
+    if installed {
+        return read_hook(slot, unsafe &buf[0], buf.size())
+    }
+
+    eval if backend!(uefi, legacy16, legacy) {
+        return key_read(unsafe &buf[0], buf.size())
+    } else {
+        return 0
+    }
 }
 
 /// Writes `bytes` to console `slot`; returns the bytes taken.
@@ -104,7 +108,15 @@ pub fn console_write(slot: isize, bytes: [const u8;]) -> usize {
         return 0
     }
 
-    return write_hook(slot, unsafe &bytes[0], bytes.size())
+    if installed {
+        return write_hook(slot, unsafe &bytes[0], bytes.size())
+    }
+
+    eval if backend!(uefi, legacy16, legacy) {
+        return own_write(slot, unsafe &bytes[0], bytes.size())
+    } else {
+        return bytes.size()
+    }
 }
 
 // --- keyboards ----------------------------------------------------------------
@@ -123,6 +135,8 @@ priv eval KEY_DELETE: u32 = 0x110007
 // `c` as UTF-8 at `out`, or a key's escape sequence; returns the bytes
 priv fn encode(c: u32, @inout out: [u8; 4]) -> usize {
     if c >= KEY_UP {
+        // up, down, right, left, home, end
+        const tail = b"ABCDHF"
         out[0] = 0x1B
         out[1] = 0x5B
         if c == KEY_DELETE {
@@ -131,8 +145,6 @@ priv fn encode(c: u32, @inout out: [u8; 4]) -> usize {
             return 4
         }
 
-        // A B C D H F: up, down, right, left, home, end
-        const tail: [u8; 6] = [0x41, 0x42, 0x43, 0x44, 0x48, 0x46]
         out[2] = tail[(c - KEY_UP) as usize]
         return 3
     }
@@ -142,96 +154,116 @@ priv fn encode(c: u32, @inout out: [u8; 4]) -> usize {
         return 1
     }
 
-    if c < 0x800 {
-        out[0] = (0xC0 | (c >> 6)) as u8
-        out[1] = (0x80 | (c & 0x3F)) as u8
-        return 2
+    // the last 6 bits to the last byte, and so on up to the lead byte
+    const n:   usize = if c < 0x800 => 2 else if c < 0x10000 => 3 else => 4
+    var   rest       = c
+    for var i = n - 1; i > 0; --i {
+        out[i] = (0x80 | (rest & 0x3F)) as u8
+        rest   = rest >> 6
     }
 
-    if c < 0x10000 {
-        out[0] = (0xE0 | (c >> 12)) as u8
-        out[1] = (0x80 | ((c >> 6) & 0x3F)) as u8
-        out[2] = (0x80 | (c & 0x3F)) as u8
-        return 3
-    }
-
-    out[0] = (0xF0 | (c >> 18)) as u8
-    out[1] = (0x80 | ((c >> 12) & 0x3F)) as u8
-    out[2] = (0x80 | ((c >> 6) & 0x3F)) as u8
-    out[3] = (0x80 | (c & 0x3F)) as u8
-    return 4
+    out[0] = ((((0xF00 as u32) >> n) & 0xF0) | rest) as u8
+    return n
 }
 
-// One read from a keyboard: `next` waits for a key, `echo` shows one.
-// shortcut: a key whose bytes do not fit the rest of `buf` is dropped; a
-// caller reading less than 4 bytes at a time can lose one
-priv fn key_read(buf: unsafe *u8, size: usize, next: fn() -> u32, echo: fn(u32)) -> usize {
-    var bytes: [u8; 4]
-    var n:     usize   = 0
-    loop {
-        const k = next()
-        if k == KEY_NONE {
-            return n
+eval if backend!(uefi, legacy16, legacy) {
+    // The line being typed is edited here, never in a reader's buffer, and is
+    // read from `typed_at` on. The keyboard is asked only when nothing is
+    // left, so Backspace cannot reach a byte that was handed out, and a read
+    // of any size loses none. All three belong to in_word's holder, which may
+    // wait for a key with it: a write never takes it. The thread that owns a
+    // crash does not take it either, as a parked thread may hold it for good
+    priv eval   TYPED_MAX: usize           = 1024
+    priv static typed:     [u8; TYPED_MAX]
+    priv static typed_at:  usize           = 0
+    priv static typed_end: usize           = 0
+    priv static in_word:   u32             = 0
+
+    // One read from the keyboard: next_key waits for a key, echo_key shows one.
+    // Returns 0 only when the keyboard is gone and nothing is left
+    priv fn key_read(buf: unsafe *u8, size: usize) -> usize {
+        var held = sync::Hold(&in_word, arch_thread::crash_mine())
+        if typed_at == typed_end {
+            type_line()
         }
 
-        if raw {
-            const m = encode(if k == 0x08 => 0x7F as u32 else => k, &bytes)
-            for var i: usize = 0; i < m && n < size; ++i {
-                unsafe {
-                    *(buf + n) = bytes[i]
-                }
-
-                ++n
-            }
-
-            return n
-        }
-
-        if k == 0x0D {
-            echo(0x0A)
+        var n: usize = 0
+        while n < size && typed_at < typed_end {
             unsafe {
-                *(buf + n) = 0x0A
+                *(buf + n) = typed[typed_at]
             }
 
-            return n + 1
-        }
-
-        // Backspace: BS from the firmware, DEL from a serial terminal
-        if k == 0x08 || k == 0x7F {
-            // back over one character: its continuation bytes, then its lead byte
-            if n > 0 {
-                --n
-                while n > 0 && (unsafe *(buf + n) & 0xC0) == 0x80 {
-                    --n
-                }
-
-                echo(0x08)
-                echo(0x20)
-                echo(0x08)
-            }
-
-            continue
-        }
-
-        if k >= KEY_UP {
-            continue
-        }
-
-        const m = encode(k, &bytes)
-        // one byte stays free for the "\n" of Enter
-        if n + m >= size {
-            return n
-        }
-
-        for var i: usize = 0; i < m; ++i {
-            unsafe {
-                *(buf + n) = bytes[i]
-            }
-
+            ++typed_at
             ++n
         }
 
-        echo(k)
+        return n
+    }
+
+    // Puts a key's bytes at the end of the line
+    priv fn type_bytes(const bytes: [u8; 4], count: usize) {
+        for var i: usize = 0; i < count; ++i {
+            typed[typed_end] = bytes[i]
+            ++typed_end
+        }
+    }
+
+    // Fills the empty buffer: a line up to Enter, or one key when raw. The end
+    // of the input ends the line where it is
+    priv fn type_line() {
+        var bytes: [u8; 4]
+        typed_at  = 0
+        typed_end = 0
+        loop {
+            const k = next_key()
+            if k == KEY_NONE {
+                return
+            }
+
+            if raw {
+                const m = encode(if k == 0x08 => 0x7F as u32 else => k, &bytes)
+                type_bytes(bytes, m)
+                return
+            }
+
+            if k == 0x0D {
+                echo_key(0x0A)
+                bytes[0] = 0x0A
+                type_bytes(bytes, 1)
+                return
+            }
+
+            // Backspace: BS from the firmware, DEL from a serial terminal
+            if k == 0x08 || k == 0x7F {
+                // back over one character: its continuation bytes, then its lead byte
+                if typed_end > 0 {
+                    --typed_end
+                    while typed_end > 0 && (typed[typed_end] & 0xC0) == 0x80 {
+                        --typed_end
+                    }
+
+                    echo_key(0x08)
+                    echo_key(0x20)
+                    echo_key(0x08)
+                }
+
+                continue
+            }
+
+            if k >= KEY_UP {
+                continue
+            }
+
+            // A full line takes no more characters. The last 4 bytes stay free
+            // for Enter, or for a key when another thread turns raw on
+            const m = encode(k, &bytes)
+            if typed_end + m > TYPED_MAX - 4 {
+                continue
+            }
+
+            type_bytes(bytes, m)
+            echo_key(k)
+        }
     }
 }
 
@@ -256,7 +288,7 @@ eval if defined!(__UEFI__) {
 
     // UTF-8 to UCS-2 in pieces of the stack buffer, "\n" as "\r\n"; what
     // UCS-2 cannot hold, or is not UTF-8, shows as U+FFFD
-    priv fn efi_write(slot: isize, bytes: unsafe *const u8, size: usize) -> usize {
+    priv fn own_write(slot: isize, bytes: unsafe *const u8, size: usize) -> usize {
         const unsafe *out = efi_out(slot)
         // the console is gone: dropped, as a closed standard handle's bytes are
         if out == &null {
@@ -303,7 +335,7 @@ eval if defined!(__UEFI__) {
         return size
     }
 
-    priv fn efi_echo(c: u32) {
+    priv fn echo_key(c: u32) {
         var units: [u16; 3] = [c as u16, 0, 0]
         if c == 0x0A {
             units[0] = 0x0D
@@ -322,7 +354,7 @@ eval if defined!(__UEFI__) {
     }
 
     // waits for a key on ConIn: a character, or a KEY_ code
-    priv fn efi_key() -> u32 {
+    priv fn next_key() -> u32 {
         const unsafe *st = efi_image::system_table()
         if st == &null {
             return KEY_NONE
@@ -403,17 +435,13 @@ eval if defined!(__UEFI__) {
             }
         }
     }
-
-    priv fn efi_read(slot: isize, buf: unsafe *u8, size: usize) -> usize {
-        return key_read(buf, size, efi_key, efi_echo)
-    }
 }
 
 // --- legacy BIOS in 16-bit code: int 10h and int 16h ------------------------
 
 eval if backend!(legacy16) {
     // code page 437 has ASCII and little else of Unicode: the rest shows as '?'
-    priv fn bios_put(c: u32) {
+    priv fn echo_key(c: u32) {
         if c == 0x0A {
             unsafe int10::teletype(0x0D)
         }
@@ -421,7 +449,7 @@ eval if backend!(legacy16) {
         unsafe int10::teletype(if c < 0x80 => c as u8 else => 0x3F)
     }
 
-    priv fn bios_write(slot: isize, bytes: unsafe *const u8, size: usize) -> usize {
+    priv fn own_write(slot: isize, bytes: unsafe *const u8, size: usize) -> usize {
         const text: [const u8;] = unsafe Slice<const u8>(bytes, size)
         var   i:    usize       = 0
         while i < size {
@@ -433,7 +461,7 @@ eval if backend!(legacy16) {
             }
 
             i += used
-            bios_put(c)
+            echo_key(c)
         }
 
         return size
@@ -443,7 +471,7 @@ eval if backend!(legacy16) {
     // has AL 0 or 0xE0. With threads the key is polled between sleeps: a
     // wait in the BIOS holds the BIOS for every thread, and the tick never
     // switches out of BIOS code.
-    priv fn bios_key() -> u32 {
+    priv fn next_key() -> u32 {
         loop {
             eval if arch_thread::PRESENT {
                 if arch_thread::started() {
@@ -480,10 +508,6 @@ eval if backend!(legacy16) {
             }
         }
     }
-
-    priv fn bios_read(slot: isize, buf: unsafe *u8, size: usize) -> usize {
-        return key_read(buf, size, bios_key, bios_put)
-    }
 }
 
 // --- legacy BIOS in protected or long mode: the hardware ------------------
@@ -494,7 +518,7 @@ eval if backend!(legacy16) {
 
 eval if backend!(legacy) {
     priv eval VGA:          usize = 0xB8000
-    priv eval ATTR:         u16   = 0x0700  // light grey on black
+    priv eval ATTR:         u16   = 0x0700  // light gray on black
     priv eval CRTC_INDEX:   u16   = 0x3D4
     priv eval CRTC_DATA:    u16   = 0x3D5
     priv eval PS2_DATA:     u16   = 0x60
@@ -505,15 +529,14 @@ eval if backend!(legacy) {
     // The screen and the keyboard are one device each, with state in the
     // statics below and in port pairs (CRTC index and data) that two threads
     // would break by interleaving. out_word (sync's lock) is held for a whole
-    // write, and by the echo of a read, so a write lands whole; in_word is
-    // held for a whole read, since only one thread can be at the keyboard.
-    // Lock order: in_word, then out_word (a read echoes); a write takes only
-    // out_word. Nothing else is called with either held. The thread that owns
-    // a crash takes neither: a thread parked mid-write may hold out_word for
-    // good, and the crash handler's output (it may write through sys) must
-    // come out; it may interleave with what the parked thread had written.
+    // write, and by the echo of a read, so a write lands whole; the keyboard's
+    // state is in_word's (key_read), held for a whole read. Lock order:
+    // in_word, then out_word (a read echoes); a write takes only out_word.
+    // Nothing else is called with either held. The thread that owns a crash
+    // takes neither: a thread parked mid-write may hold out_word for good, and
+    // the crash handler's output (it may write through sys) must come out; it
+    // may interleave with what the parked thread had written
     priv static out_word: u32 = 0
-    priv static in_word:  u32 = 0
 
     // the cursor's cell; read from the CRTC on first use
     priv static cursor: u32  = 0
@@ -609,7 +632,7 @@ eval if backend!(legacy) {
     }
 
     // the screen, and COM1 as the runtime's console writes it
-    priv fn hw_put(c: u32) {
+    priv fn echo_key(c: u32) {
         var held = sync::Hold(&out_word, arch_thread::crash_mine())
         vga_put(c)
         var   bytes: [u8; 4]
@@ -617,7 +640,7 @@ eval if backend!(legacy) {
         unsafe serial::say(unsafe &bytes[0], n)
     }
 
-    priv fn hw_write(slot: isize, bytes: unsafe *const u8, size: usize) -> usize {
+    priv fn own_write(slot: isize, bytes: unsafe *const u8, size: usize) -> usize {
         var held = sync::Hold(&out_word, arch_thread::crash_mine())
         const text: [const u8;] = unsafe Slice<const u8>(bytes, size)
         var   i:    usize       = 0
@@ -727,7 +750,7 @@ eval if backend!(legacy) {
     }
 
     // waits for a key from the PS/2 keyboard or from COM1, whichever comes
-    priv fn hw_key() -> u32 {
+    priv fn next_key() -> u32 {
         loop {
             const status = arch_x86::port_in8(PS2_STATUS)
             if (status & PS2_FULL) != 0 {
@@ -740,15 +763,11 @@ eval if backend!(legacy) {
                 }
             }
 
+            // a NUL on the line is no key, and KEY_NONE would end the input
             const b? = serial::read_byte()
-            if b != null {
+            if b != null && b != 0 {
                 return b
             }
         }
-    }
-
-    priv fn hw_read(slot: isize, buf: unsafe *u8, size: usize) -> usize {
-        var held = sync::Hold(&in_word, arch_thread::crash_mine())
-        return key_read(buf, size, hw_key, hw_put)
     }
 }

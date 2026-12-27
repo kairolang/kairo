@@ -501,7 +501,7 @@ eval if defined!(_WIN32) {
         return c::CancelIoEx(file, overlapped)
     }
 
-    /// Waits once, on a thread-pool thread, for `object` to be signalled, then
+    /// Waits once, on a thread-pool thread, for `object` to be signaled, then
     /// posts `context`'s packet to its port through a CALLBACK trampoline in
     /// the shim. The caller owns `context`: it must stay valid until
     /// UnregisterWaitEx has returned for the handle written to `wait`.

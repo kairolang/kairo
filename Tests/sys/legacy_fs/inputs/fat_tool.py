@@ -522,8 +522,8 @@ def run(rest, extra, mark=None):
             until = rest.pop(0).encode()
         elif a == "--timeout":
             timeout = float(rest.pop(0))
-        elif a == "--smp":
-            extra += ["-smp", rest.pop(0)]
+        elif a in ("--smp", "--rtc"):
+            extra += ["-" + a[2:], rest.pop(0)]
         elif a == "--initrd":
             extra += ["-initrd", rest.pop(0)]
         elif a == "--x86_64":

@@ -139,6 +139,11 @@ eval if defined!(__KAIRO_SYSTEM_STATIC_HEAP__)
     pub inline fn measure_hz() -> u64 {
         return c::os_x86_measure_hz()
     }
+
+    /// Without the scheduler one thread runs: no other holds a lock
+    pub inline fn crash_mine() -> bool {
+        return false
+    }
 } else {
     /// The scheduler is not linked on this target.
     pub eval PRESENT: bool = false

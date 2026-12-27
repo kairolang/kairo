@@ -428,14 +428,76 @@ extend Server {
     ///
     /// ### Parameters
     /// - `sh`: the index is of an older text of the buffer (inactive: it
-    ///   is not): a lens is placed on the buffer's line, and one
-    ///   whose line the edits changed is not sent.
+    ///   is not): a lens is placed on the buffer's line. One whose line
+    ///   the edits changed stays on it when they left as many lines as there
+    ///   were (LineShift::to_place), and is not sent when they did not
     fn code_lens(self,
                  s:          *const JsonDoc,
                  f:          u32,
                  const path: string,
                  const id:   string,
                  sh:         *const LineShift) {
+        var out = self.lens_rows_(s, f, path, sh)
+        var di  = self.docs.index_of_path(path)
+        if di != usize::MAX {
+            self.docs.docs[di].lens_sent = out.copy()
+            self.docs.docs[di].lens_rev  = self.docs.docs[di].revision
+        }
+
+        self.respond(id, out)
+    }
+
+    /// Entry `ei`'s run changed the lenses of a buffer that was not edited
+    /// since the editor was given them (a use came or went in another file).
+    /// A buffer edited since is left out: the editor asks for that one itself
+    fn lenses_changed(self, ei: usize) -> bool {
+        var changed = false
+        for var di: usize = 0; di < self.docs.docs.size(); ++di {
+            var path = self.docs.docs[di].path.copy()
+            var ae   = self.entry_of(path)
+            if self.docs.docs[di].lens_sent.is_empty()
+                || (self.docs.docs[di].lens_rev != self.docs.docs[di].revision)
+                || (!self.entries[ei].holds(path))
+                || (ae == usize::MAX)
+                || (!self.entries[ae].has_idx) {
+                continue
+            }
+
+            var f  = self.file_node(ae, path)
+            var sh = LineShift()
+            if !self.indexed_as_is(ae, di) {
+                sh = self.line_shift(ae, di)
+                if !sh.active {
+                    continue
+                }
+            }
+
+            if f == json_none() {
+                continue
+            }
+
+            var rows = self.lens_rows_(
+                &self.entries[ae].idx,
+                f,
+                path,
+                const &sh,
+            )
+
+            if rows != self.docs.docs[di].lens_sent {
+                self.docs.docs[di].lens_sent = rows.copy()
+                changed                      = true
+            }
+        }
+
+        return changed
+    }
+
+    /// code_lens's answer
+    priv fn lens_rows_(self,
+                       s:          *const JsonDoc,
+                       f:          u32,
+                       const path: string,
+                       sh:         *const LineShift) -> string {
         // One pass over every snapshot's refs, counting uses per declaration
         // of THIS file; a use is counted once however many entries index it.
         var decl_keys: [string]
@@ -505,7 +567,9 @@ extend Server {
             var sel = s->get(c, K_SELECTION_RANGE)
             var l0  = s->get_int(s->get(sel, K_START), K_LINE)
             var l1  = s->get_int(s->get(sel, K_END), K_LINE)
-            if wanted && sh->active && (!sh->kept(l0, l1)) {
+            var n0  = sh->to_place(l0)
+            var n1  = sh->to_place(l1)
+            if (n0 < 0) || ((n1 - n0) != (l1 - l0)) {
                 wanted = false
             }
 
@@ -514,9 +578,9 @@ extend Server {
                 w.key(K_RANGE)
                 write_lsp_range(
                     &w,
-                    sh->to_new(l0),
+                    n0,
                     s->get_int(s->get(sel, K_START), K_CHARACTER),
-                    sh->to_new(l1),
+                    n1,
                     s->get_int(s->get(sel, K_END), K_CHARACTER),
                 )
             } else if wanted {
@@ -545,7 +609,7 @@ extend Server {
         }
 
         w.end_array()
-        self.respond(id, w.out)
+        return w.out.copy()
     }
 
     // --- answered from the text -------------------------------------------

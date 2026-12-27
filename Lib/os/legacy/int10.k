@@ -43,9 +43,9 @@ eval if (defined!(__i386__) || defined!(__x86_64__)) && !defined!(__unix__) && !
     pub eval MODE_320X200_256:     u8 = 0x13
     pub eval MODE_NO_CLEAR:        u8 = 0x80
 
-    /// The text attribute a BIOS starts with: light grey on black.
+    /// The text attribute a BIOS starts with: light gray on black
     pub eval ATTR_DEFAULT: u8 = 0x07
-    /// Where colour text memory is mapped: 80x25 cells of (character, attribute).
+    /// Where color text memory is mapped: 80x25 cells of (character, attribute)
     pub eval TEXT_BUFFER: usize = 0xB8000
 
     eval if defined!(__i386__) {

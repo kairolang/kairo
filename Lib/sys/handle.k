@@ -706,6 +706,12 @@ eval if backend!(uefi, legacy16, legacy, freestanding) {
     // EFI_FILE_PROTOCOL, on a legacy BIOS that of its FAT record
     // (standin/fat.k); both are aligned.
     priv inline fn is_file(h: RawHandle) -> bool {
+        eval if backend!(legacy16, legacy) {
+            if !fat_here {
+                return false
+            }
+        }
+
         eval if backend!(uefi, legacy16, legacy) {
             // bit 1 set is a socket (standin/sock.k): no file
             return h.value > 2 && !standin_pipe::is_pipe(h.value) && (h.value & 2) == 0
@@ -722,13 +728,12 @@ eval if backend!(uefi, legacy16, legacy, freestanding) {
         }
 
         eval if backend!(legacy16, legacy) {
-            const read? = fat_read
-            if read != null && is_file(h) {
+            if is_file(h) {
                 if buf.size() == 0 {
                     return 0
                 }
 
-                return (read ?? fat_read_none)(
+                return unsafe fat_read(
                     h.value,
                     unsafe (&buf[0] as unsafe *u8),
                     buf.size(),
@@ -755,14 +760,13 @@ eval if backend!(uefi, legacy16, legacy, freestanding) {
         }
 
         eval if backend!(legacy16, legacy) {
-            const write? = fat_write
-            if write != null && is_file(h) {
+            if is_file(h) {
                 var p: unsafe *const u8 = &null
                 if bytes.size() != 0 {
                     p = unsafe (&bytes[0] as unsafe *const u8)
                 }
 
-                const n = (write ?? fat_write_none)(h.value, p, bytes.size())
+                const n = unsafe fat_write(h.value, p, bytes.size())
 
                 note_handle(h, N_MODIFIED)
                 return n
@@ -780,13 +784,12 @@ eval if backend!(uefi, legacy16, legacy, freestanding) {
         }
 
         eval if backend!(legacy16, legacy) {
-            const read_at? = fat_read_at
-            if read_at != null && is_file(h) {
+            if is_file(h) {
                 if buf.size() == 0 {
                     return 0
                 }
 
-                return (read_at ?? fat_read_at_none)(
+                return unsafe fat_read_at(
                     h.value,
                     unsafe (&buf[0] as unsafe *u8),
                     buf.size(),
@@ -809,19 +812,13 @@ eval if backend!(uefi, legacy16, legacy, freestanding) {
         }
 
         eval if backend!(legacy16, legacy) {
-            const write_at? = fat_write_at
-            if write_at != null && is_file(h) {
+            if is_file(h) {
                 var p: unsafe *const u8 = &null
                 if bytes.size() != 0 {
                     p = unsafe (&bytes[0] as unsafe *const u8)
                 }
 
-                const n = (write_at ?? fat_write_at_none)(
-                    h.value,
-                    p,
-                    bytes.size(),
-                    offset,
-                )
+                const n = unsafe fat_write_at(h.value, p, bytes.size(), offset)
 
                 note_handle(h, N_MODIFIED)
                 return n
@@ -852,9 +849,8 @@ eval if backend!(uefi, legacy16, legacy, freestanding) {
         }
 
         eval if backend!(legacy16, legacy) {
-            const close? = fat_close
-            if close != null && is_file(h) {
-                (close ?? fat_close_none)(h.value)
+            if is_file(h) {
+                unsafe fat_close(h.value)
             }
         }
     }
@@ -910,13 +906,15 @@ eval if backend!(legacy16, legacy) {
     // driver is reached through them only, so a program that never opens a
     // file links none of it. A handle above 2 that is not a pipe end is a
     // FAT record once they are set.
-    prot static fat_read:  (fn(isize, unsafe *u8, usize) panic(FsError!) -> usize)? = null
-    prot static fat_write: (fn(isize, unsafe *const u8, usize) panic(FsError!) -> usize)? = null
-    prot static fat_read_at:  (fn(isize, unsafe *u8, usize, u64) panic(FsError!) -> usize)? = null
-    prot static fat_write_at: (fn(isize, unsafe *const u8, usize, u64) panic(FsError!) -> usize)? = null
-    prot static fat_close:    (fn(isize) panic(FsError!))? = null
+    prot static fat_read: unsafe fn(isize, unsafe *u8, usize) panic(FsError!) -> usize = fat_read_none
+    prot static fat_write: unsafe fn(isize, unsafe *const u8, usize) panic(FsError!) -> usize = fat_write_none
+    prot static fat_read_at: unsafe fn(isize, unsafe *u8, usize, u64) panic(FsError!) -> usize = fat_read_at_none
+    prot static fat_write_at: unsafe fn(isize, unsafe *const u8, usize, u64) panic(FsError!) -> usize = fat_write_at_none
+    prot static fat_close: unsafe fn(isize) panic(FsError!) = fat_close_none
 
-    // what `??` needs on the far side of a hook that the test above set
+    // the driver has mounted; until then no value is a file
+    prot static fat_here: bool = false
+
     priv fn fat_read_none(h: isize, p: unsafe *u8, n: usize) panic(FsError!) -> usize {
         return 0
     }

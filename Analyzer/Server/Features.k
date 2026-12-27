@@ -224,7 +224,7 @@ extend Server {
                 return false
             }
 
-            if (!stale_ok) && (can != Answer::StaleSlow) {
+            if (!stale_ok) && ((can != Answer::StaleSlow) || is_drawn_row(method)) {
                 return false
             }
 
@@ -252,6 +252,12 @@ extend Server {
             if method == M_PREPARE_RENAME {
                 self.respond(id, "null")
                 return true
+            }
+
+            // A lens counts the uses in those files, whose rows still name
+            // the line its declaration was on: 0 until they are re-checked
+            if (method == M_CODE_LENS) && (!stale_ok) {
+                return false
             }
 
             self.entries[ei].owe_refresh = true
@@ -357,14 +363,17 @@ extend Server {
         //
         // Only when no index of this text is about to land: the buffer does
         // not parse, or the entry has nothing due (its last run kept the
-        // older index). While a run of a text that parses is on its way the
-        // editor keeps what it has for those few milliseconds: a
-        // mapped answer there would turn the names of the line being typed
-        // lexical on every keystroke.
+        // older index). While a run of a text that parses is on its way a
+        // mapped answer would turn the names of the line being typed
+        // lexical on every keystroke. Hints and lenses wait for that run and
+        // are mapped once they have waited long enough: an editor may take
+        // every row away on an error
         var syn_now = (di != usize::MAX)
             && self.docs.docs[di].syn.current(self.docs.docs[di].changed_at)
-        var settled = (can == Answer::Fresh) || (syn_now && (!self.docs.docs[di].syn.parsed))
-        if stale && settled && (is_tokens || (method == M_INLAY_HINT) || (method == M_CODE_LENS)) {
+        var settled = (can == Answer::Fresh)
+            || (syn_now && (!self.docs.docs[di].syn.parsed))
+            || is_drawn_row(method)
+        if stale && settled && (is_tokens || is_drawn_row(method)) {
             sh    = self.line_shift(ei, di)
             stale = (!sh.active) || (is_tokens && (!syn_now))
             if !stale {

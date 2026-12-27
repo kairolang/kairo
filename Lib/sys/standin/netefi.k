@@ -13,7 +13,7 @@
 ///   event; this file starts one and decides by the token's `Status`, which
 ///   is `EFI_NOT_READY` until the firmware fills it in. The record owns the
 ///   bytes in flight (a receive buffer and a send buffer), so an operation
-///   that is cancelled or abandoned never writes into memory the caller has
+///   that is canceled or abandoned never writes into memory the caller has
 ///   moved on from, and a send is taken as soon as it is queued, as a
 ///   kernel's socket buffer takes one.
 ///
@@ -1114,7 +1114,7 @@ priv fn configure_code(r: efi_base::EFI_STATUS) -> i32 {
 // off, so the booleans carry the stack's own defaults (timestamps and window
 // scaling on) and Nagle's algorithm follows set_nodelay; a zero number is the
 // stack's default. TimeWaitTimeout 0 turns TIME_WAIT off, as the firmware's
-// own TCP users configure it: the close token is signalled only once the
+// own TCP users configure it: the close token is signaled only once the
 // connection is CLOSED, and TIME_WAIT would hold that back past the bound a
 // close waits. EFI_TCP6_OPTION has this record's layout.
 priv fn tcp_option(opt: unsafe *t4::EFI_TCP4_OPTION, nodelay: bool) unsafe {

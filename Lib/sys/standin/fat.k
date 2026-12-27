@@ -43,8 +43,10 @@
 import module::cold
 import module::error::*
 import module::handle
-import os::legacy::cmos
 import module::os_str::*
+import module::standin::calendar
+import module::standin::calendar::Civil
+import module::standin::clock
 import module::standin::disk
 import module::standin::disk::Disk
 import module::standin::disk::copy
@@ -344,6 +346,7 @@ priv fn mount() panic(FsError!) {
     handle::fat_read_at  = read_at
     handle::fat_write_at = write_at
     handle::fat_close    = close
+    handle::fat_here     = true
 }
 
 // --- the FAT --------------------------------------------------------------
@@ -1232,78 +1235,53 @@ priv fn walk(path: [const u8;], @inout dp: Dir) panic(FsError!) -> u32 {
 
 // --- time -----------------------------------------------------------------
 
-priv fn bcd(v: u8, binary: bool) -> u32 {
-    return if binary => v as u32 else => (v >> 4) as u32 * 10 + (v & 0x0F) as u32
-}
-
-// The RTC's reading, taken twice until both agree, so no update lands in
-// the middle (OSDev "CMOS").
-priv fn rtc_read(@inout r: [u8; 7]) {
-    const regs: [u8; 7] = [
-        cmos::REG_SECONDS, cmos::REG_MINUTES, cmos::REG_HOURS, cmos::REG_DAY, cmos::REG_MONTH,
-        cmos::REG_YEAR,    cmos::REG_CENTURY,
-    ]
-
-    for var tries: u32 = 0; tries < 8; ++tries {
-        var a: [u8; 7]
-        for var spin: u32 = 0; spin < 100000 && (cmos::read(cmos::REG_STATUS_A) & cmos::STATUS_A_UPDATING) != 0; ++spin { }
-        for var k: usize = 0; k < 7; ++k {
-            a[k] = cmos::read(regs[k])
-        }
-
-        for var spin: u32 = 0; spin < 100000 && (cmos::read(cmos::REG_STATUS_A) & cmos::STATUS_A_UPDATING) != 0; ++spin { }
-        var same = true
-        for var k: usize = 0; k < 7; ++k {
-            r[k] = cmos::read(regs[k])
-            same = same && r[k] == a[k]
-        }
-
-        if same {
-            return
-        }
-    }
-}
-
-/// The RTC's time as FAT stores it: the date, the time (2-second steps)
-/// and the hundredths of a second past it, read as UTC.
-priv fn now(@inout date: u32, @inout time: u32, @inout tenth: u32) {
-    var r: [u8; 7]
-    rtc_read(&r)
-    const sb  = cmos::read(cmos::REG_STATUS_B)
-    const bin = (sb & cmos::STATUS_B_BINARY) != 0
-    const sec = bcd(r[0], bin)
-    const min = bcd(r[1], bin)
-    var   hr  = bcd(r[2] & 0x7F, bin)
-    if (sb & cmos::STATUS_B_24HOUR) == 0 {
-        if hr == 12 {
-            hr = 0
-        }
-
-        if (r[2] & cmos::HOUR_PM) != 0 {
-            hr += 12
-        }
+/// `ns` nanoseconds since 1970-01-01 UTC as FAT stores them, in the
+/// clock's local time: the date, the time (2-second steps) and the
+/// hundredths of a second past it, held to the years FAT has (1980-2107)
+pub fn date_of(ns: i64, @inout date: u32, @inout time: u32, @inout tenth: u32) {
+    var c = Civil()
+    calendar::civil_of(ns, clock::file_zone(), &c)
+    tenth = 0
+    if c.year < 1980 {
+        date = (1 << 5) | 1
+        time = 0
+        return
     }
 
-    const cen = bcd(r[6], bin)
-    var year = (if cen == 19 || cen == 20 => cen * 100 else => 2000) + bcd(
-        r[5],
-        bin,
+    if c.year > 2107 {
+        date = (127 << 9) | (12 << 5) | 31
+        time = (23 << 11) | (59 << 5) | 29
+        return
+    }
+
+    date  = ((c.year - 1980) << 9) | (c.month << 5) | c.day
+    time  = (c.hour << 11) | (c.minute << 5) | (c.second / 2)
+    tenth = (c.second % 2) * 100 + c.nano / 10000000
+}
+
+/// FAT's date, time and hundredths as nanoseconds since 1970-01-01 UTC;
+/// null for a date that is none, such as the zero of a time never written
+pub fn ns_of(date: u32, time: u32, tenth: u32) -> i64? {
+    return calendar::civil_ns(
+        Civil {
+            year:   (date >> 9) + 1980,
+            month:  (date >> 5) & 15,
+            day:    date & 31,
+            hour:   time >> 11,
+            minute: (time >> 5) & 63,
+            second: (time & 31) * 2 + tenth / 100,
+            nano:   (tenth % 100) * 10000000,
+        },
+        clock::file_zone(),
     )
-
-    if year < 1980 {
-        year = 1980
-    }
-
-    date  = ((year - 1980) << 9) | (bcd(r[4], bin) << 5) | bcd(r[3], bin)
-    time  = (hr << 11) | (min << 5) | (sec / 2)
-    tenth = (sec % 2) * 100
 }
 
 priv fn stamp(p: unsafe *u8, create: bool) {
     var d: u32 = 0
     var t: u32 = 0
     var c: u32 = 0
-    now(&d, &t, &c)
+    // a date that is not known is FAT's first, 1980-01-01
+    date_of(clock::wall_clock_ns() ?? 0, &d, &t, &c)
     if create {
         unsafe {
             *(p + 13) = c as u8

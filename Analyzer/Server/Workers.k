@@ -876,5 +876,14 @@ extend Server {
                 self.request(M_INLAY_HINT_REFRESH)
             }
         }
+
+        // Lenses count uses in other files. An entry due again, or with files
+        // still to be re-checked, is compared when its last run lands
+        if self.refresh_lenses
+            && self.entries[ei].fresh()
+            && (self.entries[ei].live_pending == 0)
+            && self.lenses_changed(ei) {
+            self.request(M_CODE_LENS_REFRESH)
+        }
     }
 }

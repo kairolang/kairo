@@ -919,6 +919,7 @@ cli/kals/disk_opened.k	kals.server	incr.sema
 cli/kals/disk_project_file.k	kals.server	kals.protocol
 cli/kals/disk_rename.k	kals.server	incr.sema
 cli/kals/disk_rewritten.k	kals.server	incr.sema
+cli/kals/drawn_rows_stay.k	kals.features	kals.server
 cli/kals/edit_during_first_run.k	kals.server	incr.sema
 cli/kals/emit_project_root.k	kals.server	drv.init,mod.paths
 cli/kals/eval_if_interface.k	kals.features	iface.conformance,eval.if
@@ -4430,6 +4431,7 @@ os/legacy/bios_tier.k	os.raw	target.freestanding
 os/legacy/boot_drive_unknown_run.k	os.raw	target.freestanding
 os/legacy/boot_sector.k	os.raw	link.elf,target.freestanding
 os/legacy/boot_sector_library.k	os.raw	drv.cli,target.freestanding
+os/legacy/cmos_threads_run.k	os.raw	sys.gen,target.freestanding
 os/legacy/crash_heap_hold_run.k	os.raw	sys.gen,target.freestanding,panic.crash
 os/legacy/crash_run.k	os.raw	target.freestanding,panic.crash
 os/legacy/e820_32_run.k	os.raw	target.freestanding
@@ -7875,11 +7877,14 @@ sys/gen_fixtures.k	sys.gen	os.raw,eval.if
 sys/gen_lost_module.k	sys.gen	eval.if
 sys/gen_selftest.k	sys.gen	-
 sys/gen_void_expr.k	sys.gen	os.raw
+sys/legacy/clock_decode_run.k	sys.gen	os.raw
 sys/legacy/input_run.k	sys.gen	os.raw
 sys/legacy/input_x86_64_run.k	sys.gen	os.raw
 sys/legacy/pipe_fs_run.k	sys.gen	os.raw
 sys/legacy/rand_threads_run.k	sys.gen	os.raw
 sys/legacy/rand_type_check.k	sys.gen	os.raw
+sys/legacy/read_line_long.k	sys.gen	os.raw
+sys/legacy/read_pieces_run.k	sys.gen	os.raw
 sys/legacy/signal_default_run.k	sys.gen	os.raw
 sys/legacy/signal_run.k	sys.gen	os.raw
 sys/legacy/sync_hold_run.k	sys.gen	os.raw
@@ -7890,6 +7895,7 @@ sys/legacy/tty_run.k	sys.gen	os.raw
 sys/legacy/tty_threads_run.k	sys.gen	os.raw
 sys/legacy/tty_x86_64_run.k	sys.gen	os.raw
 sys/legacy/type_check.k	sys.gen	os.raw
+sys/legacy/wall_clock_run.k	sys.gen	os.raw
 sys/legacy_fs/append_write_at_run.k	sys.gen	os.raw
 sys/legacy_fs/ata64_run.k	sys.gen	os.raw
 sys/legacy_fs/ata_run.k	sys.gen	os.raw
@@ -7897,6 +7903,8 @@ sys/legacy_fs/ata_threads_run.k	sys.gen	os.raw
 sys/legacy_fs/boot_drive_run.k	sys.gen	os.raw
 sys/legacy_fs/create_dir_at_run.k	sys.gen	os.raw
 sys/legacy_fs/empty_path_run.k	sys.gen	os.raw
+sys/legacy_fs/file_date_run.k	sys.gen	os.raw
+sys/legacy_fs/file_seconds_run.k	sys.gen	os.raw
 sys/legacy_fs/fs16_run.k	sys.gen	os.raw
 sys/legacy_fs/fs_threads_run.k	sys.gen	os.raw
 sys/legacy_fs/int13_32_run.k	sys.gen	os.raw
@@ -8002,6 +8010,7 @@ sys/stack_size_macro_run.k	sys.gen	os.raw
 sys/uefi/append_write_at_run.k	sys.gen	target.uefi,os.raw
 sys/uefi/create_dir_at_run.k	sys.gen	os.raw,target.uefi
 sys/uefi/empty_path_run.k	sys.gen	os.raw,target.uefi
+sys/uefi/file_date_run.k	sys.gen	os.raw,target.uefi
 sys/uefi/fs_run.k	sys.gen	os.raw,target.uefi
 sys/uefi/fs_threads_run.k	sys.gen	os.raw,target.uefi
 sys/uefi/input_run.k	sys.gen	os.raw,target.uefi
@@ -8022,6 +8031,7 @@ sys/uefi/rand_riscv64_run.k	sys.gen	os.raw,target.uefi
 sys/uefi/rand_threads_run.k	sys.gen	os.raw,target.uefi
 sys/uefi/rand_type_check.k	sys.gen	os.raw,target.uefi
 sys/uefi/rand_x86_64_run.k	sys.gen	os.raw,target.uefi
+sys/uefi/read_pieces_run.k	sys.gen	os.raw,target.uefi
 sys/uefi/rename_dir_run.k	sys.gen	os.raw,target.uefi
 sys/uefi/rename_keep_run.k	sys.gen	target.uefi
 sys/uefi/riscv64_clock_fdt_run.k	sys.gen	os.raw,target.uefi
@@ -8032,9 +8042,11 @@ sys/uefi/start_no_ctor.k	sys.gen	os.raw
 sys/uefi/std_fs_run.k	lib.std	target.uefi
 sys/uefi/tty_run.k	sys.gen	os.raw,target.uefi
 sys/uefi/type_check.k	sys.gen	os.raw,target.uefi
+sys/uefi/wall_clock_run.k	sys.gen	os.raw,target.uefi
 sys/uefi/watch_run.k	sys.gen	os.raw,target.uefi
 sys/uefi/watch_separation.k	sys.gen	os.raw,target.uefi
 sys/virt/signal_run.k	sys.gen	os.raw,target.freestanding
+sys/virt/wall_clock_run.k	sys.gen	os.raw,target.freestanding
 sys/wasi_env_run.k	alloc.heap	target.wasm
 sys/wasi_fs_tty_run.k	sys.gen	os.raw
 sys/wasi_fs_tty_unavailable.k	sys.gen	os.raw

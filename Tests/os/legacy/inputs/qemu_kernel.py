@@ -2,7 +2,7 @@
 """Boots a Multiboot kernel with QEMU's -kernel under SeaBIOS and prints its serial output.
 
     qemu_kernel.py <kernel.elf> [--until TEXT] [--timeout S] [--send MARK KEYS]... [--initrd FILE] [--smp N]
-                   [--cpu MODEL] [--memory MB] [--machine OPTS] [--append LINE] [--x86_64]
+                   [--cpu MODEL] [--rtc SPEC] [--memory MB] [--machine OPTS] [--append LINE] [--x86_64]
 
 QEMU loads a 32-bit ELF with a Multiboot header itself (--image=multiboot2 carries one), after
 SeaBIOS, and enters it in protected mode with the memory map its loader collected from the BIOS.
@@ -10,8 +10,8 @@ The first serial port is stdout (-nographic). The run ends when the machine powe
 has appeared, or after the timeout (--timeout, 60 s by default: qemu_limit.py; exit 1). Only
 what follows SeaBIOS's "Booting from ROM.." line is printed, with carriage returns dropped. The QEMU binary is
 qemu-system-i386 or, without it, qemu-system-x86_64 (exit 2 when neither is installed); --x86_64 asks for qemu-system-x86_64, which a
-kernel that enters long mode needs. --initrd hands FILE to the kernel as its first Multiboot module; --smp and
---cpu go to QEMU as they are, and so does --append, the kernel's command line; --machine OPTS adds QEMU machine options to the pc machine
+kernel that enters long mode needs. --initrd hands FILE to the kernel as its first Multiboot module; --smp,
+--cpu and --rtc (base=2027-03-04T05:06:07) go to QEMU as they are, and so does --append, the kernel's command line; --machine OPTS adds QEMU machine options to the pc machine
 (pit=off, hpet=off, acpi=off); --memory replaces the 128 MiB of RAM; --send MARK KEYS types on the
 serial port (serial_keys.py).
 """
@@ -37,7 +37,7 @@ def main(argv):
             until = rest.pop(0).encode()
         elif a == "--timeout":
             timeout = float(rest.pop(0))
-        elif a in ("--initrd", "--smp", "--cpu", "--append"):
+        elif a in ("--initrd", "--smp", "--cpu", "--append", "--rtc"):
             extra += ["-" + a[2:], rest.pop(0)]
         elif a == "--machine":
             extra += ["-machine", "pc," + rest.pop(0)]

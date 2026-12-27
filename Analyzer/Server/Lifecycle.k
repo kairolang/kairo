@@ -297,6 +297,11 @@ extend Server {
             K_REFRESH_SUPPORT,
         )
 
+        self.refresh_lenses = d->get_bool(
+            d->get(ws, "codeLens"),
+            K_REFRESH_SUPPORT,
+        )
+
         var w = JsonWriter()
         w.begin_object()
         w.key(K_CAPABILITIES)
