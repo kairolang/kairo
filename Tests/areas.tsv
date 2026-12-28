@@ -881,6 +881,7 @@ cli/driver/stats_many_declarations.k	ast.core	drv.info,resolve.members
 cli/driver/std_dir_alone.k	mod.prelude	drv.cli,resolve.members
 cli/driver/syntax_only.k	drv.pipeline	conv.primitive
 cli/driver/sysroot.k	drv.target	tools.kcc
+cli/driver/sysroot_cache_old_entry.k	drv.target	tools.kcc,drv.caches,ksys.core
 cli/driver/sysroot_cache_share_stamp.k	drv.target	tools.kcc,drv.caches,ksys.core
 cli/driver/sysroot_inputs_llvm_version.k	build.infra	drv.target
 cli/driver/target_armv7_windows_thumb.k	target.windows	drv.target,cg.backend
@@ -1164,6 +1165,7 @@ cli/lib_docs/eval_if_pages.k	lib.docs	-
 cli/lib_docs/field_defaults.k	lib.docs	-
 cli/lib_docs/numbered_pages.k	lib.docs	-
 cli/lib_docs/one_line_pages.k	lib.docs	-
+cli/lib_docs/os_name_list.k	lib.docs	-
 cli/lib_docs/private_extend.k	lib.docs	-
 cli/lib_docs/published_anchors.k	lib.docs	-
 cli/lib_docs/requires_impl.k	lib.docs	-
@@ -1305,6 +1307,7 @@ cli/preprocessor/print_tokens.k	lex.tokens	pp.options
 cli/preprocessor/std_dir.k	mod.paths	mod.prelude
 cli/preprocessor/token_count_library_once.k	lang.gates	pp.options,diag.rendering
 cli/preprocessor/token_count_names_file.k	lang.gates	pp.options,diag.rendering
+cli/stage_tree/action_pins.k	build.infra	-
 cli/stage_tree/archive_name_length.k	build.infra	ksys.providers
 cli/stage_tree/build_link_cache.k	build.infra	link.core
 cli/stage_tree/debug_links.k	build.infra	link.core
@@ -1342,6 +1345,9 @@ cli/sysroot/hook.k	drv.target	ksys.core,drv.caches
 cli/sysroot/install_release_binary_sums.k	ksys.core	build.infra
 cli/sysroot/install_release_latest.k	ksys.core	build.infra
 cli/sysroot/install_release_patch_tag.k	ksys.core	build.infra
+cli/sysroot/install_release_quarantine.k	ksys.core	build.infra
+cli/sysroot/install_release_signature.k	ksys.core	build.infra
+cli/sysroot/installer_key.k	ksys.core	build.infra
 cli/sysroot/libc_only_keeps_symlinks.k	ksys.core	ksys.providers,drv.caches
 cli/sysroot/llvm_version_drift.k	ksys.core	build.infra
 cli/sysroot/llvm_version_mismatch.k	ksys.core	link.core
@@ -1352,6 +1358,7 @@ cli/sysroot/parse_generic.k	ksys.core	drv.target
 cli/sysroot/parse_glibc_no_dot.k	ksys.core	drv.target
 cli/sysroot/parse_x32.k	ksys.core	drv.target
 cli/sysroot/probe.k	ksys.core	drv.target
+cli/sysroot/program_paths.k	ksys.core	build.infra
 cli/sysroot/provenance_paths.k	ksys.core	build.infra
 cli/sysroot/publish_error.k	ksys.core	drv.caches
 cli/sysroot/qemu/kairo_library_non_x86.k	ksys.providers	lib.root,drv.target
@@ -1363,6 +1370,7 @@ cli/sysroot/size_report_manifest.k	ksys.core	build.infra
 cli/sysroot/stage_refusal.k	ksys.providers	ksys.core,drv.target
 cli/sysroot/template.k	ksys.providers	ksys.core,drv.target
 cli/sysroot/uapi_built_once.k	ksys.providers	ksys.core,build.infra
+cli/sysroot/uninstall_release.k	ksys.core	build.infra
 cli/sysroot/validate.k	ksys.core	drv.target
 cli/sysroot/validate_ld_scripts.k	ksys.core	ksys.providers
 cli/sysroot/validate_share.k	ksys.core	drv.target

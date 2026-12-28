@@ -100,8 +100,8 @@ from collections import defaultdict
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-# Never edited, whatever the arguments say: Tests/ is frozen and Lib/ is the
-# user's (see CLAUDE.md).
+# Never edited, whatever the arguments say: tests pin their own text and
+# positions, and imports under Lib/ are ordered by hand
 FORBIDDEN = [ROOT / "Tests", ROOT / "Lib"]
 
 KAIRO_IMPORT = re.compile(

@@ -134,7 +134,7 @@ jobs:
 
       # this workflow's own commit, never the pull request's; the whole history
       # without file contents, which the range's file names need
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         if: steps.m.outputs.run == 'true'
         with:
           fetch-depth: 0
@@ -167,7 +167,7 @@ jobs:
           fi
           cat scope/scope.md >> "$GITHUB_STEP_SUMMARY"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: steps.s.outputs.run == 'true'
         with:
           name: ci-scope
@@ -255,12 +255,12 @@ jobs:
       GH_TOKEN: ${{ secrets.CI_DEPS_TOKEN }}
       TRIPLE: x86_64-linux-musl
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ needs.trigger.outputs.ref }}
           persist-credentials: ${{ needs.trigger.outputs.ref == '' }}
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
           python-version: '3.12'
 
@@ -271,7 +271,7 @@ jobs:
         run: sudo apt-get install -y --no-install-recommends zstd
 
       # Only A's kairo is needed: the build job's kairo output is the tree.
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: build-linux-x64-kairo
 
@@ -314,16 +314,16 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ needs.trigger.outputs.ref }}
           persist-credentials: false
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: build-linux-x64-kfmt
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: ci-scope
           path: scope
@@ -351,15 +351,15 @@ jobs:
     env:
       SHA: ${{ needs.trigger.outputs.ref || github.sha }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           pattern: results-*
           path: results
           merge-multiple: true
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: ci-scope
           path: scope
@@ -382,7 +382,7 @@ jobs:
           echo "failed=$([ "$rc" = 0 ] && echo false || echo true)" >> "$GITHUB_OUTPUT"
           exit $rc
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: ${{ !cancelled() && steps.j.outputs.failed != '' }}
         with:
           name: ci-report
@@ -394,18 +394,18 @@ jobs:
 
       # scope.py reads it in the branch's next push run: these tests run again
       # whatever that push changes. Kept long, since a branch can sit for weeks.
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: ${{ !cancelled() && steps.j.outputs.failed != '' }}
         with:
           name: ci-failed
           path: failed.txt
           retention-days: 90
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: ${{ !cancelled() && steps.j.outputs.failed != '' }}
         with:
           name: badges
-          path: badges/*.json
+          path: badges/*
           retention-days: 7
 
       # a run that could not comment still judged the change
@@ -427,11 +427,11 @@ jobs:
           RESULT: ${{ job.status }}
         run: python3 Scripts/ci/pr_checks.py finish --ids "$IDS" --needs "$NEEDS" --result "$RESULT" --summary comment.md
 
-  # The README's badges read shields.io endpoint files from the badges branch,
-  # which holds only those files. Only a whole-suite run of a release branch
-  # (a push that needs it, or `gh workflow run ci.yml --ref release/...`)
-  # updates it: a narrow run's counts are not the suite's. A failure here
-  # never fails CI.
+  # The README shows the badges' SVG files from the badges branch, which holds
+  # only those and their shields.io endpoint files. Only a whole-suite run of a
+  # release branch (a push that needs it, or
+  # `gh workflow run ci.yml --ref release/...`) updates it: a narrow run's
+  # counts are not the suite's. A failure here never fails CI
   badges:
     name: Update badges
     needs: [trigger, summary]
@@ -441,7 +441,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: badges
           path: badges
@@ -453,7 +453,7 @@ jobs:
           set -euo pipefail
           cd badges
           git init -q -b badges
-          git add ./*.json
+          git add .
           git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
             commit -qm "Badges for ${GITHUB_SHA::9}"
           git push -qf "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" badges

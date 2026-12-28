@@ -28,7 +28,7 @@ jobs:
       issues: write        # create, rename, delete labels
       pull-requests: write # label pull requests when an alias is merged
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           sparse-checkout: |
             .github/labels.toml

@@ -360,6 +360,8 @@ def preflight(a, ctx: dict) -> list[str]:
             check("version strings", build_version() == ver, f"build.py says {build_version()!r} (run with --bump)")
         dirty = git("status", "--porcelain", "--untracked-files=no", "--ignore-submodules=all", "--", ".", ":!Compiler/Spec")
         check("tracked tree clean", not dirty, dirty.replace("\n", "; ")[:200])
+        why = pkg.installer_key_problem(pkg.INSTALLER.read_text())
+        check("installer signing key", not why, why or "")
     untracked = git("ls-files", "--others", "--exclude-standard", "--", "Lib/builtin", "Lib/std", "Lib/rt")
     check("no untracked file that would ship in lib/", not untracked or a.allow_untracked,
           untracked.replace("\n", "; ")[:200] + " (--allow-untracked ships them)")
@@ -588,6 +590,8 @@ def package_all(ctx: dict) -> None:
                "--out", out, "--work", work / "stage" / t, "-j", "1", t]
         if not cld_buildable(t) and ctx["allow_no_component_ld"]:
             cmd[2:2] = ["--allow-missing", "wasm-component-ld"]
+        if ctx["rehearse"]:
+            cmd[2:2] = ["--no-installer"]
         if run(cmd, "package", work / "logs" / f"package-{t}.log"):
             die(f"packaging {t} failed, see {rel(work / 'logs' / f'package-{t}.log')}; fix it and rerun with --resume")
         if not DRY:
@@ -823,7 +827,8 @@ def main() -> int:
         if not rdir:
             LOCK.unlink(missing_ok=True)
     say(f"done: {rel(out)} (SHA256SUMS, RELEASE_NOTES.md, GITHUB_RELEASE.md). Not done here: the release date, "
-        f"the tag, the push and gh release create")
+        f"the tag, the push, gh release create, and SHA256SUMS.minisig: sign with minisign -S -m "
+        f"{rel(out / 'SHA256SUMS')} and upload it too, or the installer refuses the release")
     return 0
 
 

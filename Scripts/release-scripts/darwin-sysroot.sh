@@ -54,6 +54,10 @@
 #   KEEP_WORK=1    keep the build scratch after a successful run
 set -euo pipefail
 
+# The runtimes build runs Python out of share/kairo/runtimes, and ksys checks that tree's
+# hash: a __pycache__ left in it makes ksys refuse every generated sysroot (P009E)
+export PYTHONDONTWRITEBYTECODE=1
+
 die() { echo "!! $*" >&2; exit 1; }
 
 case "$(uname -s 2>/dev/null)" in

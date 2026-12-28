@@ -112,6 +112,10 @@ shift
 # (PowerShell reads the same names from $env:.)
 set -euo pipefail
 
+# The runtimes build runs Python out of share/kairo/runtimes, and ksys checks that tree's
+# hash: a __pycache__ left in it makes ksys refuse every generated sysroot (P009E)
+export PYTHONDONTWRITEBYTECODE=1
+
 die() { echo "!! $*" >&2; exit 1; }
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd -P)"
@@ -676,6 +680,7 @@ exit 0
 # Windows it can also take the CRT and SDK from the installed Visual Studio + Windows Kits.
 # ---------------------------------------------------------------------------------------
 $ErrorActionPreference = 'Stop'
+$env:PYTHONDONTWRITEBYTECODE = '1'   # as in the sh half: no __pycache__ in the runtimes source
 
 function Die([string]$m) { [Console]::Error.WriteLine("!! $m"); exit 1 }
 

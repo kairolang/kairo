@@ -2,7 +2,7 @@
 
 Kairo is self-hosted: the compiler in `Compiler/` is written in Kairo and is built by a previous release of itself. Since 0.2.0 this is the only way to build it.
 
-> **Building without a seed compiler is not possible.** You need a prebuilt Kairo release (0.2.0 or newer, which ships `kairo` and `kcc`) to compile this tree. There is no supported path that starts from a plain C++ toolchain: the old C++ bootstrap compiler (Stage 0) is retired and cannot build the current source. Its last tree is kept, for history only, on the `archive/kairo-0.1.2-stage0-bootstrap` branch.
+> **Building without a seed compiler is not possible.** You need a prebuilt Kairo release (0.2.0 or newer, which ships `kairo` and `kcc`) to compile this tree. There is no supported path that starts from a plain C++ toolchain: the old C++ bootstrap compiler (Stage 0) is retired and cannot build the current source. Its last tree is kept, for history only, on the `vault/kairo-0.1.2-stage0-bootstrap` branch.
 
 > **Just want to use Kairo?** Skip this guide and grab a release from the [release page](https://github.com/kairolang/kairo/releases). Build from source only to work on Kairo itself or to get unreleased changes.
 

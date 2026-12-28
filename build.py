@@ -1376,23 +1376,30 @@ def source_epoch(src: Path, explicit):
     return 0
 
 
-def reproducible_args(os_: str, epoch: int, src: Path, out: Path, toolchain: Path = None, lib_dir=None) -> list:
-    """Flags that make the bytes depend only on (source tree, compiler, flags).
-    Path maps go from the checkout to the trees inside it: the later prefix wins in
-    clang. The order is fixed, never sorted by length: the words are in build_id. The
-    output dir and `toolchain`, the tree of the compiler doing the build (its sysroot
-    and clang headers), both differ between the two builds being compared and map to
-    fixed names; so does a library root given with --lib-dir. kairo's own
-    --remap-path-prefix covers its codegen; the same maps go to --cxx-flags for the
-    C/C++ inputs (the *_meta.cpp)."""
+def path_map_args(src: Path, out: Path, toolchain: Path = None, lib_dir=None) -> list:
+    """Source path maps: panic sites, debug info and __FILE__ name these instead of
+    directories of the build machine. Path maps go from the checkout to the trees inside
+    it: the later prefix wins in clang. The order is fixed, never sorted by length: the
+    words are in build_id. The output dir and `toolchain`, the tree of the compiler doing
+    the build (its sysroot and clang headers), map to fixed names; so does a library root
+    given with --lib-dir. kairo's own --remap-path-prefix covers its codegen; the same
+    maps go to --cxx-flags for the C/C++ inputs (the *_meta.cpp)."""
     maps = [(ROOT, "/kairo-root"), (src, "/kairo-src"), (toolchain, "/kairo-toolchain"),
             (Path(lib_dir).resolve() if lib_dir else None, "/kairo-lib"), (out, "/kairo-out")]
-    a = ["--source-date-epoch", str(epoch)]
+    a = []
     for old, new in maps:
         if old is None:   # no --lib-dir; native_object: no output tree or toolchain to map
             continue
         a += ["--remap-path-prefix", f"{old}={new}",
               "--cxx-flags=-ffile-prefix-map=%s=%s" % (old, new)]
+    return a
+
+
+def reproducible_args(os_: str, epoch: int, src: Path, out: Path, toolchain: Path = None, lib_dir=None) -> list:
+    """Flags that make the bytes depend only on (source tree, compiler, flags). The output
+    dir and the building compiler's tree differ between the two builds being compared,
+    which is why path_map_args takes them."""
+    a = ["--source-date-epoch", str(epoch)] + path_map_args(src, out, toolchain, lib_dir)
     if os_ == "linux":
         a += ["--build-id", "none"]
     elif os_ == "macos":
@@ -1403,6 +1410,16 @@ def reproducible_args(os_: str, epoch: int, src: Path, out: Path, toolchain: Pat
     else:
         a += ["--ld-flags=/Brepro", "--ld-flags=/INCREMENTAL:NO"]
     return a
+
+
+def output_args(kind: str, repro: bool, os_: str, epoch, src: Path, out: Path, toolchain: Path = None,
+                lib_dir=None) -> list:
+    """What a build adds for its output's sake: everything --reproducible needs, else the
+    path maps alone for a version kind that ships (rc, release). A dev build keeps real
+    paths, so a debugger finds the sources."""
+    if repro:
+        return reproducible_args(os_, epoch, src, out, toolchain, lib_dir)
+    return path_map_args(src, out, toolchain, lib_dir) if kind != "dev" else []
 
 
 # --- main ------------------------------------------------------------------------
@@ -1895,8 +1912,7 @@ def main() -> int:
             reg_extra += ["--target", a.target, *floor_args(CROSS[a.target][1])]
         else:
             reg_extra += host_cpu_args(kairo)
-        if repro:
-            reg_extra += reproducible_args(os_, epoch, src, out, toolchain, a.lib_dir)
+        reg_extra += output_args(a.version_kind, repro, os_, epoch, src, out, toolchain, a.lib_dir)
         reg_o = selfhost_registry(kairo, src, out, prog, reg_extra, cache_root)
     else:
         die("this tree is not self-hosted (no .selfhosted marker): Stage 0 sources need kbld and "
@@ -1966,9 +1982,9 @@ def main() -> int:
     agree = {}
     if agree_flag:
         common.append("--sema-agreement-summary")
+    common += output_args(a.version_kind, repro, os_, epoch, src, out, toolchain, a.lib_dir)
+    native_common += output_args(a.version_kind, repro, os_, epoch, src, None)
     if repro:
-        common += reproducible_args(os_, epoch, src, out, toolchain, a.lib_dir)
-        native_common += reproducible_args(os_, epoch, src, None)
         prog.log(f"reproducible: epoch {epoch}")
     if a.emit_compile_json:
         path = write_compile_json(src, common)

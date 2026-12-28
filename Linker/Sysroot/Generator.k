@@ -1577,11 +1577,11 @@ pub class SysGen {
         var by = "ksys " + SysGen::tool_version()
         SysUtil::field(&f, "generated_by", SysUtil::json_str(by))
         if !LinkFS::write(
-            tmp.copy() + "/.kairo-sysroot.json",
+            f"{tmp}/{SysCache::record_name()}",
             SysUtil::json_object(f) + "\n",
         ) {
             LinkFS::remove_tree(tmp)
-            return out.fail(f"cannot write {tmp}/.kairo-sysroot.json", "")
+            return out.fail(f"cannot write {tmp}/{SysCache::record_name()}", "")
         }
 
         if dest.is_empty() && !LinkFS::write(tmp.copy() + "/.ok", "") {

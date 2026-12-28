@@ -431,12 +431,18 @@ private:
 //  Example: hello world with a divergent numeric literal, linked to a binary.
 // ===========================================================================
 int main(int argc, char **argv) {
-    std::string out_exe = "prog";
-    for (int i = 1; i < argc - 1; ++i)
+    std::string out_exe = "prog", sysroot;
+    for (int i = 1; i < argc - 1; ++i) {
         if (std::string(argv[i]) == "-o") out_exe = argv[i + 1];
+        if (std::string(argv[i]) == "--sysroot") sysroot = argv[i + 1];
+    }
+    if (sysroot.empty()) {
+        llvm::errs() << "usage: test_clang --sysroot <x86_64-linux-musl sysroot> [-o <exe>]\n";
+        return 2;
+    }
 
     KairoDriver driver{KairoDriver::Config{
-        .sysroot   = "/home/dhruvan/linux-dev/sysroots/staging/x86_64-linux-musl",
+        .sysroot   = sysroot,
         .resource  = "build/llvm/lib/clang/22",
         .triple    = "x86_64-linux-musl",
         .includes = {"iostream"}

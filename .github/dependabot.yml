@@ -1,0 +1,7 @@
+# Workflows name actions by commit; this raises the pins, and the version comments with them
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly

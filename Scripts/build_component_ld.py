@@ -60,6 +60,21 @@ def linker_kind(triple: str) -> str:
     return "kcc" if kind == "darwin" and platform.system() != "Darwin" else kind
 
 
+def rustflags(env: dict, var: str) -> str:
+    """CARGO_ENCODED_RUSTFLAGS for this build: the flags cargo would read from `env` for the
+    target (its own order of preference), then path maps, so that no panic message or debug
+    record names a directory of the build machine. Crate and file names stay."""
+    if "CARGO_ENCODED_RUSTFLAGS" in env:
+        flags = [f for f in env["CARGO_ENCODED_RUSTFLAGS"].split("\x1f") if f]
+    else:
+        flags = env.get("RUSTFLAGS", env.get(var + "_RUSTFLAGS", "")).split()
+    # the later prefix wins in rustc: a directory follows the one that may hold it
+    maps = [(ROOT, "/kairo"), (env.get("CARGO_HOME") or Path.home() / ".cargo", "/cargo")]
+    if env.get("CARGO_TARGET_DIR"):
+        maps.append((env["CARGO_TARGET_DIR"], "/target"))
+    return "\x1f".join(flags + [f"--remap-path-prefix={Path(old).absolute()}={new}" for old, new in maps])
+
+
 def die(msg: str) -> "NoReturn":
     print(f"[component-ld] FAIL: {msg}", flush=True)
     sys.exit(1)
@@ -116,6 +131,8 @@ def main() -> None:
             env.setdefault("MACOSX_DEPLOYMENT_TARGET", a.triple.split("macosx")[1])
     else:
         env.setdefault("MACOSX_DEPLOYMENT_TARGET", a.triple.split("macosx")[1])
+
+    env["CARGO_ENCODED_RUSTFLAGS"] = rustflags(env, var)
 
     if shutil.which("rustup"):
         subprocess.run(["rustup", "target", "add", rust], check=True)

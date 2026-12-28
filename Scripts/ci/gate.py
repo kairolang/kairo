@@ -21,10 +21,10 @@ summary page. SCOPE (scope.py's scope.md) says which tests ran and why.
 --failed writes the name of every test that failed on any target, one a line
 after a `#` header line; scope.py runs them again in the next push run.
 
-With --badges DIR --targets T:N,..., it also writes one shields.io endpoint
-file per target, DIR/<target>.json, DIR/tests.json for all of them, and
-DIR/self-rebuild.json from NEEDS. A target with fewer than N result files says
-so instead of showing a partial count as a result.
+With --badges DIR --targets T:N,..., it also writes the badges, each as NAME.svg
+and as a shields.io endpoint file NAME.json: one per target, "tests" for all of
+them, and "self-rebuild" from NEEDS. A target with fewer than N result files
+says so instead of showing a partial count as a result.
 """
 import argparse, html, json, os, re, sys
 
@@ -43,7 +43,7 @@ REPORT_MAX = 900_000
 
 
 def badge(label, counts, files, want):
-    """A shields.io endpoint document for one set of results."""
+    """A badge for one set of results, as a shields.io endpoint document."""
     bad = sum(counts.get(c, 0) for c in BAD)
     passed = counts.get("PASS", 0) + counts.get("XFAIL", 0) + counts.get("XPASS", 0)
     if files == 0:
@@ -55,6 +55,37 @@ def badge(label, counts, files, want):
     else:
         msg, color = f"{passed} passed", "brightgreen"
     return {"schemaVersion": 1, "label": label, "message": msg, "color": color}
+
+
+# advance widths of Verdana at 11 px; any other character counts as 7
+WIDTHS = {c: w for w, cs in ((3, "ijl"), (4, " ,.Ift"), (5, "-/:rJ"), (6, "ckszLvxy"), (9, "MwOQ"), (11, "mW")) for c in cs}
+COLORS = {"brightgreen": "#4b0", "red": "#dd4343", "orange": "#fe7d37", "lightgrey": "#9f9f9f"}
+
+
+def badge_svg(b):
+    """The badge B as a picture. The README shows it from the badges branch, so no other site has to answer."""
+    left, right = (sum(WIDTHS.get(c, 7) for c in b[k]) for k in ("label", "message"))
+    a, w = left + 10, left + right + 20
+    text = ""
+    for x, n, s in ((5, left, b["label"]), (a + 5, right, b["message"])):
+        for y, fill in ((15, "#010101\" fill-opacity=\".3"), (14, "#fff")):
+            text += f'<text x="{x}" y="{y}" textLength="{n}" fill="{fill}">{html.escape(s)}</text>'
+    name = html.escape(f"{b['label']}: {b['message']}")
+    return (f'<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="20" role="img" aria-label="{name}">'
+            f'<title>{name}</title><clipPath id="r"><rect width="{w}" height="20" rx="3"/></clipPath>'
+            '<linearGradient id="s" x2="0" y2="100%"><stop offset="0" stop-color="#bbb" stop-opacity=".1"/>'
+            '<stop offset="1" stop-opacity=".1"/></linearGradient><g clip-path="url(#r)">'
+            f'<rect width="{a}" height="20" fill="#555"/>'
+            f'<rect x="{a}" width="{w - a}" height="20" fill="{COLORS[b["color"]]}"/>'
+            f'<rect width="{w}" height="20" fill="url(#s)"/></g>'
+            f'<g font-family="Verdana,Geneva,DejaVu Sans,sans-serif" font-size="11">{text}</g></svg>\n')
+
+
+def write_badge(out, name, b):
+    with open(os.path.join(out, name + ".json"), "w") as fh:
+        json.dump(b, fh)
+    with open(os.path.join(out, name + ".svg"), "w") as fh:
+        fh.write(badge_svg(b))
 
 
 def collect(paths):
@@ -225,15 +256,12 @@ def write_badges(out, per, targets, needs):
         for c, n in d["counts"].items():
             total[c] = total.get(c, 0) + n
         nfiles += d["files"]
-        with open(os.path.join(out, t + ".json"), "w") as fh:
-            json.dump(badge(label(t), d["counts"], d["files"], want), fh)
-    with open(os.path.join(out, "tests.json"), "w") as fh:
-        json.dump(badge("tests", total, nfiles, sum(targets.values())), fh)
+        write_badge(out, t, badge(label(t), d["counts"], d["files"], want))
+    write_badge(out, "tests", badge("tests", total, nfiles, sum(targets.values())))
     r = (needs or {}).get("self-rebuild", {}).get("result")
     if r:
         msg, color = {"success": ("fixed point", "brightgreen"), "failure": ("failed", "red")}.get(r, (r, "lightgrey"))
-        with open(os.path.join(out, "self-rebuild.json"), "w") as fh:
-            json.dump({"schemaVersion": 1, "label": "self-rebuild", "message": msg, "color": color}, fh)
+        write_badge(out, "self-rebuild", {"schemaVersion": 1, "label": "self-rebuild", "message": msg, "color": color})
 
 
 def main():
@@ -246,7 +274,7 @@ def main():
     ap.add_argument("--comment", help="write the pull request's comment here")
     ap.add_argument("--report", help="write the long report here")
     ap.add_argument("--failed", help="write the failed tests' names here (scope.py's carry)")
-    ap.add_argument("--badges", help="write shields.io endpoint files to this directory")
+    ap.add_argument("--badges", help="write the badges to this directory")
     ap.add_argument("--targets", default="", help="target:shards,...")
     a = ap.parse_args()
 

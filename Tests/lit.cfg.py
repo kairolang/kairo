@@ -553,6 +553,14 @@ if os.path.isfile(kcc_bin):
     config.available_features.add("kcc")
     _kcc_x = "".join(" -Xkairo " + _sh(w) for w in ["--error-format=basic", _kairo_threads.strip()] + _shlex.split(_kairo_naming) + _shlex.split(kairo_roots))
     config.substitutions.append(("%kcc", _sh(kcc_bin) + _kcc_x))
+# --- minisign ----------------------------------------------------------------
+# The installer verifies a release's SHA256SUMS with minisign when the machine has it. The
+# releases the tests make up are unsigned, so the suite hides it from the installer; a test of
+# the signature check asks for it by name
+config.environment["KAIRO_TEST_MINISIGN"] = "no-minisign-in-tests"
+if shutil.which("minisign"):
+    config.available_features.add("minisign")
+
 # --- wasm-component-ld, wasmtime ----------------------------------------------
 # kld links a wasm32-wasip2 program into a component with wasm-component-ld
 # (Toolchain::component_linker: $KAIRO_WASM_COMPONENT_LD, beside the
@@ -661,6 +669,15 @@ if str(_cache_param) in ("", "0", "false", "no"):
     config.environment["KAIRO_NO_CACHE"] = "1"
 else:
     config.available_features.add("caches")
+# A crashing test program writes no core file: a large one fills the disk under
+# every other job. Test processes inherit the limit; Windows has none to set
+try:
+    import resource as _resource
+except ImportError:
+    pass
+else:
+    _resource.setrlimit(_resource.RLIMIT_CORE, (0, _resource.getrlimit(_resource.RLIMIT_CORE)[1]))
+
 import atexit
 import tempfile
 os.makedirs(_lit_state, exist_ok=True)

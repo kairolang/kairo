@@ -28,16 +28,16 @@ Security issues include:
 - `ksys` writing outside its cache or prefix while building a sysroot, or accepting a tampered sysroot input that fails its registry hash;
 - installers or release artifacts that can be tampered with.
 
-Kairo 0.2.0 does not yet promise full memory safety for safe code; the guarantees above are the ones it documents and checks today.
+Kairo does not yet promise full memory safety for safe code; the guarantees above are the ones it documents and checks.
 
 ## Supported versions
 
-Security fixes go into the latest release line.
+Security fixes go into the newest release line only. A release line is the releases whose versions share their first two numbers.
 
-| Version | Supported |
+| Release line | Security fixes |
 |---|---|
-| 0.2.x | Yes |
-| 0.1.x and earlier (the retired C++ bootstrap) | No |
+| The newest | Yes |
+| Every older one | No |
 
 ## Scope
 

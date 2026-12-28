@@ -64,7 +64,7 @@ jobs:
       LLVM_MINGW_TAG: '20261202'
       LLVM_MINGW_SHA256: a6e2251b0e80035795726afe6b8f5be7c095826ff28434188ce18c4b82f0802b
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ inputs.ref }}
           persist-credentials: false
@@ -82,7 +82,7 @@ jobs:
       - name: Build wasm-component-ld
         run: python3 Scripts/build_component_ld.py "${{ inputs.triple }}" --out component-ld
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: component-ld-${{ inputs.target }}
           path: component-ld/bin/wasm-component-ld${{ inputs.exe }}
@@ -106,12 +106,12 @@ jobs:
     env:
       GH_TOKEN: ${{ secrets.CI_DEPS_TOKEN }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ inputs.ref }}
           persist-credentials: ${{ inputs.ref == '' }}
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
           python-version: '3.12'
 
@@ -132,7 +132,7 @@ jobs:
       # A fork pull request's run only restores: a cache it saved would be
       # read by the trusted runs of this branch.
       - id: objcache
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: |
             build/objcache
@@ -170,7 +170,7 @@ jobs:
           test "$want" = "$have" || { echo "::error::cross LLVM is $have, Lib/llvm-runtimes is $want: rebuild the ci-deps LLVM release"; exit 1; }
 
       # stage_tree.py copies it into the tree's bin/ from here.
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         if: matrix.tool == 'kairo'
         with:
           name: component-ld-${{ inputs.target }}
@@ -222,7 +222,7 @@ jobs:
             tar -czf "out-${{ matrix.tool }}.tar.gz" -C build "rel/bin/${{ matrix.tool }}${{ inputs.exe }}"
           fi
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: build-${{ inputs.target }}-${{ matrix.tool }}
           path: out-${{ matrix.tool }}.tar.gz
@@ -232,7 +232,7 @@ jobs:
       - id: shards
         run: echo "list=$(python3 -c 'import json;print(json.dumps(list(range(1, ${{ inputs.shards }} + 1))))')" >> "$GITHUB_OUTPUT"
 
-      - uses: actions/cache/save@v4
+      - uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         if: ${{ inputs.ref == '' && steps.objcache.outputs.cache-hit != 'true' }}
         with:
           path: |
@@ -268,12 +268,12 @@ jobs:
         if: runner.os == 'Windows'
         run: git config --global core.autocrlf false
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ inputs.ref }}
           persist-credentials: ${{ inputs.ref == '' }}
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
           python-version: '3.12'
 
@@ -287,13 +287,13 @@ jobs:
       - name: Check out the sources the tests compile
         run: python3 Scripts/ci/submodules.py Lib/rt/mimalloc
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           pattern: build-${{ inputs.target }}-*
           merge-multiple: true
 
       # lit's arguments from ci.yml's trigger: `Tests`, or the tests the change selects
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: ci-scope
           path: scope
@@ -468,7 +468,7 @@ jobs:
           PY
           fi
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:
           name: results-${{ inputs.target }}-${{ matrix.shard }}
@@ -480,7 +480,7 @@ jobs:
       # ksys reports only the first line of a runtimes build's error; the compiler's text is in these logs
       - name: Keep the logs of a sysroot that failed to build
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: ksys-failed-${{ inputs.target }}-${{ matrix.shard }}
           path: build/lit-external/*/lit-kairo-cache/sysroot/stage/*.failed/log

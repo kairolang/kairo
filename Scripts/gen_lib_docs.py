@@ -2108,7 +2108,8 @@ def os_area_rows(files):
     return rows
 
 
-def os_family_page(fam, files, order, links, reserved=None):
+def os_family_page(fam, files, order, links, reserved=None, listed=True):
+    """`listed`: the family has an api.txt to link to."""
     rows = os_area_rows(files)
     blurb = OS_BLURBS.get(fam, OS_DEFAULT_BLURB % fam)
     ex = next(((r[1], r[4][0].name) for r in rows if r[4]), ("<area>", "<name>"))
@@ -2116,8 +2117,8 @@ def os_family_page(fam, files, order, links, reserved=None):
              "A family module declares nothing: import a name from one of its areas.", "",
              "```kairo", "import os::%s::%s::%s" % ((fam,) + ex), "```", "",
              OS_FAMILY_SCOPE.get(fam, "The family exists only when compiling for that OS.")
-             + " Generated areas hold constants, which are listed in `Lib/os/%s/api.txt` rather "
-             "than here; hand-written areas are documented below." % fam, "",
+             + (" Generated areas hold constants, which are listed in `Lib/os/%s/api.txt` rather "
+                "than here; hand-written areas are documented below." % fam if listed else ""), "",
              "## Areas", "", "| Area | Constants | Functions and types |", "| --- | --- | --- |"]
     intro += ["| `%s` | %d | %d |" % (r[1], r[2], r[3]) for r in rows] + [""]
     entries = []
@@ -2130,7 +2131,8 @@ def os_family_page(fam, files, order, links, reserved=None):
     assign_slugs(entries)
     out = [emit_front("os::" + fam, blurb, ["Lib/os/%s/" % fam], order)]
     out += intro + emit_body(entries, reserved)
-    out += ["## Source", "", "The full list of this family's names is [`Lib/os/%s/api.txt`](%s/%s/api.txt)." % (fam, OS_SRC_URL, fam)]
+    if listed:
+        out += ["## Source", "", "The full list of this family's names is [`Lib/os/%s/api.txt`](%s/%s/api.txt)." % (fam, OS_SRC_URL, fam)]
     return "\n".join(out).rstrip("\n") + "\n", blurb
 
 
@@ -2308,7 +2310,8 @@ def main():
         "Nothing in it is implicit: write `import std::io` and call `io::println`.", root_extra)
     os_rows, links = [], {}
     for order, (fam, files) in enumerate(os_families(os_files).items(), 1):
-        text, blurb = os_family_page(fam, files, order, links, reserved.get("os/" + fam))
+        text, blurb = os_family_page(fam, files, order, links, reserved.get("os/" + fam),
+                                     (lib / "os" / fam / "api.txt").is_file())
         texts[out_root / "os" / (fam + ".mdx")] = text
         os_rows.append(("os::" + fam, fam, blurb))
     if os_rows:

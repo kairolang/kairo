@@ -1,0 +1,198 @@
+#!/bin/sh
+set "x\" <# " "$@"
+# Kairo uninstaller: ONE file that runs under POSIX sh and under PowerShell (Windows PowerShell
+# 5.1, pwsh 7). install-release, its counterpart, explains how that works; the same rules hold
+# here: no PowerShell block-comment close marker in the sh half, ASCII only, LF line endings.
+#
+#   Linux / macOS / BSD (any shell, fish included):  curl -fsSL https://www.kairolang.org/uninstall.sh | sh
+#   Windows PowerShell:                              irm https://www.kairolang.org/uninstall.ps1 | iex
+#
+# It removes what install-release made, and what Kairo cached:
+#
+#   the trees     sh: <prefix>/share/kairo/<version>; PowerShell: <root>\<version>
+#   the tools     sh: the links in <prefix>/bin that lead into a removed tree;
+#                 PowerShell: the removed trees' bin folders in the user Path
+#   the cache     once no Kairo is left there: $XDG_CACHE_HOME/kairo, else ~/.cache/kairo;
+#                 on Windows also %LOCALAPPDATA%\kairo
+#
+# Every other file stays, and so does a Kairo that a package manager installed.
+#
+#   KAIRO_PREFIX    the prefix (sh) or root (PowerShell) the installer was given
+#   KAIRO_VERSION   remove this version only
+
+say() { printf 'kairo-uninstall: %s\n' "$*"; }
+die() { printf 'kairo-uninstall: error: %s\n' "$*" >&2; exit 1; }
+
+usage() {
+    cat <<'EOF'
+Usage: uninstall.sh
+
+Removes the Kairo that install.sh installed, its links and its cache.
+
+Environment: KAIRO_PREFIX   the prefix install.sh was given (default: ~/.local)
+             KAIRO_VERSION  remove this version only
+EOF
+}
+
+# Removes the links in $PREFIX/bin that lead into $1/bin, however the prefix was spelled when
+# they were made
+unlink_tools() { # tree
+    real=$(cd "$1/bin" 2>/dev/null && pwd -P) || return 0
+    for l in "$PREFIX"/bin/*; do
+        [ -L "$l" ] || continue
+        t=$(readlink "$l")
+        [ "$(cd "${t%/*}" 2>/dev/null && pwd -P)" = "$real" ] || continue
+        rm -f "$l" || die "could not remove $l"
+        links=$((links + 1))
+    done
+}
+
+main() {
+    case "${1:-}" in
+        '') ;;
+        -h|--help) usage; return 0 ;;
+        *) usage >&2; die "unknown option: $1" ;;
+    esac
+    [ -z "${ZSH_VERSION:-}" ] || emulate sh     # `| zsh`: a pattern without a match is an error there
+    unset CDPATH    # cd prints the folder it found there
+    PREFIX="${KAIRO_PREFIX:-${HOME:?}/.local}"
+    SHARE="$PREFIX/share/kairo"
+    trees=0
+    links=0
+    for d in "$SHARE"/[0-9]* "$SHARE"/.install-*; do
+        v=${d##*/}
+        [ -z "${KAIRO_VERSION:-}" ] || [ "$v" = "$KAIRO_VERSION" ] || continue
+        case "$v" in
+            .install-*) [ -d "$d" ] || continue ;;      # an install or an uninstall that was cut off
+            *) [ -e "$d/bin/kairo" ] || continue ;;
+        esac
+        unlink_tools "$d"
+        # Renamed first: a removal that is cut off leaves a name the next run knows, not half a tree
+        gone="$SHARE/.install-gone.$$"
+        mv "$d" "$gone" && rm -rf "$gone" || die "could not remove $d"
+        trees=$((trees + 1))
+        say "removed $d"
+    done
+    [ "$links" = 0 ] || say "removed $links links from $PREFIX/bin"
+
+    left=
+    for d in "$SHARE"/*; do
+        [ ! -e "$d/bin/kairo" ] || left="$left ${d##*/}"
+    done
+    if [ "$trees" = 0 ]; then
+        say "no Kairo ${KAIRO_VERSION:+$KAIRO_VERSION }from install.sh in $SHARE${left:+ (there:$left)}"
+        say "if install.sh was given another prefix, set KAIRO_PREFIX to it"
+    elif [ -n "$left" ]; then
+        say "still in $SHARE:$left (so the cache stays)"
+    else
+        rm -f "$SHARE/.DS_Store"
+        rmdir "$SHARE" 2>/dev/null
+        cache="${XDG_CACHE_HOME:-${HOME:-}/.cache}/kairo"
+        if [ -d "$cache" ]; then
+            rm -rf "$cache" || die "could not remove $cache"
+            say "removed the cache $cache"
+        fi
+        for c in "${KAIRO_CACHE_DIR:-}" "${KAIRO_SYSROOT_CACHE:-}"; do
+            [ -z "$c" ] || [ ! -d "$c" ] || say "your own cache folder stays: $c"
+        done
+    fi
+    other=$(command -v kairo) && say "another kairo stays: $other (from a package manager? remove it there)"
+    [ "$trees" != 0 ]
+}
+
+shift   # drop the placeholder that line 2 put before the real arguments
+main "$@"
+exit $?
+# Never reached; this heredoc only hides the PowerShell half from sh -n / shellcheck (its
+# terminator is the lone # on the file's last line, a harmless PowerShell comment)
+: <<\#
+
+#>
+# ---------------------------------------------------------------------------------------
+# PowerShell half (Windows PowerShell 5.1 and pwsh 7). Everything above is a comment here
+# ---------------------------------------------------------------------------------------
+function Uninstall-Kairo {
+    $ErrorActionPreference = 'Stop'
+    # $IsWindows only exists in pwsh 6+; Windows PowerShell 5.1 is Windows by definition
+    $onWindows = ($PSVersionTable.PSVersion.Major -lt 6) -or [bool]$IsWindows
+    $testWin = ($env:KAIRO_TEST_FORCE_WINDOWS -eq '1')   # test hook, deliberately undocumented
+    if ((-not $onWindows) -and (-not $testWin)) { throw 'this is not Windows; run: curl -fsSL https://www.kairolang.org/uninstall.sh | sh' }
+
+    $local = if ($env:LOCALAPPDATA) { $env:LOCALAPPDATA } else { Join-Path $HOME 'AppData\Local' }
+    $root = if ($env:KAIRO_PREFIX) { $env:KAIRO_PREFIX } else { Join-Path $local 'Kairo' }
+    $sep = [IO.Path]::DirectorySeparatorChar
+    $norm = { param($p) $p.TrimEnd('\', '/') }
+    $treesIn = { param($dir) @(Get-ChildItem -LiteralPath $dir -Directory -Force -ErrorAction SilentlyContinue |
+        Where-Object { Test-Path -LiteralPath (Join-Path (Join-Path $_.FullName 'bin') 'kairo.exe') }) }
+
+    $trees = @(& $treesIn $root | Where-Object { $_.Name -match '^\d' })
+    # .install-*: an install or an uninstall that was cut off
+    $trees += @(Get-ChildItem -LiteralPath $root -Directory -Force -Filter '.install-*' -ErrorAction SilentlyContinue)
+    if ($env:KAIRO_VERSION) { $trees = @($trees | Where-Object { $_.Name -eq $env:KAIRO_VERSION }) }
+    if (-not $trees.Count) { throw "no Kairo $(if ($env:KAIRO_VERSION) { "$env:KAIRO_VERSION " })from install.ps1 in $root (if it was given another root, set KAIRO_PREFIX to it)" }
+
+    # Windows keeps the files of a running program, so nothing is removed while one runs
+    $inTree = { param($path) @($trees | Where-Object { $path.StartsWith($_.FullName + $sep, [StringComparison]::OrdinalIgnoreCase) }).Count -gt 0 }
+    $busy = @(Get-Process | Where-Object { $_.Path -and (& $inTree $_.Path) } | ForEach-Object { "$($_.ProcessName) ($($_.Id))" })
+    if ($busy.Count) { throw "close these programs first (kals belongs to your editor): $($busy -join ', ')" }
+
+    $isBin = { param($entry) $entry -and (& $inTree ((& $norm ([Environment]::ExpandEnvironmentVariables($entry))) + $sep)) }
+    if ($testWin) {
+        Write-Host 'kairo-uninstall: (test mode) skipped the user Path write'
+    } else {
+        # The registry value itself: [Environment]::GetEnvironmentVariable would expand every
+        # %NAME% in it, and writing that back would lose them
+        $key = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Environment', $true)
+        try {
+            $old = [string]$key.GetValue('Path', '', [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
+            $new = @($old -split ';' | Where-Object { -not (& $isBin $_) }) -join ';'
+            if ($new -ne $old) {
+                $key.SetValue('Path', $new, $key.GetValueKind('Path'))
+                [Environment]::SetEnvironmentVariable('KAIRO_UNINSTALL', $null, 'User')   # tells running programs to read the Path again
+                Write-Host 'kairo-uninstall: removed Kairo from your user Path'
+            }
+        } finally { $key.Dispose() }
+    }
+    $env:Path = @($env:Path -split ';' | Where-Object { -not (& $isBin $_) }) -join ';'
+
+    foreach ($t in $trees) {
+        # Renamed first: a removal that is cut off leaves a name the next run knows, not half a tree
+        $gone = Join-Path $root ('.install-gone-' + [Guid]::NewGuid().ToString('N').Substring(0, 8))
+        Move-Item -LiteralPath $t.FullName -Destination $gone
+        Remove-Item -Recurse -Force -LiteralPath $gone
+        Write-Host "kairo-uninstall: removed $($t.FullName)"
+    }
+
+    $left = @(& $treesIn $root)
+    if ($left.Count) {
+        Write-Host "kairo-uninstall: still in ${root}: $($left.Name -join ' ') (so the cache stays)"
+    } else {
+        # The default root and the cache are one folder on Windows
+        $caches = @()
+        if ($env:XDG_CACHE_HOME) { $caches += Join-Path $env:XDG_CACHE_HOME 'kairo' }
+        if ($env:HOME) { $caches += Join-Path (Join-Path $env:HOME '.cache') 'kairo' }
+        $caches += Join-Path $local 'kairo'
+        foreach ($c in $caches) {
+            if ((Test-Path -LiteralPath $c) -and -not (& $treesIn $c).Count) {
+                Remove-Item -Recurse -Force -LiteralPath $c
+                Write-Host "kairo-uninstall: removed the cache $c"
+            }
+        }
+        if ((Test-Path -LiteralPath $root) -and -not (Get-ChildItem -LiteralPath $root -Force)) { Remove-Item -Force -LiteralPath $root }
+        foreach ($c in $env:KAIRO_CACHE_DIR, $env:KAIRO_SYSROOT_CACHE) {
+            if ($c -and (Test-Path -LiteralPath $c)) { Write-Host "kairo-uninstall: your own cache folder stays: $c" }
+        }
+    }
+    $other = Get-Command kairo -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($other) { Write-Host "kairo-uninstall: another kairo stays: $($other.Source) (from a package manager? remove it there)" }
+}
+
+try {
+    if ($args.Count) { throw "unknown argument: $($args[0]) (KAIRO_PREFIX and KAIRO_VERSION are read from the environment)" }
+    Uninstall-Kairo
+} catch {
+    [Console]::Error.WriteLine("kairo-uninstall: error: $($_.Exception.Message)")
+    # `irm | iex` runs in the caller's session, where `exit` would close the terminal
+    if ($PSCommandPath) { exit 1 }
+}
+#

@@ -86,11 +86,11 @@ jobs:
       BASE_URL: ${{ inputs.base_url }}
       TRIPLE: ${{ matrix.triple }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         if: matrix.route != 'vm'
         with:
           python-version: '3.12'
@@ -144,7 +144,7 @@ jobs:
       # emulation, and its python3 package name
       - name: Smoke in a FreeBSD VM
         if: matrix.vm == 'freebsd'
-        uses: vmactions/freebsd-vm@v1
+        uses: vmactions/freebsd-vm@ce0e1b31d546d0c27ad43c9ec18f10bca2487915 # v1.6.1
         with:
           arch: ${{ matrix.arch }}
           mem: 8192
@@ -161,7 +161,7 @@ jobs:
       # python3.11 name
       - name: Smoke in a NetBSD VM
         if: matrix.vm == 'netbsd'
-        uses: vmactions/netbsd-vm@v1
+        uses: vmactions/netbsd-vm@5957cf330aef2e6ddc63c604364c99ce2e02b91d # v1.5.3
         with:
           mem: 8192
           envs: 'ARCHIVE TREE'
@@ -172,3 +172,26 @@ jobs:
             tar -xJf "$ARCHIVE"
             rm -f "$ARCHIVE"
             python3.11 Scripts/smoke_release.py "$TREE" --tier archive --scratch /tmp/smoke
+
+      # The round trip of the installer and the uninstaller under Windows PowerShell 5.1, which
+      # Windows ships: afterwards no file and no Path entry is left, and an entry that holds a
+      # %NAME% is still spelled with it
+      - name: Install and uninstall
+        if: matrix.triple == 'i686-windows-gnu'
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $env:KAIRO_ARCHIVE = (Resolve-Path $env:ARCHIVE).ProviderPath
+          $root = "$env:LOCALAPPDATA\Kairo"
+          $path = { (Get-Item 'HKCU:\Environment').GetValue('Path', '', 'DoNotExpandEnvironmentNames') }
+          Copy-Item Scripts/install-release install.ps1
+          Copy-Item Scripts/uninstall-release uninstall.ps1
+          powershell -NoProfile -ExecutionPolicy Bypass -File install.ps1
+          if ($LASTEXITCODE) { throw 'install.ps1 failed' }
+          & "$root\$env:VERSION\bin\kairo.exe" --version
+          if ($LASTEXITCODE -or (& $path) -notlike "*$root\$env:VERSION\bin*") { throw "not usable; user Path: $(& $path)" }
+          Set-ItemProperty 'HKCU:\Environment' Path "%USERPROFILE%\keep;$(& $path)" -Type ExpandString
+          powershell -NoProfile -ExecutionPolicy Bypass -File uninstall.ps1
+          if ($LASTEXITCODE) { throw 'uninstall.ps1 failed' }
+          if (Test-Path $root) { throw "left: $((Get-ChildItem -Force $root).Name)" }
+          if ((& $path) -like "*$root*" -or (& $path) -notlike '%USERPROFILE%\keep*') { throw "user Path: $(& $path)" }

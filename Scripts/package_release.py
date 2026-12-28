@@ -782,20 +782,35 @@ def check_banned(dst: Path) -> None:
     check_local_paths(dst)
 
 
-LOCAL_PATH = re.compile(r"(?<![\w.~-])/(?:mnt|home|Users)/[\w.-]+")
+# A home or mount directory followed by a name. In text the same words inside a URL or relative
+# path are not one; a program packs its strings back to back, so there anything may precede them.
+# shortcut: matches /mnt, /home, /Users and X:\Users only, other roots and UTF-16 strings pass
+_LOCAL = rb"(?:/(?:mnt|home|Users)|[A-Za-z]:[\\/]+Users)[\\/]+\w[\w.-]*"
+LOCAL_PATH_TEXT = re.compile(rb"(?<![\w.~-])" + _LOCAL)
+LOCAL_PATH_PROGRAM = re.compile(_LOCAL)
 TEXT_SUFFIXES = {".toml", ".txt", ".md", ".json", ".tsv", ".cfg"}
+# ELF, PE, Mach-O (64-bit, 32-bit, universal). Static libraries are not programs
+PROGRAM_MAGIC = (b"\x7fELF", b"MZ", b"\xcf\xfa\xed\xfe", b"\xce\xfa\xed\xfe", b"\xca\xfe\xba\xbe")
 
 
 def check_local_paths(dst: Path) -> None:
-    """A packaged text file (provenance, index and recipe tables, notes) must not carry an absolute
-    path of the machine that built it. shortcut: matches /mnt, /home and /Users only, other roots pass."""
+    """A packaged program or text file (provenance, index and recipe tables, notes) must not carry
+    an absolute path of the machine that built it. Every offending file is listed."""
+    bad = []
     for d, _, files in os.walk(dst):
         for n in files:
             f = Path(d) / n
-            if f.suffix in TEXT_SUFFIXES and not f.is_symlink():
-                m = LOCAL_PATH.search(f.read_text(errors="replace"))
-                if m:
-                    die(f"{f.relative_to(dst)} holds the absolute path {m.group(0)}...; packaged text carries repo-relative paths")
+            if f.is_symlink():
+                continue
+            with open(f, "rb") as fh:
+                program = fh.read(4).startswith(PROGRAM_MAGIC)
+            if not program and f.suffix not in TEXT_SUFFIXES:
+                continue
+            m = (LOCAL_PATH_PROGRAM if program else LOCAL_PATH_TEXT).search(f.read_bytes())
+            if m:
+                bad.append(f"{f.relative_to(dst)} holds {m.group(0).decode(errors='replace')}...")
+    if bad:
+        die("a release must not carry absolute paths of the build machine:\n  " + "\n  ".join(sorted(bad)))
 
 
 # Windows refuses a path of 260 characters (a directory of 248) unless long paths are switched
@@ -823,6 +838,19 @@ def check_names(names, what: str) -> None:
             die(f"{what}: {n} must not ship")
 
 
+INSTALLER = ROOT / "Scripts" / "install-release"
+
+
+def installer_key_problem(text: str) -> str | None:
+    """Why this installer text must not be released, else None: each of its two halves names the
+    public key that verifies SHA256SUMS.minisig, and both must be one Ed25519 minisign key."""
+    keys = re.findall(r"^(?:KAIRO_PUBKEY=|\$KairoPublicKey = )'([^']*)'", text, re.M)
+    if len(keys) == 2 and keys[0] == keys[1] and re.fullmatch(r"RW[A-Za-z0-9+/]{54}", keys[0]):
+        return None
+    return (f"Scripts/install-release holds no release public key (found {keys}): put the public key line "
+            "of the signing key (minisign -G -E) in KAIRO_PUBKEY and $KairoPublicKey")
+
+
 def stage_share_tree(dst: Path, share: Path, overlays: bool = True, bundled: bool = True) -> None:
     """dst/share/kairo/{runtimes,sdk-overlays,sysroot}: what a release carries beside bin/ and
     lib/. stage_dir and --share-only (the tree CI unpacks beside a freshly built compiler) both call it."""
@@ -848,6 +876,8 @@ def stage_dir(triple: str, ver: str, sysroots: str, work: Path, allow_missing: s
     if sysroots == "bundled":
         stage_sysroots(triple, dst, legacy)
         check_banned(dst)
+    else:
+        check_local_paths(dst)
     errs = collect_licenses.collect(dst, triple)
     if errs:
         for e in errs:
@@ -1194,6 +1224,8 @@ def main() -> int:
                     help="stage only share/kairo/{runtimes,sdk-overlays,sysroot} into DIR (no host, no archive)")
     ap.add_argument("--stage-only", action="store_true",
                     help="stage into --work and stop: no archive, no SHA256SUMS, nothing written to --out")
+    ap.add_argument("--no-installer", action="store_true",
+                    help="leave install.sh and install.ps1 out of --out (a rehearsal, before the release key is set)")
     ap.add_argument("--no-strip", action="store_true", help="keep debug info in bin/ (default: --strip-debug)")
     ap.add_argument("--out", help="output directory (default: dist/<version>)")
     ap.add_argument("--work", help="scratch directory for the staged tree (default: <out>/.stage)")
@@ -1237,6 +1269,8 @@ def main() -> int:
                             not a.no_sdk_overlays, a.legacy_sysroots, a.share.resolve())
             log(f"{t}: staged {dst} (--stage-only: not archived)")
         return 0
+    if not a.no_installer and (why := installer_key_problem(INSTALLER.read_text())):
+        die(why)
     out = Path(a.out).resolve() if a.out else ROOT / "dist" / ver
     work = Path(a.work).resolve() if a.work else out / ".stage"
     for t in triples:
@@ -1268,8 +1302,8 @@ def main() -> int:
     write_sums(out)
     # The installer rides along, as the two names the website serves it under, so one
     # `gh release upload` attaches it. Not named kairo-*, so SHA256SUMS above never lists it.
-    for n in ("install.sh", "install.ps1"):
-        shutil.copyfile(ROOT / "Scripts" / "install-release", out / n)
+    for n in () if a.no_installer else ("install.sh", "install.ps1"):
+        shutil.copyfile(INSTALLER, out / n)
     log(f"done: {out}")
     return 0
 

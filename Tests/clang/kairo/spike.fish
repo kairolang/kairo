@@ -1,4 +1,5 @@
 #!/usr/bin/env fish
+# ./Tests/clang/kairo/spike.fish --sysroot <x86_64-linux-musl sysroot>
 clang++ -std=c++23 -stdlib=libc++ \
   -Ibuild/llvm/include \
   -ILib/llvm-runtimes/llvm/include \
@@ -18,7 +19,7 @@ if test $status -ne 0
     exit $status
 end
 
-./test_clang
+./test_clang $argv
 
 if test $status -ne 0
     exit $status
