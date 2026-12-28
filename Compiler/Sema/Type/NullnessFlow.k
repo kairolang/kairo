@@ -272,6 +272,7 @@ import Sema::Check::CaptureAnalysis::{
 import Sema::Check::ClassLifecycle::{
     LifecycleTri,
     lifecycle_of,
+    moves_on_pass,
 }
 import Sema::Check::PatternSpace::PatternSpace
 import Sema::Resolve::MemberLookup::MemberLookup
@@ -7751,6 +7752,163 @@ pub class NullnessFlow {
         self._refuse_through(SourceRange(c->range.start, end), what)
         c->poison()
         return true
+    }
+
+    /// SC265E for `e`, which is still nullable after `read_value`: no rule
+    /// after this one reports it. `checked`: a check held and was read, and
+    /// the value under it is a nullable too. Else no check follows `e`, and
+    /// the step that stops one is named. `e` is poisoned
+    fn refuse_still_nullable(self, e: *Expr, checked: bool) {
+        var *x? = null_flow_strip_parens(e)
+        if x == &null {
+            return
+        }
+
+        if checked {
+            var text = unwrap!(self.tu)->spelled(x->range)
+            var b = self.sc->diag->report(
+                DiagID::SC265E,
+                x->range.start,
+                f"'{text}' is still nullable: its value is a nullable too, and one check proves one of them; copy it to a local ('var c = {text}') and check that",
+            )
+
+            b.first(x->range)
+            b.emit()
+            x->poison()
+            self._poison_parens(e, x)
+            return
+        }
+
+        var what = "an expression that names no variable or field"
+        if isa<Expressions::CallExpr>(x) {
+            what = "a call"
+        } else if isa<ChainExpr>(x) {
+            var *c = cast<ChainExpr>(x)
+            if self.refuse_unplaced(c, c->steps.size()) {
+                self._poison_parens(e, x)
+                return
+            }
+
+            for var k: usize = 0; k < c->steps.size(); ++k {
+                var a = c->steps.get(k)->access_kind
+                if a == ChainExpr::AccessKind::ColonColon {
+                    what = "'::'"
+                } else if a == ChainExpr::AccessKind::QuestionDot
+                    || a == ChainExpr::AccessKind::QuestionArrow {
+                    what = "'?.'"
+                }
+            }
+
+            var *base? = null_flow_strip_parens(c->base)
+            if base != &null && isa<Expressions::CallExpr>(base) {
+                what = "a call"
+            }
+
+            if c->steps.get(c->steps.size() - 1)->is_tuple_index() {
+                what = "a tuple element"
+            }
+        }
+
+        self._refuse_through(x->range, what)
+        x->poison()
+        self._poison_parens(e, x)
+    }
+
+    /// The nullable iterable `e` of a `for`, read as its value
+    /// before the loop, is read again on every round, so each nullable its
+    /// place goes through, itself included, must be proven at the loop's head,
+    /// as for a use written in the body (loop_enter). Asked at the head
+    fn read_at_head(self, e: *Expr) {
+        var *x? = null_flow_strip_parens(e)
+        if x == &null || x->is_poisoned() {
+            return
+        }
+
+        var place         = null_place_of(x)
+        var part: [*Decl]
+        for var i: usize = 0; i < place.size(); ++i {
+            part.push(place[i])
+            if !null_flow_type_is_nullable(null_scan_decl_type(place[i])) {
+                continue
+            }
+
+            var f = self.get(&part)
+            if f.state != Nullness::NonNull {
+                self._refuse_at_head(x, f)
+                self._poison_parens(e, x)
+                return
+            }
+        }
+
+        // A pointer that holds the place may write it on any round
+        var held               = self._null_carriers()
+        var pointed: [[*Decl]]
+        for var i: usize = 0; i < self._escapes.size(); ++i {
+            pointed.push(self._escapes[i].place.copy())
+        }
+
+        for var i: usize = 0; i < held.size(); ++i {
+            null_places_union(&pointed, &held[i].places)
+        }
+
+        for var i: usize = 0; i < pointed.size(); ++i {
+            var *q = &pointed[i]
+            if q->size() > 0 && (null_place_under(place, *q) || null_place_under(*q, place)) {
+                self._refuse_at_head(x, self.get(&place), true)
+                self._poison_parens(e, x)
+                return
+            }
+        }
+    }
+
+    /// The body is typed: what its end and each 'continue' bring back to the
+    /// head is what the next round reads, and a pointer the body took counts
+    fn read_again(self, e: *Expr) {
+        if self._loops.size() <= self._loops_base() {
+            return
+        }
+
+        var here = self.env.copy()
+        var *l   = &self._loops[self._loops.size() - 1]
+        for var i: usize = 0; i < l->conts.size(); ++i {
+            self.env = null_env_join(&self.env, &l->conts[i])
+        }
+
+        if !self.env.dead {
+            self.read_at_head(e)
+        }
+
+        self.env = here
+    }
+
+    /// The check on `x` held before the loop, so the SC265E names what the loop
+    /// reads and a local the body cannot reach. `pointed`: a pointer is why
+    priv fn _refuse_at_head(self, x: *Expr, f: NullFact, pointed: bool = false) {
+        var text = unwrap!(self.tu)->spelled(x->range)
+        // a move would empty what the loop reads
+        var again = if moves_on_pass(self.sc, x->type_) => ("?.copy()") else => ("")
+        var nm = self.place_name(null_fact_place(f))
+        var b = self.sc->diag->report(
+            DiagID::SC265E,
+            x->range.start,
+            f"the loop reads '{text}' on every round, and '{nm}' may be null at the top of it; loop over a local copy that the body cannot reach ('var c = {text}{again}')",
+        )
+
+        b.first(x->range)
+        if pointed {
+            b.note(
+                x->range.start,
+                f"a pointer reaches '{nm}', and a round may write through it",
+            )->child_first(x->range)
+        } else if f.why != NullWhy::None { // none: a global, dropped at every head
+            var wn = self._why_note(f, nm)
+            if wn.at.is_valid() && wn.msg.size() > 0 {
+                b.note(wn.at, wn.msg)->child_first(wn.range)
+            }
+        }
+
+        b.emit()
+        x->poison()
     }
 
     /// The SC265E for the nullable written at `r`, which goes through `what`.

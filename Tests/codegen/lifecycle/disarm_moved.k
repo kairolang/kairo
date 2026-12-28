@@ -98,7 +98,7 @@ fn main() -> i32 {
 // CXX-LABEL: void reassigned() noexcept {
 // CXX: ::__kairo_ulf< ::{{.*}}::Res> __k_s_a {
 // CXX: b =(__k_s_a.live = false, static_cast< ::{{.*}}::Res &&>(__k_s_a.s.v));
-// CXX: ( ::new(static_cast<void *>(& __k_s_a.s.v), ::__kairo_ulp {
+// CXX: ( ::new(static_cast<void *>(__builtin_addressof(__k_s_a.s.v)), ::__kairo_ulp {
 
 // REQUIRES: clang
 // RUN: rm -rf %t.d %t.e

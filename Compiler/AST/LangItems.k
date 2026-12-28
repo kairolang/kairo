@@ -4119,18 +4119,21 @@ pub class LowerTargets {
     /// a number class's own put (fmt_self_mark), a string, a pointer's
     /// address, then a record's or an enum's `repr()`, its `op as` string, a
     /// container's elements (fmt_elements), a plain enum's variant name
-    /// (fmt_enum), else `E(number)`, a struct's fields, a record's address,
-    /// after the variant's name for an ADT. An instance whose value is none of these
-    /// fails there (static_assert), and so does one whose `repr()` or `op as`
-    /// wants a mutable `self` on a const value, as the concrete hole is
-    /// SC162E. An address print names the instance's type (fmt_addr), else
-    /// `name`. Its two-argument overload,
-    /// `decltype(auto) __kairo_fmt_put(T&&, S*)`, holds such a value at its
-    /// hole's turn: a copy of a non-record or a number class, a string by
-    /// reference, a record's or an enum's `repr()` or `op as` string (`S` names the
-    /// string type), else the record itself by reference. Each has an
-    /// overload with an `int` more, for a hole with `?`: it asks for the
-    /// repr form, so the rows of an `op as` are left out.
+    /// (fmt_enum), else `E(number)`, a struct's fields, a tuple's elements,
+    /// a record's address, after the variant's name for an ADT. An instance
+    /// whose value is none of these fails there (static_assert), and so does
+    /// one whose `repr()` or `op as` wants a mutable `self` on a const value,
+    /// as the concrete hole is SC162E. An address print names the instance's
+    /// type (fmt_addr), else `name`. Its two-argument overload, `decltype(auto)
+    /// __kairo_fmt_put(T&&, S*)`, holds such a value at its hole's turn: a copy
+    /// of a non-record or a number class, a string by reference, a record's or
+    /// an enum's `repr()` or `op as` string (`S` names the string type), else
+    /// the record itself by reference. Each has an overload with an `int` more,
+    /// for a hole with `?`: it asks for the repr form, so the rows of an `op
+    /// as` are left out.
+    /// A `len` of 0 says that `name` is final and ends at its NUL: fmt_addr
+    /// then asks for no fmt_name, which one C++ type shares between two of
+    /// Kairo's
     pub static fn fmt_dyn() -> string {
         return "__kairo_fmt_put"
     }
@@ -4140,15 +4143,18 @@ pub class LowerTargets {
     /// as `Name { a: 1, b: x }`, each put through `P`, which is
     /// fmt_field_put. fmt_dyn's row for a struct with no `repr()` and no
     /// `op as` string calls it; a concrete hole reaches that row when
-    /// FormatRule::prints_fields holds.
+    /// FormatRule::prints_fields holds. Beside a tuple's record it is a
+    /// function, `__kairo_fmt_fields(const TupleN<..>&, B&, P)`
+    /// (InterfaceEmitter::_fmt_tuple), which fmt_dyn finds by ADL
     pub static fn fmt_fields() -> string {
         return "__kairo_fmt_fields"
     }
 
     /// `struct __kairo_fmt_fp`, fmt_dyn's helper fmt_fields puts through:
     /// `text(b, t, n, cp)` writes text, `value(b, v, name, len)` puts a
-    /// field as a hole would. Passed in, so a struct's member needs no
-    /// declaration of fmt_dyn where the struct is defined.
+    /// field as a hole would, `tuple(b, v...)` a tuple's elements. Passed in,
+    /// so a struct's member needs no declaration of fmt_dyn where the struct
+    /// is defined
     pub static fn fmt_field_put() -> string {
         return "__kairo_fmt_fp"
     }
@@ -4224,10 +4230,10 @@ pub class LowerTargets {
     /// `template <class U, class B> void __kairo_fmt_addr(B&, addr, name,
     /// len, spec, variant)`: fmt_dyn's address print of a value of C++ type
     /// U, `E::V @ 0x...` with a fmt_enum_name `variant`, named
-    /// by the one fmt_name declaration for U when there is exactly one,
-    /// else by the body's `name`. Two Kairo types that are one C++ type
-    /// (`usize` and `u64` where the target folds them) make two, and then
-    /// the body's name prints.
+    /// by a final `name` (fmt_dyn), else by the one fmt_name declaration for
+    /// U when there is exactly one, else by the body's `name`. Two Kairo
+    /// types that are one C++ type (`usize` and `u64` where the target folds
+    /// them) make two, and then the body's name prints
     pub static fn fmt_addr() -> string {
         return "__kairo_fmt_addr"
     }
@@ -4242,9 +4248,12 @@ pub class LowerTargets {
         return "__kairo_fmt_name"
     }
 
-    /// fmt_name's key: `template <class T> struct __kairo_fmt_tag`.
-    pub static fn fmt_name_tag() -> string {
-        return "__kairo_fmt_tag"
+    /// fmt_name's key: `template <class T> struct __kairo_fmt_tag`. The
+    /// names of a tuple's elements have a key of their own (`tuple`), which
+    /// only fmt_field_put asks: one C++ type can be two of Kairo's (`*i64`,
+    /// `*isize`), so a tuple's would change what other prints show
+    pub static fn fmt_name_tag(tuple: bool = false) -> string {
+        return if (tuple) => ("__kairo_fmt_tuple_tag") else => "__kairo_fmt_tag"
     }
 
     /// fmt_name's text: `template <unsigned char... C> struct
@@ -6612,8 +6621,17 @@ pub class LowerTargets {
         return "__builtin_memcmp"
     }
 
-    pub static fn clang_addressof() -> string {
-        return "__builtin_addressof"
+    /// The address of the object `place`, whatever its type: C++'s `&` calls
+    /// the `operator&` that the object's class, or a header for every class,
+    /// declares, and clang's builtin calls nothing. Speller::address_of is the
+    /// form for a type at hand
+    pub static fn address_of(const place: string) -> string {
+        return LowerTargets::address_open() + place + ")"
+    }
+
+    /// address_of up to an operand that is emitted; the caller closes it
+    pub static fn address_open() -> string {
+        return "__builtin_addressof("
     }
 
     pub static fn clang_bit_cast() -> string {

@@ -799,7 +799,7 @@ pub fn execute_with_kairo_includes(ci:             unsafe *clang::CompilerInstan
             &ci->getCodeGenOpts(),
             PassPoint::PipelineStart as u8,
             eager_bind,
-            &null,
+            unsafe (ci as unsafe *void), // not a Kairo file
         )
     }
 

@@ -130,6 +130,7 @@ import AST::DeclFacts::{
 import AST::ExprFacts::{
     callee_decl,
     ffi_runtime_array,
+    is_temporary,
     params_of_args,
     runtime_array_of,
     runtime_param_extent,
@@ -2488,12 +2489,15 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
     /// or is one an instance decides. The end of any other class value is
     /// seen only through what still points into it, so it counts when
     /// `read`: the value the statement around `e` leaves can hold an
-    /// address.
+    /// address. `unsafe p` and an `if` of two places are typed values and are
+    /// still those places: holding one would copy it, and a callee that
+    /// keeps the address would keep the copy's.
     /// shortcut: a call that stores such an address and leaves a plain
     /// number is not seen; follow the store (ParamEscape) if that matters
     pub fn ends_seen(self, e: *Expr?, read: bool) -> bool {
         if e == &null
             || e->value_category != Expr::ValueCategory::RValue
+            || !is_temporary(e, true)
             || e->type_ == &null
             || self.plan.materialized(e) {
             return false

@@ -642,7 +642,8 @@ pub struct ArgJudgment {
     /// Alias a same-width C alias (ParamDecl::cxx_int_alias); likewise a
     /// typed float, Alias a binary64 `long double` (cxx_float_alias); and how a
     /// string literal bound a C string parameter: Natural `const char *`,
-    /// Alias a byte pointer. Read only by the integer tiebreak.
+    /// Alias a byte pointer; and a function pointer by its `noexcept`
+    /// (_noexcept_fit). Read only by the integer tiebreak
     pub var int_kind: ExactFit = ExactFit::Unjudged
     /// How an untyped FLOAT LITERAL bound at Exact to a non-dependent float
     /// parameter: Natural f64 (C++'s double, the literal's own type),
@@ -3411,6 +3412,38 @@ pub class OverloadResolution {
                else => ExactFit::Alias
     }
 
+    /// The raw function type of argument `a`, or null
+    priv fn _raw_fn_arg(self, a: *ArgInfo) -> *FunctionPointerType? {
+        if a->lit != LitKind::None || a->ty == &null {
+            return &null
+        }
+
+        var *t? = dyn_cast_if_present<FunctionPointerType>(
+            canon_unqual(self.tu.strip_nullable(self.tu.as_value(a->ty))),
+        )
+
+        return if (t != &null && t->is_raw) => (t) else => &null
+    }
+
+    /// How the function pointer `a`, of type `t`, fits parameter `p` of an
+    /// imported function. A header's pointer is a plain `unsafe fn` whether or
+    /// not it is `noexcept`, so two C++ overloads can have one Kairo type. To
+    /// C++ a `noexcept` pointer is the identity at a `noexcept` parameter and
+    /// a conversion at a plain one, and a plain pointer has no way to a
+    /// `noexcept` one: Kairo takes it there only when nothing else does. A
+    /// parameter `T` is deduced as the argument is
+    priv fn _noexcept_fit(self, a: *ArgInfo, t: *FunctionPointerType, p: *ParamDecl) -> ExactFit {
+        var *pt? = if (p->type_ != &null) => (unwrap!(p->type_)->canonical) else => &null
+        if !isa_and_present<FunctionPointerType>(
+            canon_unqual(self.tu.strip_nullable(self.tu.as_value(pt))),
+        ) {
+            return ExactFit::Unjudged
+        }
+
+        return if (unwrap!(self.conv)->cxx_noexcept_value(a->expr, t) == p->cxx_noexcept_fn) => (ExactFit::Natural)
+               else => ExactFit::Alias
+    }
+
     /// ArgJudgment::cxx for argument `a` at parameter `p` of an imported
     /// function, from what the rest of `j` recorded: where Kairo's rank and
     /// C++'s differ, int_kind and flit_kind already hold C++'s answer.
@@ -3607,9 +3640,12 @@ pub class OverloadResolution {
             return false
         }
 
+        // Kairo's own functions do not say it, so one hides both of a header's
+        var cxx = decl_is_imported(fx) && decl_is_imported(fy)
         for var i: usize = 0; i < px.size(); ++i {
             if self._sig_mode(unwrap!(fx), px[i]) != self._sig_mode(unwrap!(fy), py[i])
-                || px[i]->is_pack != py[i]->is_pack {
+                || px[i]->is_pack != py[i]->is_pack
+                || cxx && px[i]->cxx_noexcept_fn != py[i]->cxx_noexcept_fn {
                 return false
             }
 
@@ -5482,6 +5518,11 @@ pub class OverloadResolution {
                 && self.tu.is_float(a->ty) {
                 c->judged[i].int_kind = if (p->cxx_float_alias != a->c_alias) => (ExactFit::Alias)
                                         else => ExactFit::Natural
+            }
+
+            var *af? = self._raw_fn_arg(a)
+            if r != ImplicitRank::None && af != &null && unwrap!(f)->is_imported() {
+                c->judged[i].int_kind = self._noexcept_fit(a, unwrap!(af), p)
             }
 
             // usize / isize is C++'s size_t / ptrdiff_t, which Linux and

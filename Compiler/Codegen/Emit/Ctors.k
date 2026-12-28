@@ -287,9 +287,11 @@ extend EmitIR {
             if f->type_ != &null && canon_has_atomic(unwrap!(f->type_)->canonical) {
                 put = "::" + LowerTargets::preamble_helper(
                     PreambleHelper::AtomicStore,
-                ) + "(&" + to + ", ::" + LowerTargets::preamble_helper(
+                ) + "(" + LowerTargets::address_of(to) + ", ::" + LowerTargets::preamble_helper(
                     PreambleHelper::AtomicLoad,
-                ) + "(&" + sa + "." + nm + "." + LowerTargets::ctor_slot_get() + "()))"
+                ) + "(" + LowerTargets::address_of(
+                    sa.copy() + "." + nm + "." + LowerTargets::ctor_slot_get() + "()",
+                ) + "))"
             }
 
             self._cg->out()->spell(

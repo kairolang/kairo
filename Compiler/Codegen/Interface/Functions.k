@@ -1343,8 +1343,9 @@ extend InterfaceEmitter {
             return
         }
 
-        var byt = builtin_info(BuiltinKind::U8)->cxx.copy()
-        var tag = LowerTargets::fmt_name_tag()
+        var byt  = builtin_info(BuiltinKind::U8)->cxx.copy()
+        var *sd? = dyn_cast_if_present<Declarations::StructDecl>(d)
+        var tag = LowerTargets::fmt_name_tag(sd != &null && sd->tuple_arity > 0)
         var nst = LowerTargets::fmt_name_str()
         self._fmt_name_decl(
             d,
@@ -1352,6 +1353,11 @@ extend InterfaceEmitter {
         )
 
         for var i: usize = 0; i < ie->fmt_types.size(); ++i {
+            // a type private to its class has no name here: it goes without
+            if !self._spell->type_vis_nameable(ie->fmt_types[i]) {
+                continue
+            }
+
             var *nm = ie->fmt_names.get(i)
             var txt = nst.copy() + "<"
             for var j: usize = 0; j < nm->size(); ++j {
@@ -1365,7 +1371,7 @@ extend InterfaceEmitter {
             txt += ">"
             self._fmt_name_decl(
                 d,
-                txt.copy() + " " + LowerTargets::fmt_name() + "(" + tag + "<" + self._spell->_type(
+                txt.copy() + " " + LowerTargets::fmt_name() + "(" + tag + "<" + self._spell->value_specifier(
                     ie->fmt_types[i],
                 ) + ">*, " + txt + "*);",
             )

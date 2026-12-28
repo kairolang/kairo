@@ -3094,6 +3094,16 @@ pub class PanicInstances {
                 continue
             }
 
+            // Any body may print a tuple, and C++ builds its text
+            if self.tu.is_tuple_decl(prim) {
+                for var i: usize = 0; i < e->args.size(); ++i {
+                    self._element_name(e->args[i], &fts, &fns, true)
+                }
+
+                self.sc->instances->set_fmt_names(e, &fts, &fns)
+                continue
+            }
+
             var ms = self._methods_of(prim)
             if ms.size() == 0 {
                 continue
@@ -3201,16 +3211,23 @@ pub class PanicInstances {
         }
     }
 
-    /// _fmt_names of a container's type argument `t`: the element, or the
-    /// value of a `T?`. A fixed array prints through a pointer to it.
-    priv fn _element_name(self, t: *Type?, fts: *[*Type], fns: *[string]) {
+    /// _fmt_names of a container's or a tuple's type argument `t`: the
+    /// element, or the value of a `T?`. A fixed array prints through a pointer
+    /// to it in a container, and as its own elements in a tuple (`in_tuple`)
+    priv fn _element_name(self, t: *Type?, fts: *[*Type], fns: *[string], in_tuple: bool = false) {
         var *x?     = self.tu.object_of(t)
         var *inner? = self.tu.nullable_inner(x)
         if inner != &null {
             x = self.tu.object_of(inner)
         }
 
-        if isa_and_present<FixedArrayType>(x) {
+        var *fa? = dyn_cast_if_present<FixedArrayType>(x)
+        if fa != &null && in_tuple {
+            self._element_name(fa->element, fts, fns, true)
+            return
+        }
+
+        if fa != &null {
             x = self.sc->types->pointer(x)
         }
 
@@ -3219,12 +3236,17 @@ pub class PanicInstances {
 
     /// Instance type `x` and its name, once.
     priv fn _fmt_name(self, x: *Type?, fts: *[*Type], fns: *[string]) {
-        // only a pointer or a record prints an address, a plain enum not;
-        // nothing else is spelled where the names are declared, ahead of
-        // the class an enum may be nested in
+        // only a pointer, a record, a function and void print an address, a
+        // plain enum, a string and a tuple not; nothing else is spelled where
+        // the names are declared, ahead of the class an enum may be nested in
         if x == &null
-            || (self.tu.pointee(x) == &null && self.tu.record_decl(x) == &null)
+            || (self.tu.pointee(x) == &null
+                && self.tu.record_decl(x) == &null
+                && !self.tu.is_void(x)
+                && !isa_and_present<FunctionPointerType>(canon_unqual(unwrap!(x))))
             || plain_enum_of(x) != &null
+            || self.tu.is_string(x)
+            || self.tu.is_tuple(x)
             || unwrap!(x)->is_dependent()
             || unwrap!(x)->is_instantiation_dependent() {
             return

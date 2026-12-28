@@ -4251,15 +4251,16 @@ pub fn ctor_own_field_write(sc: *SemaContext, fn_: *FunctionDecl?, lhs: *Expr) -
     return f
 }
 
-/// Destroying a value of `t` runs code: its destructor is not trivial,
-/// written or not (a held string or array counts). A dependent type
-/// answers false.
-pub fn type_destroys(sc: *SemaContext, t: *Type?) -> bool {
-    if t == &null || unwrap!(t)->is_dependent() {
-        return false
-    }
-
+/// The facts of `t` say that destroying a value of it runs code: its
+/// destructor is not trivial, written or not (a held string or array
+/// counts). A type that hangs on a parameter answers by its declaration
+pub fn has_destructor(sc: *SemaContext, t: *Type?) -> bool {
     return lifecycle_of(sc)->facts_of_type(t).trivial_dtor == LifecycleTri::No
+}
+
+/// has_destructor, and false for every dependent type
+pub fn type_destroys(sc: *SemaContext, t: *Type?) -> bool {
+    return t != &null && !unwrap!(t)->is_dependent() && has_destructor(sc, t)
 }
 
 /// Where a value crosses a C call.
@@ -4377,6 +4378,12 @@ pub fn moves_on_pass(sc: *SemaContext, written: *Type?) -> bool {
     }
 
     return lifecycle_of(sc)->facts_of(d)->category == LifecycleCategory::Move
+}
+
+/// The facts of `t` say it has no copy, an array by its elements (cannot_copy
+/// answers for the array itself)
+pub fn has_no_copy(sc: *SemaContext, t: *Type?) -> bool {
+    return lifecycle_of(sc)->facts_of_type(t).copyable == LifecycleTri::No
 }
 
 /// `t` (through a C++ reference) definitely cannot be copied: a record, a

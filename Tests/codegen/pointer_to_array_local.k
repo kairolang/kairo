@@ -14,7 +14,7 @@ fn main() -> i32 {
 
 // --- lit wiring -----------------------------------------------------------
 // RUN: { %kairo %s --print-ir-no-deps 2>&1 || true; } | %FileCheck %s
-// CHECK: ::__kairo_arr<signed int, 3> * c = ::__kairo_arr_ptr(& a);
+// CHECK: ::__kairo_arr<signed int, 3> * c = ::__kairo_arr_ptr(__builtin_addressof(a));
 // REQUIRES: clang
 // RUN: rm -rf %t.d %t.exe
 // RUN: %kairo %s -O0 -o %t.exe --cache-dir %t.d

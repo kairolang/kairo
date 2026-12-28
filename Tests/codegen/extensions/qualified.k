@@ -24,7 +24,7 @@ fn main() -> i32 {
 // through the type is the callee alone.
 // CXX: int main() noexcept {
 // CXX: ::qualified::__kairo_ext_Foo::zero();
-// CXX: __kairo_ext_Foo::add((& a), 4)
+// CXX: __kairo_ext_Foo::add((__builtin_addressof(a)), 4)
 
 // REQUIRES: clang
 // RUN: rm -rf %t.d

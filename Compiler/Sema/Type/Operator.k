@@ -1832,7 +1832,9 @@ pub class <T: type> OperatorTyping {
         // non-null here, else the nullness error, never "no operator for
         // 'i32?'". `==` / `!=` compare nullables as they are (`a == 5` is
         // false on a null `a`), so they only take a proven value, when the
-        // other side is no nullable; `??`, `===` and `in` take the nullable.
+        // other side is no nullable; `??` and `===` take the nullable. `in`
+        // reads the container on its right; its left is an argument of that
+        // container's `op in`
         if self._reads_operands(k) {
             if self.dyn()->tu.nullable_inner(lt) != &null {
                 var nl = self.dyn()->read_value(n->lhs)
@@ -1853,6 +1855,14 @@ pub class <T: type> OperatorTyping {
 
                 rt = self.dyn()->tu.as_value(nr)
             }
+        } else if k == TokenKind::KwIn && self.dyn()->tu.nullable_inner(rt) != &null {
+            var nr = self.dyn()->require_value(n->rhs)
+            if nr == &null {
+                self.dyn()->poison_only(n)
+                return &null
+            }
+
+            rt = self.dyn()->tu.as_value(nr)
         } else if self._is_equality(k)
             && self.dyn()->tu.nullable_inner(lt) != &null != (self.dyn()->tu.nullable_inner(
                 rt,

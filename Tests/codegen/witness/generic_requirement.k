@@ -47,8 +47,8 @@ fn main() -> i32 {
 // CXX-NEXT: template<class U> static signed int put({{ ?}}::{{.*}}::Counter * self, {{ ?}}::__kairo_param<U> u) noexcept {
 // CXX-NEXT: return{{ ?}}::{{.*}}::__kairo_ext_Counter::put<U>(self, static_cast<decltype(u) &&>(u));
 // CXX-NOT: template<> struct Sink_witness<{{ ?}}::{{.*}}::Tally>
-// CXX: Sink_witness<T>::template put<V>((& c), v);
-// CXX: Sink_witness<T>::template put<[[CXX_I64]]>((& c),
+// CXX: Sink_witness<T>::template put<V>((__builtin_addressof(c)), v);
+// CXX: Sink_witness<T>::template put<[[CXX_I64]]>((__builtin_addressof(c)),
 // CXX-NOT: template {{.*}}put<[[CXX_I64]]>
 // CXX-NOT: template {{.*}}Sink_witness
 

@@ -74,6 +74,7 @@ import AST::Context::InstantiationRegistry::{
 import AST::Context::SymbolTable::DeclName
 import AST::Context::TranslationUnit::TranslationUnit
 import AST::DeclFacts::{
+    decl_bases,
     decl_cxx_spelling,
     decl_enclosing_extension,
     decl_extension_of,
@@ -1309,8 +1310,10 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
             d.bind_instance_args(f, inst->args, false)
         }
 
+        // No member's head carries a 'derives' conjunct of its extension, so the
+        // backend would run the member for a type that fails it
         var vps: [*Expr]
-        self._value_preds(xreq, &vps)
+        self._value_preds(xreq, &vps, true)
         if f->generic_params.size() == 0 {
             self._value_preds(f->requires_clause, &vps)
         }
@@ -1318,6 +1321,11 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
         for var i: usize = 0; i < vps.size(); ++i {
             var v = self._vp(vps[i], &d, 0, self._values_decidable(vps[i]))
             if !v.known || v.v != 0 {
+                continue
+            }
+
+            var *c? = dyn_cast<ConstraintExpr>(vps[i])
+            if c != &null && !self._lacks_base(c, &d) {
                 continue
             }
 
@@ -1892,15 +1900,49 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
         return c
     }
 
-    /// The value conjuncts of clause `e` (not `impl` / `derives`).
-    priv fn _value_preds(self, e: *Expr?, out: *[*Expr]) {
+    /// The value conjuncts of clause `e` (not `impl` / `derives`), and with
+    /// `bases` its `derives` ones too
+    priv fn _value_preds(self, e: *Expr?, out: *[*Expr], bases: bool = false) {
         var leaves: [*Expr]
         conjuncts(e, &leaves)
         for var i: usize = 0; i < leaves.size(); ++i {
-            if !isa<ConstraintExpr>(leaves[i]) {
+            var *c? = dyn_cast<ConstraintExpr>(leaves[i])
+            if c == &null || bases && c->is_derives() {
                 out->push(leaves[i])
             }
         }
+    }
+
+    /// `derives` conjunct `c` is known false under `d`. The bases of a class from
+    /// C++ are not all read (`struct M : Ts...`), so a type that is one, derives
+    /// one or has a base that names no class stays undecided
+    priv fn _lacks_base(self, c: *ConstraintExpr, d: *Deduction) -> bool {
+        var *x? = self._constraint_arg(c, d)
+        var v   = self._constraint_vp(c, d)
+        if x == &null || !v.known || v.v != 0 {
+            return false
+        }
+
+        var sub           = Substitution(self.sc)
+        var recs: [*Type]
+        recs.push(x)
+        sub.base_records(x, &recs)
+        for var i: usize = 0; i < recs.size(); ++i {
+            if self.tu.record_decl(recs[i]) == &null {
+                continue
+            }
+
+            var *body? = self.sc->record_body(recs[i])
+            if body == &null
+                || self.tu.is_cxx_record(recs[i])
+                || sub.direct_bases(recs[i]).size() < decl_bases(
+                    NameLookup::representative(body),
+                ).size() {
+                return false
+            }
+        }
+
+        return true
     }
 
     /// Whether predicate `e` has a subtraction or a negation in it.

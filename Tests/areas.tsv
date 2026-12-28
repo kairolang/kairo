@@ -1116,6 +1116,8 @@ cli/kcc/kcc_relative_host.k	mod.paths	interop.include-k,tools.kcc
 cli/kcc/kcc_runtime_own_flags.k	tools.kcc	alloc.heap,cxx.native-inputs,drv.link
 cli/kcc/kcc_sanitize_kairo_tu.k	tools.kcc	cg.options
 cli/kcc/kcc_separate.k	tools.kcc	drv.link,interop.include-k
+cli/kcc/kcc_shared_header_mixed.k	cxx.view	tools.kcc
+cli/kcc/kcc_shared_header_only.k	cxx.view	callconv
 cli/kcc/kcc_spaceship_derived.k	ops.overloading	cxx.view,cxx.calls
 cli/kcc/kcc_spaceship_sort.k	ops.overloading	cxx.std-containers,cxx.calls
 cli/kcc/kcc_std_language_mismatch.k	tools.kcc	cg.options
@@ -1125,6 +1127,7 @@ cli/kcc/kcc_symlinked_host.k	mod.paths	tools.kcc,interop.include-k
 cli/kcc/kcc_sysroot_extra_cflags.k	drv.target	tools.kcc,cxx.native-inputs
 cli/kcc/kcc_temp_dir_missing.k	tools.kcc	drv.pipeline
 cli/kcc/kcc_thumb_isa.k	tools.kcc	cg.target-cpu,drv.target
+cli/kcc/kcc_tuple_header_no_warnings.k	tools.kcc	tuples,fmt.fstrings,cxx.view
 cli/kcc/kcc_type_compare_branch_error.k	eval.if	tools.kcc,interop.include-k
 cli/kcc/kcc_unset_field_ctor.k	life.init	cxx.view,life.special-members,ptr.kinds,tools.kcc
 cli/kcc/kcc_unwind_through_kairo.k	cxx.exceptions	panic.sets,cxx.calls
@@ -1456,6 +1459,7 @@ codegen/arms/values.k	expr.control	-
 codegen/arms/values_pending.k	expr.control	match.patterns
 codegen/arrays/array_conversion_negative_fail.k	arrays	lib.slice
 codegen/arrays/array_conversion_run.k	arrays	lib.slice,lib.vector
+codegen/arrays/array_loop_place_once_run.k	iter.for-loops	arrays,ops.semantics
 codegen/arrays/array_record_containers_run.k	arrays	lib.vector,lib.map-set,lib.slice
 codegen/arrays/array_record_ffi_assign_run.k	ffi.declarations	arrays,ptr.kinds
 codegen/arrays/array_record_ffi_const_reject.k	cxx.types	arrays,ptr.kinds,sema.const
@@ -1837,12 +1841,14 @@ codegen/cxx_make_pair_result_run.k	cxx.templates	cxx.types,cxx.std-containers
 codegen/cxx_new_nested_array_run.k	cxx.args	arrays,alloc.create
 codegen/cxx_new_type_param_run.k	cxx.args	generics.instantiation,alloc.create
 codegen/cxx_new_type_param_unbounded.k	cxx.args	generics.instantiation,alloc.create
+codegen/cxx_noexcept_overload_run.k	expr.overloads	cxx.calls,cxx.types,cxx.templates
 codegen/cxx_operator_c_string_literal.k	cxx.calls	strings.literals,cxx.args
 codegen/cxx_private_iterator_type.k	cxx.types	iter.for-loops,cxx.headers
 codegen/cxx_range_for_dependent_instance.k	iter.for-loops	cxx.templates,generics.instantiation,cxx.std-containers
 codegen/cxx_range_for_member_eq.k	iter.for-loops	cxx.calls,ops.overloading,cxx.std-containers
 codegen/cxx_record_field_pod_layout.k	layout.records	life.init,cxx.types,attrs
 codegen/cxx_record_field_zero_default.k	life.init	cxx.types,life.special-members
+codegen/cxx_ref_member_temporary_run.k	cxx.types	cxx.view
 codegen/cxx_stream_member_operator.k	cxx.calls	cxx.templates,ops.overloading,move.check
 codegen/cxx_string_less_than.k	cxx.std-containers	cxx.calls,ops.semantics,lib.string
 codegen/cxx_string_less_than_reject.k	expr.overloads	cxx.std-containers,ops.builtin
@@ -2145,6 +2151,8 @@ codegen/eval/typeof_branch_bound_use_run.k	eval.if	generics.unbounded,generics.i
 codegen/eval/typeof_const_binding_run.k	eval.if	expr.type-queries,generics.instantiation
 codegen/eval/typeof_decl_scope_run.k	eval.if	expr.type-queries,eval.constants
 codegen/eval/typeof_function_name_run.k	expr.type-queries	eval.if
+codegen/eval/typeof_one_target_type_instance_run.k	eval.if	expr.type-queries,generics.instantiation
+codegen/eval/typeof_one_target_type_run.k	eval.if	expr.type-queries
 codegen/eval/typeof_rhs_type_run.k	eval.if	expr.type-queries,parse.expr,requires
 codegen/eval/unset_field_param_array_run.k	eval.constants	generics.instantiation
 codegen/eval/untyped_tuple_constant_run.k	eval.constants	arrays
@@ -2277,6 +2285,9 @@ codegen/ffi_kairo_args/nested.k	cxx.args	cxx.templates,enum.adt,tuples
 codegen/ffi_kairo_args/nullable_elems.k	cxx.args	null.operators,cxx.templates
 codegen/ffi_kairo_args/nullable_errors.k	null.narrowing	cxx.args,cxx.templates,expr.overloads
 codegen/ffi_kairo_args/ref_elems.k	cxx.ref-returns	null.operators,cxx.templates
+codegen/ffi_own_address/every_class_type.k	cxx.calls	ptr.kinds,cxx.templates,life.special-members
+codegen/ffi_own_address/no_operator_called.k	cxx.calls	ptr.kinds,cxx.templates,life.special-members
+codegen/ffi_own_address/own_address_run.k	cxx.calls	ptr.kinds,cxx.templates,lib.map-set
 codegen/ffi_pair_move_only.k	cxx.args	move.check,life.special-members
 codegen/ffi_pointer_elems/cross_module.k	cxx.args	ptr.kinds,mod.import-forms
 codegen/ffi_pointer_elems/flavour_errors.k	ptr.kinds	null.narrowing,cxx.args,expr.overloads
@@ -3167,6 +3178,10 @@ codegen/nullable/move_only_nullable_transfer_run.k	move.check	null.operators,lif
 codegen/nullable/narrowed.k	null.narrowing	null.operators,ptr.kinds
 codegen/nullable/narrowed_cast_else_if_loop.k	null.narrowing	conv.casts,flow.control
 codegen/nullable/narrowed_cast_match.k	null.narrowing	conv.casts,match.patterns
+codegen/nullable/narrowed_iteration_drops_run.k	null.narrowing	iter.for-loops,life.destruction
+codegen/nullable/narrowed_iteration_generic_run.k	null.narrowing	iter.for-loops,generics.instantiation
+codegen/nullable/narrowed_iteration_run.k	null.narrowing	iter.for-loops,ops.builtin
+codegen/nullable/narrowed_iteration_written_run.k	null.narrowing	iter.for-loops,arrays
 codegen/nullable/narrowed_move_only_return_run.k	move.check	null.narrowing,life.destruction,lib.string
 codegen/nullable/narrowed_operands.k	null.narrowing	ops.builtin,expr.calls
 codegen/nullable/nonnull_safe_ptr_ir.k	cg.options	ptr.kinds,cg.core,null.operators
@@ -3641,6 +3656,7 @@ codegen/requires/class_size_select_run.k	requires	extend,expr.overloads
 codegen/requires/derived_interface_item_in_clause_run.k	requires	iface.assoc-types,iface.conformance,generics.instantiation
 codegen/requires/ext_value_clause_run.k	requires	extend,iface.conformance,conv.casts
 codegen/requires/extension_clause_false_run.k	requires	iface.conformance,expr.overloads
+codegen/requires/extension_derives_cxx_base_run.k	requires	extend,cxx.templates
 codegen/requires/extension_member_clause_run.k	requires	iface.conformance,expr.overloads
 codegen/requires/extension_or_clause_run.k	requires	iface.conformance,expr.overloads
 codegen/requires/generic_body_bound_selects_run.k	requires	generics.instantiation,iface.conformance
@@ -3778,6 +3794,7 @@ codegen/sequence/compound_value_removes_run.k	lower.sequencing	ops.semantics,lib
 codegen/sequence/const_arg_temp_condition_run.k	lower.sequencing	life.destruction,expr.calls
 codegen/sequence/const_arg_temp_place_run.k	lower.sequencing	life.destruction,expr.calls
 codegen/sequence/const_arg_temp_pointer_run.k	lower.sequencing	life.destruction,expr.calls
+codegen/sequence/converting_arm_held_run.k	lower.sequencing	null.operators
 codegen/sequence/created_operand_ends_once_run.k	lower.sequencing	life.destruction,move.copy,panic.lowering
 codegen/sequence/dependent_init_field_order_run.k	lower.sequencing	move.check,life.destruction,generics.instantiation,alloc.create
 codegen/sequence/emptied_operand_ends_with_call_run.k	lower.sequencing	life.destruction,expr.calls
@@ -3871,6 +3888,7 @@ codegen/sequence/temp_variant_payload_run.k	lower.sequencing	life.destruction,en
 codegen/sequence/temp_view_kinds_run.k	lower.sequencing	life.destruction,expr.calls
 codegen/sequence/temp_written_order_receiver_run.k	lower.sequencing	life.destruction,layout.records
 codegen/sequence/temp_written_order_run.k	lower.sequencing	life.destruction,layout.records,life.special-members
+codegen/sequence/unsafe_place_argument_run.k	lower.sequencing	expr.calls,cxx.types
 codegen/sequence/value_operand_ends_with_call_run.k	lower.sequencing	life.destruction,closures,expr.calls
 codegen/sequence/variant_payload_repeat_order_reject.k	lower.sequencing	enum.adt,arrays
 codegen/sequence/variant_payload_repeat_order_run.k	lower.sequencing	enum.adt,arrays
@@ -3994,6 +4012,9 @@ codegen/tuples/eq_eval_run.k	tuples	eval.constants,iface.witnesses
 codegen/tuples/eq_generic_run.k	tuples	iface.witnesses,generics.instantiation,eval.constants
 codegen/tuples/eq_hash_run.k	tuples	iface.conformance,iface.witnesses,lib.map-set,lib.vector
 codegen/tuples/literal_argument_run.k	tuples	expr.overloads,null.operators
+codegen/tuples/tuple_text_errors.k	tuples	fmt.fstrings,iface.conformance,generics.instantiation
+codegen/tuples/tuple_text_names_run.k	tuples	fmt.fstrings,resolve.visibility,lib.vector
+codegen/tuples/tuple_text_run.k	tuples	fmt.fstrings,lib.vector,lib.map-set,generics.instantiation,null.operators
 codegen/tuples/vector_no_default_element_run.k	tuples	lib.vector,life.init
 codegen/typeof/type_position.k	expr.type-queries	parse.types,sema.core
 codegen/union_generic_impl_requires_run.k	iface.conformance	class.unions,requires,generics.instantiation
@@ -5637,6 +5658,7 @@ sema/check/extend_union_target.k	extend	class.unions
 sema/check/extension_bound_unmet.k	iface.conformance	extend
 sema/check/extension_bounded_param_ambiguous.k	expr.overloads	extend,iface.conformance
 sema/check/extension_bounds_conditional.k	expr.overloads	extend
+sema/check/extension_derives_call.k	extend	expr.calls,class.virtual
 sema/check/extension_inherited_bound_unmet_use.k	extend	iface.conformance
 sema/check/extension_inherits_target_bounds.k	extend	iface.conformance,generics.unbounded,resolve.members
 sema/check/extension_op_as_bound_unmet.k	iface.conformance	extend,conv.user
@@ -5821,6 +5843,7 @@ sema/check/layout_bitfield_in_receiver.k	attrs	layout.records
 sema/check/layout_bitfield_maybe_zero_sized.k	attrs	enum.plain,layout.records
 sema/check/layout_bitfield_receiver.k	attrs	layout.records
 sema/check/layout_bitfield_receiver_forms.k	attrs	layout.records,generics.instantiation
+sema/check/layout_bitfield_ref_member.k	attrs	cxx.types,layout.records
 sema/check/layout_bitfield_zst.k	attrs	layout.records
 sema/check/layout_c.k	layout.records	attrs,diag.rendering
 sema/check/layout_c_ffi_signature.k	layout.records	ffi.declarations,attrs
@@ -6090,6 +6113,7 @@ sema/check/struct_memberwise_missing.k	iface.conformance	ops.overloading,diag.re
 sema/check/subscript_value_err.k	ops.overloading	ops.subscript,sema.const
 sema/check/temp_array_view_escape_errors.k	lib.slice	arrays,expr.literals
 sema/check/temp_conv_pointer_errors.k	conv.user	expr.literals,lib.slice
+sema/check/temp_conv_pointer_generic.k	conv.user	expr.literals
 sema/check/temp_conv_view_errors.k	conv.user	expr.literals,lib.slice
 sema/check/temp_vector_view_escape_errors.k	lib.slice	lib.vector,expr.literals
 sema/check/temporary_field_write.k	sema.const	ops.overloading,life.destruction
@@ -7393,6 +7417,8 @@ sema/nullable/narrow_basic.k	null.narrowing	-
 sema/nullable/narrowed_arg_note_names_mismatch.k	expr.overloads	null.narrowing
 sema/nullable/narrowed_cast_else_if_loop_unproven.k	null.narrowing	conv.casts
 sema/nullable/narrowed_cast_match_unproven.k	null.narrowing	conv.casts,match.patterns
+sema/nullable/narrowed_iteration_changed.k	null.narrowing	iter.for-loops,arrays
+sema/nullable/narrowed_iteration_unproven.k	null.narrowing	iter.for-loops,ops.builtin
 sema/nullable/narrowed_operands_unproven.k	null.narrowing	ops.builtin
 sema/nullable/nested.k	parse.types	null.operators
 sema/nullable/null_compare.k	null.operators	ops.builtin,expr.literals
@@ -7424,6 +7450,7 @@ sema/nullable/shorthand.k	stmt.bindings	null.operators,expr.literals,null.narrow
 sema/nullable/subscript_element_value_read.k	null.narrowing	ops.subscript
 sema/nullable/triple_eq_errors.k	null.operators	ops.builtin
 sema/nullable/tuple_element_rejects.k	tuples	conv.primitive,null.operators
+sema/nullable/unplaced_subscript.k	null.narrowing	ops.builtin
 sema/nullable/unwrap.k	null.operators	null.narrowing
 sema/nullable/weaken_calls.k	null.narrowing	expr.calls,params.modes
 sema/nullable/weaken_cxx_reference.k	null.narrowing	cxx.args

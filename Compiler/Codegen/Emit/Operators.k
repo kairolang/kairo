@@ -342,7 +342,10 @@ extend EmitIR {
             if old {
                 s->spell(at, o + ";")
             } else {
-                s->spell(at, (if (as_place) => ("&") else => "") + p + ";")
+                s->spell(
+                    at,
+                    (if (as_place) => (Speller::address_of(place->type_, p)) else => p) + ";",
+                )
             }
         }
 
@@ -444,7 +447,7 @@ extend EmitIR {
 
         s->spell(at, if (bind) => (");") else => "))")
         if back {
-            s->spell(at, " &" + nm + ";")
+            s->spell(at, " " + Speller::address_of(p->type_, nm) + ";")
         }
 
         if bind {
@@ -638,8 +641,18 @@ extend EmitIR {
             )
         }
 
+        var close = if (k == TokenKind::OpAmp && n->is_prefix()) => (Speller::address_close(
+                        n->operand->type_,
+                    ))
+                    else => ""
+
         self._cg->out()->spell(n->range, "(")
-        if n->is_prefix() {
+        if close.size() > 0 {
+            self._cg->out()->spell(
+                n->range,
+                Speller::address_open(n->operand->type_),
+            )
+        } else if n->is_prefix() {
             self._cg->out()->create(n->op_token)
         }
 
@@ -653,7 +666,7 @@ extend EmitIR {
             self._cg->out()->create(n->op_token)
         }
 
-        self._cg->out()->spell(n->range, ")")
+        self._cg->out()->spell(n->range, close + ")")
         if as_const {
             self._cg->out()->spell(n->range, ")")
         }

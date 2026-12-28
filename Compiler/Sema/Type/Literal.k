@@ -110,8 +110,8 @@ import Lexer::Immediate::Immediate
 import Location::SourceLocation::SourceLocation
 import Location::SourceRange::SourceRange
 import Sema::Check::ClassLifecycle::{
-    LifecycleTri,
-    lifecycle_of,
+    has_destructor,
+    has_no_copy,
     moves_on_pass,
 }
 import Sema::Check::Conformance::ConformanceChecking
@@ -1469,8 +1469,7 @@ pub class <T: type> LiteralTyping {
         if n->repeat_count != &null
             && n->elements.size() == 1
             && n->elements[0]->is_lvalue()
-            && (moves_on_pass(self.dyn()->sc, elem)
-                || lifecycle_of(self.dyn()->sc)->facts_of_type(elem).copyable == LifecycleTri::No) {
+            && (moves_on_pass(self.dyn()->sc, elem) || has_no_copy(self.dyn()->sc, elem)) {
             self.dyn()->fail(
                 n->elements[0],
                 DiagID::SC408E,
@@ -1848,17 +1847,20 @@ pub class <T: type> LiteralTyping {
                     h.cast_to = &null
                 }
 
-                // A container prints its elements and a struct its fields, a
-                // text padded as one as an address is; C++ picks each part's
-                // put, as for a hole whose type only an instance knows
+                // A container and a tuple print their elements and a struct its
+                // fields, a text padded as one as an address is; C++ picks each
+                // part's put, as for a hole whose type only an instance knows
                 // (LowerTargets::fmt_dyn). An enum's name is C++'s to pick
                 // too, so every place that prints one calls the same
                 // function. A plain enum keeps its number's kind: its value
                 // is copied at the hole's turn.
                 if elements || fields || named && h.conv == &null {
                     var what = if (elements) => ("the text of a container's elements")
-                               else => (if (fields) => ("the text of a struct's fields")
-                                        else => "an address")
+                               else => (if (!fields) => ("an address")
+                                        else => (if (self.dyn()->tu.is_tuple(
+                                                     v,
+                                                 )) => ("the text of a tuple's elements")
+                                                 else => "the text of a struct's fields"))
                     if h.kind == FormatKind::None && !self._address_spec_ok(n, hs.spec, unwrap!(t), h.spec, what) {
                         ok = false
                         continue
@@ -2361,7 +2363,8 @@ pub class <T: type> LiteralTyping {
     /// An address hole (a pointer, or a record printed by its address) pads
     /// its text by width, fill and alignment and has nothing else to apply:
     /// SC036E names the first other part `spec` holds. So does a struct
-    /// printing its fields, and a `?` spec; `what` names which it is.
+    /// printing its fields, a tuple its elements, and a `?` spec; `what` names
+    /// which it is
     priv fn _address_spec_ok(self,
                              n:          *StringLiteralExpr,
                              at:         SourceRange,
@@ -2501,8 +2504,7 @@ pub class <T: type> LiteralTyping {
             return false
         }
 
-        var facts = lifecycle_of(self.dyn()->sc)->facts_of_type(fu)
-        if facts.trivial_dtor != LifecycleTri::No {
+        if !has_destructor(self.dyn()->sc, fu) {
             return false
         }
 

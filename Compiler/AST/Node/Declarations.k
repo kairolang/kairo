@@ -553,6 +553,10 @@ pub class ParamDecl derives Decl {
     /// spells `unsigned int`. TypeImport::is_alias_indirect sets it; EmitIR
     /// casts the argument to the parameter's C++ spelling.
     pub var cxx_alias_ptr: bool = false
+    /// Imported C++ param that takes a pointer to a `noexcept` function
+    /// (TypeImport::is_noexcept_fn), whose Kairo type does not say so.
+    /// OverloadResolution orders it against one that takes any function
+    pub var cxx_noexcept_fn: bool = false
 
     /// This parameter carries the `...`. Set by DeclParse on the marked
     /// parameter, which need not be the last one. `FunctionDecl::is_variadic`
@@ -649,6 +653,7 @@ pub class ParamDecl derives Decl {
         node->cxx_int_alias   = false
         node->cxx_float_alias = false
         node->cxx_alias_ptr   = false
+        node->cxx_noexcept_fn = false
         node->keyword_only    = false
         node->default_thunk   = &null
         node->length_fn       = &null
@@ -673,6 +678,7 @@ pub class ParamDecl derives Decl {
         node->cxx_int_alias   = false
         node->cxx_float_alias = false
         node->cxx_alias_ptr   = false
+        node->cxx_noexcept_fn = false
         node->keyword_only    = false
         node->default_thunk   = &null
         node->length_fn       = &null
@@ -694,6 +700,7 @@ pub class ParamDecl derives Decl {
         node->cxx_int_alias   = false
         node->cxx_float_alias = false
         node->cxx_alias_ptr   = false
+        node->cxx_noexcept_fn = false
         node->keyword_only    = false
         node->default_thunk   = &null
         node->length_fn       = &null
@@ -1670,6 +1677,8 @@ pub class FieldDecl derives Decl {
     /// frozen with from_vec_owned, the arena destroys them; FieldDecl is no
     /// HeapOwner.
     pub var cxx_alias_spellings: FrozenList<string>
+    /// As FFILinkage::cxx_noexcept_value, for an imported field
+    pub var cxx_noexcept_value: bool = false
     /// The records without a name of a C or C++ record that this field of it lies
     /// in, from the outside in: twice the number of fields before each, plus 1 for
     /// a union. Two fields with the same ones up to some depth lie in the same ones

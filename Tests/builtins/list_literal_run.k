@@ -32,5 +32,5 @@ fn main() -> i32 {
 
 // The lowered literal names the calls.
 // RUN: %kairo %s --print-ir-no-deps 2>&1 | %FileCheck %s --check-prefix=IR
-// IR: __kairo_ext_Vector::reserve<signed int>((& xs), static_cast<decltype(sizeof(0))>(4));
-// IR: __kairo_ext_Vector::push<signed int>((& xs), 1);
+// IR: __kairo_ext_Vector::reserve<signed int>((__builtin_addressof(xs)), static_cast<decltype(sizeof(0))>(4));
+// IR: __kairo_ext_Vector::push<signed int>((__builtin_addressof(xs)), 1);

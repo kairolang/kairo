@@ -1,7 +1,6 @@
-// '&' of a class value is C++'s own operator only while no header of the
-// program declares a free 'operator&'. One that another file imports is chosen
-// here too, also where a call of an extension member passes its receiver's
-// address, so the function around it has its effects.
+// '&' of a class value is its address, also while a header of the program
+// declares a free 'operator&' for any class: neither a written '&' nor the
+// address of a receiver that a call of an extension member passes runs it
 
 import self::inputs::class_operator::rival
 import std::io::println
@@ -47,5 +46,5 @@ fn main() -> i32 {
 // RUN: %t.exe | %FileCheck %s
 // RUN: %kairo %s -finfer-purity -O2 -o %t.o2.exe --cache-dir %t.d/o2
 // RUN: %t.o2.exe | %FileCheck %s
-// CHECK:      address 2
-// CHECK-NEXT: extension 2
+// CHECK:      address 0
+// CHECK-NEXT: extension 0

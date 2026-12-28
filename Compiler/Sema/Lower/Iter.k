@@ -43,11 +43,11 @@
 ///
 ///   \par Evaluation and lifetime
 ///     The iterable is evaluated once. An array lvalue that is pure is indexed
-///     in place (re-reading a pure path changes nothing); an impure one is
-///     reached through a pointer bound once; an array prvalue (a list literal)
-///     is bound to a local, and a field of a temporary is read in it (_held).
-///     A Slice is copied: it is a view, the copy is two
-///     words, and the copy drops a `const` the binding may carry. A prvalue
+///     in place (re-reading a pure path changes nothing); an impure one, such
+///     as one reached through a class's `op ->`, is a place bound once; an
+///     array prvalue (a list literal) is bound to a local, and a field of a
+///     temporary is read in it (_held). A Slice is copied: it is a view, the
+///     copy is two words, and it drops a `const` the binding may carry. A prvalue
 ///     receiver of `op in` is bound to a local first: the generator holds its
 ///     address for the whole loop. A C++ range is reached through its
 ///     address when it is an lvalue, keeping its cv so `begin()` is the one
@@ -965,6 +965,26 @@ pub class IterLowering derives ASTWriter<IterLowering> {
         return use
     }
 
+    /// The place `e` is the same object whatever the loop's body does: a
+    /// name, or fields of one with no `->`. A pointer or an index on the way
+    /// (`p->xs`, `a[i]`, `*p`) may be given another value by the body
+    priv fn _steady(self, e: *Expr?) -> bool {
+        var *x? = self.tu.strip_parens(e)
+        var *c? = dyn_cast_if_present<ChainExpr>(x)
+        if c == &null {
+            return isa_and_present<NamedIdentExpr>(x)
+        }
+
+        for var i: usize = 0; i < c->steps.size(); ++i {
+            var how = c->steps.get(i)->access_kind
+            if how != ChainExpr::AccessKind::Dot && how != ChainExpr::AccessKind::ColonColon {
+                return false
+            }
+        }
+
+        return self.synth.pure_each_time(c) && (c->base == &null || self._steady(c->base))
+    }
+
     priv fn _array(self, n: *RangedForStmt, pre: *ListBuilder<*Stmt>) -> *Stmt {
         var at     = n->range
         var *elem? = n->iter_elem
@@ -984,20 +1004,25 @@ pub class IterLowering derives ASTWriter<IterLowering> {
         // a runtime array that is no bare name (a row) is held by its view
         var base: *Expr? = null
         // (a value parameter is a constant, so no lvalue, but read in place too)
-        if unwrap!(n->iterable)->is_lvalue() && LowerSynth::pure(n->iterable)
-            || LowerSynth::rereadable_place(n->iterable) {
+        var place = unwrap!(n->iterable)->is_lvalue()
+        if place && self._steady(n->iterable)
+            || !place && LowerSynth::rereadable_place(n->iterable) {
             base = n->iterable
-        } else if unwrap!(n->iterable)->is_lvalue() && !fa->runtime_extent {
+        } else if place && !fa->runtime_extent {
+            // a reference, so a const array stays one
             var *pa = self._local(
                 pre,
                 at,
                 "pa",
-                self.sc->types->pointer(arr),
-                self.synth.addr_of(unwrap!(n->iterable)),
+                peel_ref(unwrap!(n->iterable)->type_),
+                n->iterable,
             )
 
+            // an array of atomics keeps its const too, which _local drops
+            pa->type_     = peel_ref(unwrap!(n->iterable)->type_)
+            pa->place_ref = true
             self._header(pa, n->iterable)
-            base = self._deref(self._use(pa, at), arr)
+            base = self._use(pa, at)
         } else {
             base = self._use(self._held(pre, at, unwrap!(n->iterable)), at)
         }
@@ -1832,25 +1857,9 @@ pub class IterLowering derives ASTWriter<IterLowering> {
     /// pure path, and a list of them, creates none.
     priv fn _header(self, vd: *VariableDecl, src: *Expr?) {
         var *x? = self.tu.strip_parens(src)
-        if x == &null || LowerSynth::pure(x) {
-            return
+        if x != &null && !self.synth.pure_each_time(x) {
+            vd->header_scope = true
         }
-
-        var *l? = dyn_cast<ListLiteralExpr>(x)
-        if l != &null {
-            var plain = true
-            for var i: usize = 0; i < l->elements.size(); ++i {
-                if !LowerSynth::pure(l->elements[i]) {
-                    plain = false
-                }
-            }
-
-            if plain {
-                return
-            }
-        }
-
-        vd->header_scope = true
     }
 
     priv fn _use(self, vd: *VariableDecl?, at: SourceRange) -> *Expr {

@@ -45,6 +45,7 @@ import AST::ExprFacts::{
     callee_decl,
     ffi_runtime_array,
     past_expansion,
+    reads_noexcept_fn,
     runtime_array_of,
     strip_parens,
     strip_unsafe,
@@ -76,6 +77,7 @@ import AST::Node::Casting::{
     isa_and_present,
 }
 import AST::Node::Declarations::{
+    ClassDecl,
     FieldDecl,
     FunctionDecl,
     InterfaceDecl,
@@ -187,9 +189,14 @@ extend EmitIR {
                 )
             }
 
-            self._cg->out()->spell(n->range, "(&")
+            var to: *Type? = null
+            if pt != &null {
+                to = pt->pointee
+            }
+
+            self._cg->out()->spell(n->range, "(" + Speller::address_open(to))
             self._call_inner(n)
-            self._cg->out()->spell(n->range, ")")
+            self._cg->out()->spell(n->range, Speller::address_close(to) + ")")
             return
         }
 
@@ -1412,8 +1419,7 @@ extend EmitIR {
         var arrow = last->access_kind == ChainExpr::AccessKind::Arrow
         var lv    = "static_cast<__kairo_R&>(__kairo_r)"
         var fw    = "static_cast<__kairo_R&&>(__kairo_r)"
-        var obj = if (arrow) => (lv.copy() + ".operator->()")
-                  else => ("__builtin_addressof(" + lv + ")")
+        var obj = if (arrow) => (lv.copy() + ".operator->()") else => (LowerTargets::address_of(lv))
         var sep = if (arrow) => ("->") else => "."
         self._cg->out()->unanchored(true)
         self._cg->out()->spell(
@@ -1423,7 +1429,7 @@ extend EmitIR {
 
         // A pointer is the bound type itself, or is read through by `.`.
         if !arrow {
-            self._bound_tries(n, "__builtin_addressof(" + lv + ")")
+            self._bound_tries(n, LowerTargets::address_of(lv))
         }
 
         self._bound_tries(n, lv)
@@ -1557,7 +1563,9 @@ extend EmitIR {
         var fa_r = ", static_cast<decltype(__kairo_a)&&>(__kairo_a)...)"
         // the result is a temporary: it lives to the end of the call's
         // full-expression, as the view `v.get(i)` reads through does
-        var addr = "([](auto&& __kairo_v) { return __builtin_addressof(__kairo_v); })("
+        var addr = "([](auto&& __kairo_v) { return " + LowerTargets::address_of(
+            "__kairo_v",
+        ) + "; })("
         var mine = obj.copy() + sep + nm + fa
         var s    = "if constexpr (requires { " + mine + "; }) { return " + mine + "; } "
         for var i: usize = 0; i < qs.size(); ++i {
@@ -2220,7 +2228,19 @@ extend EmitIR {
             return ca
         }
 
-        if f == &null || p == &null || !p->cxx_alias_ptr || p->is_self || p->is_pack {
+        if f == &null || p == &null || p->is_self || p->is_pack {
+            return ""
+        }
+
+        // a reference to a `noexcept` pointer binds the pointer cast to its type
+        if p->cxx_noexcept_fn
+            && !p->cxx_alias_ptr
+            && p->type_ != &null
+            && !unwrap!(p->type_)->is_dependent() {
+            return "__remove_cvref(" + Speller::cxx_param_spelling(f, p) + ")"
+        }
+
+        if !p->cxx_alias_ptr {
             return ""
         }
 
@@ -2234,8 +2254,28 @@ extend EmitIR {
     /// `long` is i32 on Windows. An argument converted to that Kairo type is
     /// spelled as the twin, and C++ could call another overload than the one
     /// OverloadResolution took, such as a template `(T, T)`, or find the call
-    /// ambiguous
+    /// ambiguous.
+    /// So is the pointer handed to a Kairo method whose class has bases: a C++
+    /// base's overload that takes a `noexcept` one stays visible beside it
+    /// (InterfaceEmitter::_base_usings), and C++ would prefer it for a
+    /// `noexcept` function
     priv fn _c_alias_spelling(self, f: *FunctionDecl?, p: *ParamDecl?, a: *Expr?) -> string {
+        if f != &null
+            && p != &null
+            && a != &null
+            && p->mode == ParamMode::Value
+            && !p->is_self
+            && !p->is_pack {
+            var *cd? = dyn_cast_if_present<ClassDecl>(Speller::member_owner(f))
+            if cd != &null
+                && cd->derives_list.size() > 0
+                && !decl_is_imported(f)
+                && self._is_raw_fn(p->type_)
+                && !unwrap!(p->type_)->is_dependent() {
+                return self._spell._type(p->type_)
+            }
+        }
+
         // A clang builtin has one signature (and spells size_t `__size_t`,
         // which names nothing in the TU).
         if f == &null
@@ -2284,6 +2324,16 @@ extend EmitIR {
                       inst: *InstanceEntry?,
                       f:    *FunctionDecl?,
                       k:    usize) {
+        // C++ deduces a template's `noexcept` parameter from a pointer that says so
+        if p != &null
+            && p->cxx_noexcept_fn
+            && f != &null
+            && f->generic_params.size() > 0
+            && reads_noexcept_fn(a) {
+            self.emit(a)
+            return
+        }
+
         var open = self._c_alias_spelling(f, p, a)
         if open.size() > 0 {
             open = "static_cast<" + open + ">("
@@ -2597,11 +2647,17 @@ extend EmitIR {
 
         self._cg->out()->spell(
             a->range,
-            open + "*::" + LowerTargets::array_record_ptr() + "(&(",
+            open + "*::" + LowerTargets::array_record_ptr() + "(" + Speller::address_open(
+                x->type_,
+            ) + "(",
         )
 
         self.emit(x)
-        self._cg->out()->spell(a->range, ")))")
+        self._cg->out()->spell(
+            a->range,
+            ")" + Speller::address_close(x->type_) + "))",
+        )
+
         return true
     }
 

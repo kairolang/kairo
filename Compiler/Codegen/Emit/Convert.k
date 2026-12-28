@@ -1737,13 +1737,14 @@ extend EmitIR {
         // ListLiteralLowering's FullExpr slice relies on. Sema's SC082E
         // (reject_temp_array_view) keeps such a view out of every position
         // that outlives the full-expression.
-        var temp          = is_temporary(e)
-        var open:  string = if (temp) => ("(+(") else => "(&("
-        var close: string = if (temp) => (")") else => ")[0]"
+        var temp = is_temporary(e)
+        var open: string = if (temp) => ("(+(")
+                           else => "(" + Speller::address_open(fa->element) + "("
+        var close: string = if (temp) => (")") else => ")[0]" + Speller::address_close(fa->element)
         // an element that is itself an array is viewed as its record
         // (Speller::array_view_over)
         if isa_and_present<FixedArrayType>(canon_unqual(fa->element->canonical)) {
-            open = "(::" + LowerTargets::array_record_ptr() + (if (temp) => ("(+(") else => "(&(")
+            open  = "(::" + LowerTargets::array_record_ptr() + open
             close = close + ")"
         }
 

@@ -410,7 +410,7 @@ extend EmitIR {
             at,
             "[[maybe_unused]] ::" + LowerTargets::gen_at() + "<" + et + "> " + self._local_name(
                 vd,
-            ) + "{" + LowerTargets::clang_addressof() + "(" + cur + ")};",
+            ) + "{" + LowerTargets::address_of(cur) + "};",
         )
 
         var sd = self._ef_depth
@@ -429,7 +429,9 @@ extend EmitIR {
         var outer_arg    = self._push_arg.copy()
         self._push_call = c
         var ge = "::" + LowerTargets::gen_each() + "<" + et + ">"
-        self._push_arg = "" + ge + "{&" + ge + "::template th<decltype(" + pb + ")>, " + LowerTargets::clang_addressof() + "(" + pb + ")}"
+        self._push_arg = "" + ge + "{&" + ge + "::template th<decltype(" + pb + ")>, " + LowerTargets::address_of(
+            pb,
+        ) + "}"
         self.emit(unwrap!(vd->init))
         if self._push_call != &null {
             self._ice(

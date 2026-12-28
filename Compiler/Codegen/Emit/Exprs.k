@@ -1140,9 +1140,10 @@ extend EmitIR {
 
                     s += nm + " = " + mv
                 } case CaptureMode::Ptr {
-                    s += nm + " = &" + place
+                    s += nm + " = " + Speller::address_of(self._binding_type(unwrap!(d)), place)
                 } case CaptureMode::ConstPtr {
-                    var src = if (via) => (place) else => "&" + place
+                    var src = if (via) => (place)
+                              else => Speller::address_of(self._binding_type(unwrap!(d)), place)
                     s += nm + " = static_cast<" + self._spell.const_pointer(
                         self._binding_type(unwrap!(d)),
                     ) + ">(" + src + ")"
@@ -1181,7 +1182,7 @@ extend EmitIR {
     }
 
     /// The captured binding's type as declared, canonical.
-    priv fn _binding_type(self, d: *Decl) -> *Type? {
+    prot fn _binding_type(self, d: *Decl) -> *Type? {
         var t:  *Type? = null
         var *p?        = dyn_cast<ParamDecl>(d)
         if p != &null {
@@ -1248,7 +1249,9 @@ extend EmitIR {
             if il != &null && Speller::is_array_record(cast<PointerType>(unwrap!(c))->pointee) {
                 s->spell(
                     n->range,
-                    "(::" + LowerTargets::array_record_ptr() + "(&(::new (",
+                    "(::" + LowerTargets::array_record_ptr() + "(" + Speller::address_open(
+                        cast<PointerType>(unwrap!(c))->pointee,
+                    ) + "(::new (",
                 )
 
                 self.emit(unwrap!(n->storage))
@@ -1258,7 +1261,11 @@ extend EmitIR {
                 )
 
                 self._init_list(unwrap!(il), true)
-                s->spell(n->range, "})->v))")
+                s->spell(
+                    n->range,
+                    "})->v" + Speller::address_close(cast<PointerType>(unwrap!(c))->pointee) + "))",
+                )
+
                 return
             }
 
@@ -1534,11 +1541,15 @@ extend EmitIR {
                     )
                 }
 
-                self._cg->out()->spell(n->range, "new (&")
+                self._cg->out()->spell(
+                    n->range,
+                    "new (" + LowerTargets::address_open(),
+                )
+
                 self.emit(unwrap!(n->slot))
                 self._cg->out()->spell(
                     n->range,
-                    "." + LowerTargets::raw_box_member() + ") ::" + LowerTargets::raw_box() + "<" + self._spell._type(
+                    "." + LowerTargets::raw_box_member() + ")) ::" + LowerTargets::raw_box() + "<" + self._spell._type(
                         unwrap!(n->slot)->type_,
                     ) + ">{",
                 )

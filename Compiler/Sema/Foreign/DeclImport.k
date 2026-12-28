@@ -2113,6 +2113,10 @@ pub class DeclImport {
                 var        *kv = cast<Declarations::VariableDecl>(kd)
                 kv->type_     = ti->_import(v->getType())
                 kv->is_thread = v->getTLSKind() != clang::VarDecl::TLS_None
+                kv->cxx_noexcept_value = TypeImport::is_noexcept_fn(
+                    v->getType(),
+                )
+
                 if kv->is_thread {
                     var unsafe *def = v->getInitializingDeclaration()
                     if def != &null
@@ -2128,6 +2132,10 @@ pub class DeclImport {
                 var        *kf = cast<Declarations::FieldDecl>(kd)
                 kf->type_      = ti->_import(f->getType())
                 kf->is_mutable = f->isMutable()
+                kf->cxx_noexcept_value = TypeImport::is_noexcept_fn(
+                    f->getType(),
+                )
+
                 self._alias_field(t, f, kf, ti)
             } case clang::Decl::EnumConstant { // value: EmitIR spells the enumerator by name.
 
@@ -3213,6 +3221,7 @@ pub class DeclImport {
             kp->cxx_int_alias   = ti->is_int_alias(p->getType())
             kp->cxx_float_alias = ti->is_float_alias(p->getType())
             kp->cxx_alias_ptr   = ti->is_alias_indirect(p->getType())
+            kp->cxx_noexcept_fn = TypeImport::is_noexcept_fn(ptype)
             spells.push(ti->param_spelling(p->getType()))
             params.push(kp)
             idx += 1
@@ -3231,6 +3240,7 @@ pub class DeclImport {
         var rt = fd->getReturnType()
         kf->cxx_return_spelling = ti->spelling(rt)
         kf->cxx_alias_return    = ti->spelled_otherwise(rt)
+        kf->cxx_noexcept_value  = TypeImport::is_noexcept_fn(rt)
         if rt->isVoidType() || is_ctor || is_dtor {
             kf->return_type = &null
         } else {

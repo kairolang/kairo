@@ -52,7 +52,9 @@ import AST::DeclFacts::{
 }
 import AST::ExprFacts::{
     callee_decl,
+    reads_noexcept_fn,
     runtime_array_of,
+    strip_unsafe,
     value_arms_of,
 }
 import AST::Node::Base::{
@@ -1765,6 +1767,29 @@ pub class Conversion {
         }
 
         return r
+    }
+
+    /// C++ types `e`, a value of the raw function type `t`, as a pointer to a
+    /// `noexcept` function: its Kairo type says `@unwind(never)`, it names a
+    /// function that is spelled `noexcept` or is a closure of one, or a header
+    /// declares what it reads or calls so
+    fn cxx_noexcept_value(self, e: *Expr?, t: *FunctionPointerType) -> bool {
+        if t->is_noexcept {
+            return true
+        }
+
+        var *x? = strip_unsafe(e)
+        if x == &null {
+            return false
+        }
+
+        if isa<Expressions::ClosureExpr>(x) {
+            return !self.sc->unwind_all_on()
+        }
+
+        var *f? = dyn_cast_if_present<FunctionDecl>(self.tu.name_decl(x))
+        return if (f != &null) => (self.spelled_noexcept(unwrap!(f)))
+               else => reads_noexcept_fn(x)
     }
 
     /// How `e`, of type `from`, goes to `to` where the types alone do not

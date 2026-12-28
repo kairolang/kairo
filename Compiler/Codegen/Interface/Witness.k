@@ -551,11 +551,13 @@ pub class EmitWitness {
         // runs the witness over it and returns what it finishes with.
         var *hm? = self._hash_requirement(p->iface)
         var *hp? = if (hm != &null) => (self._hasher_param(hm)) else => &null
-        var body = "return " + w + "::hash(&v);"
+        var body = "return " + w + "::hash(" + LowerTargets::address_of("v") + ");"
         if hp != &null {
             body = self._spell->_type(
                 hp->type_,
-            ) + " h(0); " + w + "::hash(&v, h); return static_cast<" + LowerTargets::cxx_size_t() + ">(h." + LowerTargets::hasher_finish() + "());"
+            ) + " h(0); " + w + "::hash(" + LowerTargets::address_of(
+                "v",
+            ) + ", h); return static_cast<" + LowerTargets::cxx_size_t() + ">(h." + LowerTargets::hasher_finish() + "());"
         }
 
         self._cg->out()->spell(
@@ -1740,11 +1742,13 @@ pub class EmitWitness {
             return self._spell->array_view_over(view, r, unwrap!(fa))
         }
 
-        return "&static_cast<" + view + " const&>(" + self._spell->array_view_over(
-            view,
-            "*" + r,
-            unwrap!(fa),
-        ) + ")"
+        return LowerTargets::address_of(
+            "static_cast<" + view + " const&>(" + self._spell->array_view_over(
+                view,
+                "*" + r,
+                unwrap!(fa),
+            ) + ")",
+        )
     }
 
     /// Witness `w` of `row` is a member of the slice view an array conformer

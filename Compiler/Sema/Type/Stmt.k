@@ -3554,7 +3554,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
                          rf:   *Statements::RangedForStmt? = null) -> *Type? {
         var cands: [*Decl]
         self.dyn()->ml.lookup(
-            self.dyn()->tu.strip_nullable(t),
+            t,
             DeclName::op_name(TokenKind::KwIn, TokenKind::TkUnknown),
             &cands,
         )
@@ -3613,7 +3613,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
         // them), and its `T` is the extension's, which member_through does
         // not reach.
         var none:   [ArgInfo]
-        var recv:   *Type?    = canon_unqual(self.dyn()->tu.strip_nullable(t))
+        var recv:   *Type?    = canon_unqual(t)
         var *qrecv?           = recv
         // const to its `op in`: a const binding, a `const` parameter, a field
         // reached through `const self`, a `const T&`
@@ -3724,7 +3724,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
         // `string` a real `op in` without a compiler change and without the
         // gate in FeatureGateCheck (SC116E) refusing it. Asked only of a
         // record: an array (above), a pointer or a builtin has no members.
-        if self.dyn()->tu.record_decl(self.dyn()->tu.strip_nullable(t)) != &null {
+        if self.dyn()->tu.record_decl(t) != &null {
             var was   = at->is_poisoned()
             var *own? = self._iter_own_op(at, t, kind, _op, inst, rf)
             if own != &null {
@@ -4509,6 +4509,17 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
         }
 
         var it: *Type? = self.dyn()->type_of(n->iterable, &null)
+
+        // The loop reads the iterable's value (Compiler/Spec/Nullables.md#narrowed-reads).
+        // A pack is no one value: its elements may be nullable
+        var reads_nullable = it != &null
+            && self.dyn()->tu.type_pack_ref(n->iterable) == &null
+            && self.dyn()->tu.nullable_inner(self.dyn()->ml.peel_ref(it)) != &null
+
+        if reads_nullable {
+            it = self.dyn()->require_value(n->iterable)
+        }
+
         var elem: *Type? = if (it != &null) => (self.iter_elem_type(unwrap!(n->iterable), it, n)) else => &null
         if it == &null {
             self._instance_range(n)
@@ -4587,6 +4598,11 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
         // the head's state joined with each `break`.
         self.dyn()->flow.loop_enter(n->body, &null)
         self.dyn()->flow.still_bound(n->iterable)
+        // A value read out of a nullable once ('unwrap!(x)') is not asked again
+        if reads_nullable && it != &null {
+            self.dyn()->flow.read_at_head(unwrap!(n->iterable))
+        }
+
         var head = null_env_copy(self.dyn()->flow.env)
         if !is_null_addr(n->body) {
             if n->iter_kind == Statements::IterKind::Pack {
@@ -4597,6 +4613,10 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
             if n->iter_kind == Statements::IterKind::Pack {
                 self.dyn()->sc->pack_loops.pop()
             }
+        }
+
+        if reads_nullable && it != &null {
+            self.dyn()->flow.read_again(unwrap!(n->iterable))
         }
 
         self.dyn()->flow.env = self.dyn()->flow.loop_leave(&head)
@@ -5095,7 +5115,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
     priv fn _has_const_iter_form(self, t: *Type?) -> bool {
         var cands: [*Decl]
         self.dyn()->ml.lookup(
-            self.dyn()->tu.strip_nullable(self.dyn()->tu.as_value(t)),
+            self.dyn()->tu.as_value(t),
             DeclName::op_name(TokenKind::KwIn, TokenKind::TkUnknown),
             &cands,
         )

@@ -123,7 +123,7 @@ fn main() -> i32 {
 // CXX: [a =(__k_s_a.live = false, static_cast< ::{{.*}}::Res &&>(__k_s_a.s.v))]
 // CXX-LABEL: void by_pointer() noexcept {
 // CXX-NOT: __kairo_ul
-// CXX: [a = & a]
+// CXX: [a = __builtin_addressof(a)]
 
 // REQUIRES: clang
 // RUN: rm -rf %t.d %t.o2.d

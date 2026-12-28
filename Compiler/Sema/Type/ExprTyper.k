@@ -1539,6 +1539,25 @@ pub class ExprTyper
         return e->type_
     }
 
+    /// `read_value` for a consumer that takes no `T?` at all (the iterable
+    /// of a `for`, the right side of `in`, a subscript's base): what is still
+    /// nullable after it (`f()`, `p->xs`, a checked `(T?)?`) is refused too,
+    /// since no later rule reports it
+    fn require_value(self, e: *Expr?) -> *Type? {
+        if e == &null || e->is_poisoned() {
+            return &null
+        }
+
+        var *written? = e->type_
+        var *t?       = self.read_value(e)
+        if t == &null || self.tu.nullable_inner(self.ml.peel_ref(t)) == &null {
+            return t
+        }
+
+        self.flow.refuse_still_nullable(e, t != written)
+        return &null
+    }
+
     /// `a` and `b` are one type in every instance of the body being
     /// typed: spelled alike, or two types it knows only by their bounds
     /// (`T`, `J::Item`) that a `requires __builtin_is_same` of the
@@ -2618,7 +2637,19 @@ pub class ExprTyper
             if found != &null && (gen || plain) {
                 var *had? = NameLookup::representative(pick)
                 if had != NameLookup::representative(f) {
-                    return &null
+                    // C++ overloads of one Kairo type, by `noexcept` alone:
+                    // the target is the type of the one that asks for none
+                    if ft != found || gen || !decl_is_imported(f) || !decl_is_imported(had) {
+                        return &null
+                    }
+
+                    if ExprTyper::_takes_noexcept(f) {
+                        continue
+                    }
+
+                    if !ExprTyper::_takes_noexcept(cast<FunctionDecl>(unwrap!(had))) {
+                        return &null
+                    }
                 }
             }
 
@@ -2632,6 +2663,16 @@ pub class ExprTyper
         }
 
         return found
+    }
+
+    priv static fn _takes_noexcept(f: *FunctionDecl) -> bool {
+        for var i: usize = 0; i < f->params.size(); ++i {
+            if f->params[i]->cxx_noexcept_fn {
+                return true
+            }
+        }
+
+        return false
     }
 
     /// `e` is a callable every candidate of which is a method: it needs an

@@ -24,7 +24,7 @@ fn main() -> i32 {
 // CXX:      friend struct::generic_pattern::__kairo_ext_Wrap__of_generic_upattern__Box_l_u_ukairo_uft0_g;
 // CXX:      template<class T> static T unbox(const::generic_pattern::Wrap< ::generic_pattern::Box<T>> * self) noexcept;
 // CXX:      template<class T> inline T __kairo_ext_Wrap__of_generic_upattern__Box_l_u_ukairo_uft0_g::unbox(const::generic_pattern::Wrap< ::generic_pattern::Box<T>> * self) noexcept {
-// CXX:      return::generic_pattern::__kairo_ext_Wrap__of_generic_upattern__Box_l_u_ukairo_uft0_g::unbox<signed int>((& w));
+// CXX:      return::generic_pattern::__kairo_ext_Wrap__of_generic_upattern__Box_l_u_ukairo_uft0_g::unbox<signed int>((__builtin_addressof(w)));
 // CXX:      template signed int({{ *}}::generic_pattern::__kairo_ext_Wrap__of_generic_upattern__Box_l_u_ukairo_uft0_g::unbox<signed int>)(const::generic_pattern::Wrap< ::generic_pattern::Box<signed int>> *);
 
 // REQUIRES: clang

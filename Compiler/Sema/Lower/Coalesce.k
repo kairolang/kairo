@@ -34,7 +34,7 @@
 ///
 ///     The operand appears twice in the expansion, so it must be evaluated
 ///     once (SequenceLowering's rule). A place (`x`, `o.cache`, `p->c`:
-///     LowerSynth::pure) is read twice. Anything else (a call, a
+///     LowerSynth::rereadable_place) is read twice. Anything else (a call, a
 ///     moved value, a nested expansion) is bound first to a `__kairo_coalK`
 ///     local in a statement expression, and the then-arm MOVES the value out
 ///     of it: CopyMoveLowering ran before this pass and never saw the

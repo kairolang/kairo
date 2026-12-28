@@ -362,9 +362,9 @@ fn main() -> i32 {
 // CXX: ::{{.*}}::Res a = ::{{.*}}::Res(13);
 // CXX-LABEL: void assign_dead() noexcept {
 // CXX-NOT: __kill
-// CXX: ( ::new(static_cast<void *>(& __k_s_a.s.v), ::__kairo_ulp {
+// CXX: ( ::new(static_cast<void *>(__builtin_addressof(__k_s_a.s.v)), ::__kairo_ulp {
 // CXX-LABEL: void assign_maybe(bool c) noexcept {
-// CXX: (__k_s_a.__kill(), ::new(static_cast<void *>(& __k_s_a.s.v), ::__kairo_ulp {
+// CXX: (__k_s_a.__kill(), ::new(static_cast<void *>(__builtin_addressof(__k_s_a.s.v)), ::__kairo_ulp {
 // CXX-LABEL: void self_assign() noexcept {
 // CXX: ::{{.*}}::Res a = ::{{.*}}::Res(24);
 // CXX-LABEL: void named_arg() noexcept {

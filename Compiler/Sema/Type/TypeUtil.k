@@ -597,6 +597,9 @@ pub class TypeUtil {
     pub var paths: *RecordPaths? = null
     /// Set by str_plain: no imported alias, only the type's own spelling.
     priv var _plain: bool = false
+    /// Set by addr_name on a function type: `fn(i32)`, as a field's own text
+    /// has it, not a diagnostic's `fn (i32)`
+    priv var _closed_fn: bool = false
 
     fn TypeUtil(self) { }
 
@@ -4713,7 +4716,11 @@ pub class TypeUtil {
     /// spell it here, so they agree.
     pub fn addr_name(self, v: *Type?) -> string {
         var *p? = self.pointee(v)
-        return self.str_plain(if (p != &null) => (p) else => v)
+        var *n? = if (p != &null) => (p) else => v
+        self._closed_fn = n != &null && isa_and_present<Types::FunctionPointerType>(canon_unqual(n))
+        var s = self.str_plain(n)
+        self._closed_fn = false
+        return s
     }
 
     /// str() for a text that is compared, kept in a fact or written into
@@ -4915,7 +4922,9 @@ pub class TypeUtil {
                 var s      = self.str(inner)
                 if isa_and_present<Types::NullableType>(canon_unqual(inner))
                     || s.starts_with("fn (")
-                    || s.starts_with("unsafe fn (") {
+                    || s.starts_with("fn(")
+                    || s.starts_with("unsafe fn (")
+                    || s.starts_with("unsafe fn(") {
                     return "(" + s + ")?"
                 }
 
@@ -5120,7 +5129,8 @@ pub class TypeUtil {
                 var *f = cast<Types::FunctionPointerType>(t)
                 // A convention implies raw, so its type is written without
                 // `unsafe`: `fn (u64) @preserve_most -> u64`.
-                var s = if (f->is_raw && f->call_conv == 0) => ("unsafe fn (") else => "fn ("
+                var s: string = if (f->is_raw && f->call_conv == 0) => ("unsafe fn") else => "fn"
+                s += if (self._closed_fn) => ("(") else => " ("
                 if f->is_noexcept {
                     s = LangAttrs::at(
                         LangAttrs::unwind(),

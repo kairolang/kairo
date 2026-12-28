@@ -78,7 +78,7 @@ fn main() -> i32 {
 // the libc++ version's declaration.
 // RUN: { %kairo %s --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
 // CXX:      signed int sum(const{{ ?}}::std::vector<int, ::std::allocator<int>> & v) noexcept {
-// CXX:      auto __kairo_rng{{[0-9]+}} =((& v));
+// CXX:      auto __kairo_rng{{[0-9]+}} =((__builtin_addressof(v)));
 // CXX-NEXT: auto __kairo_it{{[0-9]+}} =((* __kairo_rng{{[0-9]+}}).begin());
 // CXX-NEXT: auto __kairo_end{{[0-9]+}} =((* __kairo_rng{{[0-9]+}}).end());
 // CXX-NEXT: while((!({{.*}}__kairo_it{{[0-9]+}}{{.*}} == {{.*}}__kairo_end{{[0-9]+}}{{.*}}))) {

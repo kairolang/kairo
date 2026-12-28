@@ -61,5 +61,5 @@
 // CHECK:       define {{[^(]*}}[2 x i64] @{{[^(]*}}11parse_smallE
 // CHECK-NOT:   sret
 
-// CHECK:       declare preserve_mostcc {{.*}}promote_{{.*}} #[[COLD:[0-9]+]]
+// CHECK:       declare protected preserve_mostcc {{.*}}promote_{{.*}} #[[COLD:[0-9]+]]
 // CHECK:       attributes #[[COLD]] = { cold

@@ -56,7 +56,7 @@ fn main() -> i32 {
 // IR-DAG: ::size_of_a<A>()
 // IR-DAG: HasF_witness<A>::template f<B>()
 // IR-DAG: return( ::__kairo_nopanic(), A::template f<B>());
-// IR-DAG: HasF_witness<T>::template m<B>((& x))
+// IR-DAG: HasF_witness<T>::template m<B>((__builtin_addressof(x)))
 // IR-DAG: return( ::__kairo_nopanic(), x.template m<B>());
 // IR-DAG: G<A>::template f<B>()
 // IR-DAG: static_assert({{ ?}}::{{.*}}::small<A>(),

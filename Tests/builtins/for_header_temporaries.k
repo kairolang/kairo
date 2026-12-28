@@ -37,8 +37,8 @@ fn main() -> i32 {
 // CHECK-LABEL: count_lines() noexcept {
 // CHECK:       string __kairo_ord[[R:[0-9]+]] ={{ ?}}::for_header_temporaries::make_heap();
 // CHECK-NEXT:  auto __kairo_pb{{[0-9]+}} =
-// CHECK:       lines((& __kairo_ord[[R]]),
+// CHECK:       lines((__builtin_addressof(__kairo_ord[[R]])),
 // CHECK-LABEL: count_pieces() noexcept {
 // CHECK:       char32_t __kairo_ord[[P:[0-9]+]] = U';';
 // CHECK-NEXT:  auto __kairo_pb{{[0-9]+}} =
-// CHECK:       split<char32_t>((& src), __kairo_ord[[P]],
+// CHECK:       split<char32_t>((__builtin_addressof(src)), __kairo_ord[[P]],

@@ -178,8 +178,9 @@ pub class SysCache {
     /// `share_dir` is a miss: the share's registry.toml names the hash of
     /// every input, so a rebuilt share changes the key the entry was built
     /// for. "" for `share_dir` skips the check (SDK-staged entries have no
-    /// share). Without a stamp a hand-made entry is served, and one that ksys
-    /// built is a miss: 0.3.3 and older wrote none, for their own libc and LLVM
+    /// share). Without a stamp an entry made by hand is served, wherever its
+    /// root comes from, and a root that ksys built into this cache is a miss:
+    /// 0.3.3 and older wrote none, for their own libc and LLVM
     pub fn lookup_current(self, const name: string, const share_dir: string) -> string {
         var dir = self.lookup(name)
         if dir.is_empty() || share_dir.is_empty() {
@@ -191,7 +192,10 @@ pub class SysCache {
             if LinkText::trim(stamp) != SysCache::_share_id(share_dir) {
                 return ""
             }
-        } else if LinkFS::is_file(f"{dir}/{SysCache::record_name()}") {
+        } else if LinkFS::is_file(f"{dir}/{SysCache::record_name()}")
+            && LinkFS::real(LinkFS::parent(dir)) == LinkFS::real(
+                f"{self.root}/sysroots",
+            ) {
             return ""
         }
 

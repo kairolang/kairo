@@ -303,7 +303,7 @@ extend EmitIR {
             if (!b->is_discard) && b->decl != &null {
                 var nm = self._local_name(b->decl)
                 if b->shorthand.has(BindingShorthand::Pointer) {
-                    ptr = "auto* " + nm + " = " + LowerTargets::clang_addressof() + "(" + el + ");"
+                    ptr = "auto* " + nm + " = " + LowerTargets::address_of(el) + ";"
                 } else {
                     head = "auto " + nm
                 }

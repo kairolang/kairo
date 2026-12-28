@@ -368,15 +368,29 @@ pub class FormatRule {
     /// prints the struct's fields, `Name { a: 1, b: "x" }` in declared order,
     /// each as its own hole would in its `?` form (InterfaceEmitter::_fmt_fields):
     /// when every stored field prints (_field_prints). Otherwise, and for a
-    /// class, a union, an ADT payload or a tuple, the address prints. A field whose
+    /// class, a union or an ADT payload, the address prints. A field whose
     /// type is a generic body's is the instance's, as a deferred hole is.
-    /// `miss` as in `conversion`, for a field's type.
+    /// A tuple prints its elements, `(1, "x")`, whatever they are: one that
+    /// has no text prints its address. `miss` as in `conversion`, for a
+    /// field's or an element's type
     fn prints_fields(self, v: *Type, miss: *(*ConformanceRow?)) -> bool {
         var *sd? = dyn_cast_if_present<StructDecl>(
             NameLookup::representative(
                 self.tu->pattern_of(self.tu->record_decl(v)), // an instance lists no fields
             ),
         )
+
+        if sd != &null && sd->tuple_arity > 0 {
+            var elems = self.tu->tuple_elems(v)
+            for var i: usize = 0; i < elems.size() && *miss == &null; ++i {
+                var *x? = self.tu->as_value(elems[i])
+                if x != &null {
+                    self._field_prints(unwrap!(x), miss) // discard
+                }
+            }
+
+            return *miss == &null
+        }
 
         if sd == &null
             || sd->is_implicit

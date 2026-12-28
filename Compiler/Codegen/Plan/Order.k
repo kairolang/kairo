@@ -21,13 +21,11 @@ ffi "c++" import "llvm/ADT/SmallVector.h"
 
 import AST::DeclFacts
 import AST::Kind::DeclKind::DeclKind
-import AST::Kind::TypeKind::TypeKind
 import AST::Node::Base::{
     Decl,
     Type,
 }
 import AST::Node::CanonicalNodes::{
-    QualifiedType,
     RecordType,
     canon_unqual,
 }
@@ -41,7 +39,6 @@ import AST::Node::Casting::{
 import AST::Node::Declarations
 import AST::Node::Types::{
     FixedArrayType,
-    FunctionPointerType,
     PointerType,
     TypeExpr,
 }
@@ -913,7 +910,7 @@ extend EmitPlan {
                 var sargs           = DeclFacts::decl_spec_args(d)
                 for var k: usize = 0; k < sargs.size(); ++k {
                     if !is_null_addr(sargs[k]) {
-                        self._templates_named(sargs[k]->canonical, &named, 0)
+                        Speller::templates_named(sargs[k]->canonical, &named, 0)
                     }
                 }
 
@@ -957,61 +954,6 @@ extend EmitPlan {
                 moved   = true
                 break
             }
-        }
-    }
-
-    /// The record templates `t` names at any depth, into `out`: a record's
-    /// own, its outer's and its arguments', through a qualifier, a pointer,
-    /// an array's element, a function pointer's signature and a `T?`'s
-    /// record. A canonical tuple or `[T]` is its builtin record, so it is
-    /// a record here too.
-    priv fn _templates_named(self, t: *Type?, out: *[*Decl?], depth: u32) {
-        if t == &null || depth > 32 {
-            return
-        }
-
-        var *c? = t->canonical
-        if c == &null {
-            c = t
-        }
-
-        match c->kind {
-            case TypeKind::RecordType {
-                var *r = cast<RecordType>(c)
-                out->push(Speller::template_of(r->decl))
-                self._templates_named(r->outer, out, depth + 1)
-                for var i: usize = 0; i < r->args.size(); ++i {
-                    self._templates_named(*r->args.get(i), out, depth + 1)
-                }
-            } case TypeKind::QualifiedType {
-                self._templates_named(
-                    cast<QualifiedType>(c)->inner,
-                    out,
-                    depth + 1,
-                )
-            } case TypeKind::PointerType {
-                self._templates_named(
-                    cast<PointerType>(c)->pointee,
-                    out,
-                    depth + 1,
-                )
-            } case TypeKind::NullableType {
-                self._templates_named(self._nullable_record(c), out, depth + 1)
-            } case TypeKind::FixedArrayType {
-                self._templates_named(
-                    cast<FixedArrayType>(c)->element,
-                    out,
-                    depth + 1,
-                )
-            } case TypeKind::FunctionPointerType {
-                var *f = cast<FunctionPointerType>(c)
-                for var i: usize = 0; i < f->params.size(); ++i {
-                    self._templates_named(f->params[i], out, depth + 1)
-                }
-
-                self._templates_named(f->return_type, out, depth + 1)
-            }
-            default { }
         }
     }
 

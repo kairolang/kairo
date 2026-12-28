@@ -333,7 +333,50 @@ pub class TypeImport {
         }
 
         TypeImport::_tpl_discriminator(d, &buf)
+        TypeImport::_noexcept_discriminator(d, &buf)
         return buf
+    }
+
+    /// A function's USR leaves out the `noexcept` of a function pointer it
+    /// takes, by which C++ overloads it: `f(int (*)(int))` and `f(int (*)(int)
+    /// noexcept)` have one USR, and the registry would read the second as a
+    /// redeclaration of the first. The places of such parameters go on the end.
+    /// A C function has no overload, and its USR no parameters
+    priv static fn _noexcept_discriminator(d:          unsafe *const clang::Decl,
+                                           @inout buf: llvm::SmallString<128>) {
+        var unsafe *fd = llvm::dyn_cast<clang::FunctionDecl>(d)
+        if fd == &null {
+            var unsafe *ftd = llvm::dyn_cast<clang::FunctionTemplateDecl>(d)
+            if ftd == &null {
+                return
+            }
+
+            fd = ftd->getTemplatedDecl()
+        }
+
+        for var i: u32 = 0; i < fd->getNumParams(); ++i {
+            if TypeImport::is_noexcept_fn(fd->getParamDecl(i)->getType()) && !fd->isExternC() {
+                buf.append(kairo::sref(f"@N{i}"))
+            }
+        }
+    }
+
+    /// `qt` is a pointer to a `noexcept` function, or a reference to one
+    static fn is_noexcept_fn(qt: clang::QualType) -> bool {
+        var unsafe *pt = qt.getNonReferenceType()->getAs<clang::PointerType>()
+        if pt == &null {
+            return false
+        }
+
+        var unsafe *f = pt->getPointeeType()->getAs<clang::FunctionProtoType>()
+        return f != &null && TypeImport::_says_noexcept(f)
+    }
+
+    priv static fn _says_noexcept(f: unsafe *const clang::FunctionProtoType) -> bool {
+        var es = f->getExceptionSpecType()
+        return es == clang::EST_BasicNoexcept
+            || es == clang::EST_NoexceptTrue
+            || es == clang::EST_DynamicNone
     }
 
     /// A function template's USR leaves out what C++ overloads it by
@@ -1721,10 +1764,7 @@ pub class TypeImport {
             return false
         }
 
-        var es = f->getExceptionSpecType()
-        if es == clang::EST_BasicNoexcept
-            || es == clang::EST_NoexceptTrue
-            || es == clang::EST_DynamicNone {
+        if TypeImport::_says_noexcept(f) {
             return true
         }
 

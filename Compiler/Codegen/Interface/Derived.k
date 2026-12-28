@@ -540,7 +540,7 @@ extend InterfaceEmitter {
         }
     }
 
-    /// ` { if (this != &o) { this->X::~X(); ::new (static_cast<void*>(this))
+    /// ` { if (this != address of o) { this->X::~X(); ::new (static_cast<void*>(this))
     /// X(o); } return *this; }` (`static_cast<X&&>(o)` from a `@move`
     /// constructor). Nothing on self-assignment: destroying first would
     /// leave nothing to build from. The destructor call is qualified, so it
@@ -559,7 +559,9 @@ extend InterfaceEmitter {
                   else => "o"
         var place = if (x->is_constexpr()) => ("::std::" + LowerTargets::cx_construct_at() + "(this, " + src + ");")
                     else => ("::new (static_cast<void*>(this)) " + nm + "(" + src + ");")
-        return " { if (this != &o) { this->" + nm + "::~" + nm + "(); " + place + " } return *this; }"
+        return " { if (this != " + LowerTargets::address_of(
+            "o",
+        ) + ") { this->" + nm + "::~" + nm + "(); " + place + " } return *this; }"
     }
 
     /// What a Constrained `op =` asks of an instance: every by-value field
@@ -853,7 +855,9 @@ extend InterfaceEmitter {
         )
 
         self._cg->out()->brk()
-        var s = "template <class H, class... R> union " + pu + "<H, R...> { H " + hd + "; " + pu + "<R...> " + rs + "; " + pu + "() noexcept {} " + "template <class F> " + pu + "(" + vt + "<0>, F&& f) noexcept : " + hd + "(static_cast<F&&>(f)()) {} " + "template <" + u + " K, class F> requires (K > 0) " + pu + "(" + vt + "<K>, F&& f) noexcept : " + rs + "(" + vt + "<K - 1>{}, static_cast<F&&>(f)) {} " + pu + "(const " + pu + "&) requires " + tc + " = default; " + pu + "(const " + pu + "&) noexcept requires (!" + tc + ") {} " + pu + "(" + pu + "&&) requires " + tc + " = default; " + pu + "(" + pu + "&&) noexcept requires (!" + tc + ") {} " + pu + "& operator=(const " + pu + "&) requires " + tc + " = default; " + pu + "& operator=(" + pu + "&&) requires " + tc + " = default; " + "~" + pu + "() requires " + td + " = default; " + "~" + pu + "() noexcept requires (!" + td + ") {} " + "template <" + u + " K> auto& " + get + "() noexcept { if constexpr (K == 0) { return " + hd + "; } else { return " + rs + ".template " + get + "<K - 1>(); } } " + "template <" + u + " K> const auto& " + get + "() const noexcept { if constexpr (K == 0) { return " + hd + "; } else { return " + rs + ".template " + get + "<K - 1>(); } } " + "void " + ds + "(" + u + " k) noexcept { if (k == 0) { " + hd + ".~H(); } else { " + rs + "." + ds + "(k - 1); } } " + "template <class O> void " + cf + "(" + u + " k, O&& o) noexcept { if (k == 0) { new (&" + hd + ") H(static_cast<O&&>(o)." + hd + "); } " + "else { " + rs + "." + cf + "(k - 1, static_cast<O&&>(o)." + rs + "); } } };"
+        var s = "template <class H, class... R> union " + pu + "<H, R...> { H " + hd + "; " + pu + "<R...> " + rs + "; " + pu + "() noexcept {} " + "template <class F> " + pu + "(" + vt + "<0>, F&& f) noexcept : " + hd + "(static_cast<F&&>(f)()) {} " + "template <" + u + " K, class F> requires (K > 0) " + pu + "(" + vt + "<K>, F&& f) noexcept : " + rs + "(" + vt + "<K - 1>{}, static_cast<F&&>(f)) {} " + pu + "(const " + pu + "&) requires " + tc + " = default; " + pu + "(const " + pu + "&) noexcept requires (!" + tc + ") {} " + pu + "(" + pu + "&&) requires " + tc + " = default; " + pu + "(" + pu + "&&) noexcept requires (!" + tc + ") {} " + pu + "& operator=(const " + pu + "&) requires " + tc + " = default; " + pu + "& operator=(" + pu + "&&) requires " + tc + " = default; " + "~" + pu + "() requires " + td + " = default; " + "~" + pu + "() noexcept requires (!" + td + ") {} " + "template <" + u + " K> auto& " + get + "() noexcept { if constexpr (K == 0) { return " + hd + "; } else { return " + rs + ".template " + get + "<K - 1>(); } } " + "template <" + u + " K> const auto& " + get + "() const noexcept { if constexpr (K == 0) { return " + hd + "; } else { return " + rs + ".template " + get + "<K - 1>(); } } " + "void " + ds + "(" + u + " k) noexcept { if (k == 0) { " + hd + ".~H(); } else { " + rs + "." + ds + "(k - 1); } } " + "template <class O> void " + cf + "(" + u + " k, O&& o) noexcept { if (k == 0) { new (" + LowerTargets::address_of(
+            hd,
+        ) + ") H(static_cast<O&&>(o)." + hd + "); } " + "else { " + rs + "." + cf + "(k - 1, static_cast<O&&>(o)." + rs + "); } } };"
         self._cg->out()->spell(at, s)
         self._cg->out()->brk()
     }

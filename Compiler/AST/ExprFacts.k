@@ -24,6 +24,7 @@
 
 import AST::ASTSupport::FrozenList
 import AST::DeclFacts::{
+    decl_noexcept_value,
     is_global_storage,
     peel_ref,
 }
@@ -306,11 +307,7 @@ pub fn if_of_lvalues(e: *Expr?, join: *Type?, any_const: *bool) -> bool {
 
 fn lvalue_arm(arm: *Expr?, join: *Type?, any_const: *bool) -> bool {
     var *y? = strip_parens(arm)
-    if y == &null || y->type_ == &null {
-        return false
-    }
-
-    if canon_unqual(peel_ref(y->type_)) != canon_unqual(peel_ref(join)) {
+    if y == &null || y->type_ == &null || _arm_converts(y, join) {
         return false
     }
 
@@ -542,11 +539,13 @@ pub fn written_root(e: *Expr?) -> *Expr? {
 }
 
 /// `e` is a temporary at the backend: a prvalue or a member of one. An
-/// if-expression is a `?:`, an lvalue only while every arm is one, and a
-/// `!` arm is a lambda call, a prvalue. A view of a temporary array lives to
-/// the end of the full-expression and no longer.
-pub fn is_temporary(e_in: *Expr?) -> bool {
-    var *e? = strip_parens(e_in)
+/// if-expression is a `?:`, an lvalue only while every arm is one of its
+/// type: a `T` beside a `T?` converts, which makes a `T?`, and a `!` arm is
+/// a lambda call, a prvalue. A view of a temporary array lives to the end of
+/// the full-expression and no longer. `unsafe e` is the object `e` is, which
+/// `through_unsafe` asks for; to a check it is the value it is typed as
+pub fn is_temporary(e_in: *Expr?, through_unsafe: bool = false) -> bool {
+    var *e? = if (through_unsafe) => (strip_unsafe(e_in)) else => (strip_parens(e_in))
     if e == &null {
         return false
     }
@@ -556,12 +555,13 @@ pub fn is_temporary(e_in: *Expr?) -> bool {
         return e->is_rvalue() || e->is_xvalue()
     }
 
-    if _temporary_arm(n->then_expr) || _temporary_arm(n->else_expr) {
+    if _temporary_arm(n->then_expr, n->type_, through_unsafe)
+        || _temporary_arm(n->else_expr, n->type_, through_unsafe) {
         return true
     }
 
     for var i: usize = 0; i < n->else_ifs.size(); ++i {
-        if _temporary_arm(n->else_ifs.get(i)->body) {
+        if _temporary_arm(n->else_ifs.get(i)->body, n->type_, through_unsafe) {
             return true
         }
     }
@@ -569,20 +569,39 @@ pub fn is_temporary(e_in: *Expr?) -> bool {
     return false
 }
 
-priv fn _temporary_arm(e: *Expr?) -> bool {
+/// The arm `e` of an `if` of type `join` is another type, so what the `if`
+/// gives is made from it
+priv fn _arm_converts(e: *Expr, join: *Type?) -> bool {
+    return e->type_ != &null
+        && join != &null
+        && canon_unqual(peel_ref(e->type_)) != canon_unqual(peel_ref(join))
+}
+
+priv fn _temporary_arm(e: *Expr?, join: *Type?, through_unsafe: bool) -> bool {
     if e == &null {
         return false
     }
 
+    if _arm_converts(unwrap!(e), join) {
+        return true
+    }
+
     var *t? = dyn_cast_if_present<BuiltinType>(canon_unqual(e->type_))
-    return (t != &null && t->builtin == BuiltinKind::Never) || is_temporary(e)
+    return (t != &null && t->builtin == BuiltinKind::Never) || is_temporary(e, through_unsafe)
 }
 
 /// The category of a field step `st`, read off the object it is a field
 /// of (`obj`, a value): a member of a temporary (`g().v`, `S{v: 1}.v`) is an
 /// xvalue, as in C++. Through `->` the object is the pointee, an lvalue
-/// whatever the pointer was; a static field named through a type is one too.
+/// whatever the pointer was; a static field named through a type is one too,
+/// and so is a C++ reference member, which names the object it refers to.
+/// `st` has its type (resolved_type)
 pub fn field_category(st: *ChainExpr::Step, obj: Expr::ValueCategory) -> Expr::ValueCategory {
+    var *t? = if (st->resolved_type != &null) => (unwrap!(st->resolved_type)->canonical) else => &null
+    if peel_ref(t) != t {
+        return Expr::ValueCategory::LValue
+    }
+
     if st->access_kind == ChainExpr::AccessKind::Arrow
         || st->access_kind == ChainExpr::AccessKind::QuestionArrow
         || st->access_kind == ChainExpr::AccessKind::ColonColon
@@ -1174,6 +1193,28 @@ pub fn arg_place_or(list:       FrozenList<*Expr>,
 
     var at = arg_place(list, i, f, view)
     return if (at != usize::MAX) => at else => counted
+}
+
+/// `e` calls or reads what a header declares as a pointer to a `noexcept`
+/// function: a plain `unsafe fn` to Kairo, and to C++ a type of its own
+pub fn reads_noexcept_fn(e: *Expr?) -> bool {
+    var *x?    = strip_unsafe(e)
+    var *call? = dyn_cast_if_present<CallExpr>(x)
+    if call != &null {
+        return decl_noexcept_value(callee_decl(call))
+    }
+
+    var *id? = dyn_cast_if_present<NamedIdentExpr>(x)
+    if id != &null {
+        return decl_noexcept_value(id->resolved_decl)
+    }
+
+    var *ch? = dyn_cast_if_present<ChainExpr>(x)
+    return ch != &null
+        && ch->steps.size() > 0
+        && decl_noexcept_value(
+            ch->steps.get(ch->steps.size() - 1)->resolved_decl,
+        )
 }
 
 /// Per argument of `n`, a call of `f` by name with its arguments in the

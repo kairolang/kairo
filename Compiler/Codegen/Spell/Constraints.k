@@ -1578,6 +1578,15 @@ extend Speller {
     /// `typeof T == U` / `!=`: clang compares the two types, per instance in
     /// a template.
     fn type_cmp_text(self, b: *BinaryOperatorExpr, subst: *InstanceEntry? = null) -> string {
+        // Sema's answer for two known types, whose untaken branch it dropped:
+        // clang has one type for `usize` and `u64`, and for `*T` and
+        // `unsafe *T`, and would take that branch
+        if !self.names_dependent(b->type_cmp_lhs) && !self.names_dependent(b->type_cmp_rhs) {
+            var same = b->type_cmp_lhs == b->type_cmp_rhs
+            return if (same == (b->op_token.kind == TokenKind::OpEqualEqual)) => ("true")
+                   else => "false"
+        }
+
         var neg = if (b->op_token.kind != TokenKind::OpEqualEqual) => ("!") else => ""
         return neg + "__is_same(" + self._cmp_side(
             b->lhs,

@@ -111,6 +111,10 @@ pub class EmitOptions {
     /// function there may have a type that is not literal and need never be
     /// constant. Off for a written header, whose reader is not known
     pub var cxx23: bool = true
+    /// The text is a written header: the program that reads it may have the
+    /// library's objects in another image, a shared library
+    /// (Speller::header_copy)
+    pub var written: bool = false
     /// The C++ is compiled for the Microsoft C++ ABI (an `msvc`
     /// environment, with or without a version after it).
     pub var msvc: bool = false

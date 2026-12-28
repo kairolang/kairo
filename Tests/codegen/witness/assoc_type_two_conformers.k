@@ -49,7 +49,7 @@ fn main() -> i32 {
 // CXX-DAG: using Node = [[CXX_I64]];
 // CXX-DAG: template<> struct Graph_witness< ::assoc_type_two_conformers::Map> {
 // CXX-DAG: using Node = ::assoc_type_two_conformers::City;
-// CXX-DAG: typename::assoc_type_two_conformers::Graph_witness<G>::Node n = ::assoc_type_two_conformers::Graph_witness<G>::first((& g));
+// CXX-DAG: typename::assoc_type_two_conformers::Graph_witness<G>::Node n = ::assoc_type_two_conformers::Graph_witness<G>::first((__builtin_addressof(g)));
 
 // REQUIRES: clang
 // RUN: rm -rf %t.d

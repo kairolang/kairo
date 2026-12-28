@@ -479,7 +479,7 @@ extend EmitIR {
                 at,
                 "; __attribute__((cleanup(" + LowerTargets::union_local_run() + "))) ::" + LowerTargets::union_local_hook() + " " + LowerTargets::union_local_hook_var(
                     nm,
-                ) + "{&" + store + ", " + drop + "}",
+                ) + "{" + LowerTargets::address_of(store) + ", " + drop + "}",
             )
         }
 
@@ -881,9 +881,9 @@ extend EmitIR {
                 at,
                 "::" + LowerTargets::value_param_guard() + "<" + self._spell._type(
                     p->type_,
-                ) + "> " + LowerTargets::value_param_guard_var(
+                ) + "> " + LowerTargets::value_param_guard_var(nm) + "{" + LowerTargets::address_of(
                     nm,
-                ) + "{" + LowerTargets::clang_addressof() + "(" + nm + "), true};",
+                ) + ", true};",
             )
         }
     }
@@ -933,7 +933,9 @@ extend EmitIR {
         var *raw? = strip_parens(n->rhs)
         var *il?  = dyn_cast<InitListExpr>(n->rhs)
         var t     = ")"
-        var place = "::new (static_cast<void*>(&" + obj + "), ::" + LowerTargets::union_local_place() + "{}) "
+        var place = "::new (static_cast<void*>(" + LowerTargets::address_of(
+            obj,
+        ) + "), ::" + LowerTargets::union_local_place() + "{}) "
         if raw != &null && il == &null && raw_ordered(raw) {
             // no prvalue has its fields run in the order written: each is
             // built in the storage, under the flags _raw_temps declared
@@ -1374,8 +1376,9 @@ extend EmitIR {
         // `inline` (Compiler/Spec/Eval.md#eval-bindings): every TU that reads an eval binding
         // writes this same definition (EmitPlan::visible_eval_vars), since
         // an `extern const` is no constant expression to an importer.
-        var head        = if (n->is_eval()) => ("inline constexpr ") else => ""
-        var c:   *Type? = null
+        var head = if (n->is_eval()) => ("inline constexpr ")
+                   else => (if (self._spell.header_copy(n)) => ("inline ") else => "")
+        var c: *Type? = null
         if unwrap!(n->type_)->canonical != &null {
             c = canon_unqual(unwrap!(n->type_)->canonical)
         }

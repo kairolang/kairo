@@ -32,9 +32,9 @@ fn main() -> i32 {
 // CXX: class Box {
 // CXX: struct __kairo_ext_Point {
 // CXX: peek(const::point::Point * self, ::point::Box::Inner i) noexcept;
-// CXX: ::point::__kairo_ext_Point::sum((& p))
-// CXX: ::drawable::__kairo_ext_point__Point::draw((& p))
-// CXX: ::drawable::__kairo_ext_shape__Point::draw((& q))
+// CXX: ::point::__kairo_ext_Point::sum((__builtin_addressof(p)))
+// CXX: ::drawable::__kairo_ext_point__Point::draw((__builtin_addressof(p)))
+// CXX: ::drawable::__kairo_ext_shape__Point::draw((__builtin_addressof(q)))
 
 // REQUIRES: clang
 // RUN: rm -rf %t.d

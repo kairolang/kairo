@@ -1392,7 +1392,10 @@ extend EmitIR {
             // `[i32; 2]`'s pointer is `int (*self)[2]`: one type-specifier.
             pro += self._spell.type_specifier(
                 ext->target,
-            ) + "* " + LowerTargets::ext_receiver_name() + " = &" + LowerTargets::ext_self() + ";"
+            ) + "* " + LowerTargets::ext_receiver_name() + " = " + Speller::address_of(
+                ext->target,
+                LowerTargets::ext_self(),
+            ) + ";"
             self._cg->out()->spell(blk->range, pro)
         }
 

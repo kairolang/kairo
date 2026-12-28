@@ -91,7 +91,7 @@ fn main() -> i32 { caller(true); return 0 }
 // CXX: ::__kairo_fn<signed int({{.*}}C{{ ?}}&&)> call =
 // CXX-NEXT: call({{.*}}C(6));
 // CXX: s.put({{.*}}C(8));
-// CXX: __kairo_ext_Stack::add<{{.*}}C{{ ?}}>((& s), ::__kairo_pass<{{.*}}C{{ ?}}>({{.*}}C(10)));
+// CXX: __kairo_ext_Stack::add<{{.*}}C{{ ?}}>((__builtin_addressof(s)), ::__kairo_pass<{{.*}}C{{ ?}}>({{.*}}C(10)));
 // CXX: C h ={{.*}}own<{{.*}}C{{ ?}}>({{ ?}}::__kairo_pass<{{.*}}C{{ ?}}>({{.*}}C(9)));
 
 // REQUIRES: clang

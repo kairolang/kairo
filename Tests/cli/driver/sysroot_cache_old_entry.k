@@ -1,7 +1,8 @@
 // A cached sysroot that ksys built (it holds .kairo-sysroot.json) and that has no stamp comes
 // from 0.3.3 or older, which wrote none: another libc, and headers of another LLVM. It is a
 // miss, so an upgrade does not compile against it. The same entry with the stamp of this share
-// is served. sysroot_cache_share_stamp.k has the entry made by hand, which needs no stamp
+// is served, and so is a root that ksys built elsewhere and that is linked in by hand.
+// sysroot_cache_share_stamp.k has the entry whose root is made by hand, which needs no stamp
 
 fn main() -> i32 {
     return 0
@@ -26,3 +27,10 @@ fn main() -> i32 {
 // RUN: env KAIRO_SYSROOT_CACHE=%t/cache KAIRO_SYSROOT_SHARE=%t/share %kcc --target=aarch64-linux-gnu-glibc2.28 -### -c %s > %t/own.out 2>&1
 // RUN: %FileCheck %s --check-prefix=OWN < %t/own.out
 // OWN: -isysroot {{[^ ]*}}/cache/sysroots/k1
+//
+// RUN: rm %t/cache/by-name-share/aarch64-linux-gnu-glibc2.28 %t/cache/by-name/aarch64-linux-gnu-glibc2.28
+// RUN: mkdir %t/built && cp -r %t/cache/sysroots/k1 %t/built/mine
+// RUN: ln -s %t/built/mine %t/cache/by-name/aarch64-linux-gnu-glibc2.28
+// RUN: env KAIRO_SYSROOT_CACHE=%t/cache KAIRO_SYSROOT_SHARE=%t/share %kcc --target=aarch64-linux-gnu-glibc2.28 -### -c %s > %t/mine.out 2>&1
+// RUN: %FileCheck %s --check-prefix=MINE < %t/mine.out
+// MINE: -isysroot {{[^ ]*}}/built/mine

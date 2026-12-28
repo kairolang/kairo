@@ -750,6 +750,20 @@ pub fn decl_in_cxx_template(d: *Decl?) -> bool {
     return false
 }
 
+/// FFILinkage::cxx_noexcept_value of `d`; false for a kind without the mixin
+pub fn decl_noexcept_value(d: *Decl?) -> bool {
+    if d == &null {
+        return false
+    }
+
+    if isa<Declarations::FieldDecl>(d) {
+        return cast<Declarations::FieldDecl>(d)->cxx_noexcept_value
+    }
+
+    ffi_linkage_of!(d, return, ->cxx_noexcept_value)
+    return false
+}
+
 /// The clang decl behind an imported entity, as *void (this layer cannot
 /// name clang). Null on a Kairo-authored decl and on kinds without the mixin.
 pub fn decl_clang(d: *Decl?) -> unsafe *void {

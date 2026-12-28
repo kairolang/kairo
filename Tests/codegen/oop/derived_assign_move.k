@@ -30,7 +30,7 @@ fn main() -> i32 {
 // RUN: { %kairo %s --print-ir-no-deps -o /dev/null 2>/dev/null || true; } | %FileCheck %s --check-prefix=IR
 // IR: M( ::derived_assign_move::M && other) noexcept;
 // IR: M & operator =( ::derived_assign_move::M && o) noexcept {
-// IR-NEXT: if(this != & o) {
+// IR-NEXT: if(this != __builtin_addressof(o)) {
 // IR-NEXT: this->M::~M();
 // IR-NEXT: ::new(static_cast<void *>(this)) M(static_cast<M &&>(o));
 // RUN: rm -rf %t.d
