@@ -175,14 +175,15 @@ pub class ScopeTracker {
             take() // `::`
 
             // `module :: {` global scope
-            if src->peek(0).kind == TokenKind::OpLBrace {
+            if src->peek(src->past_breaks(0)).kind == TokenKind::OpLBrace {
                 self.push_global_scope(vis)
                 return // `{` consumed by the next _track_scope call
             }
 
             // `module ::Path {` absolute
             var path = self._consume_module_path_stream(src, take)
-            if path.segments.size() > 0 && src->peek(0).kind == TokenKind::OpLBrace {
+            if path.segments.size() > 0
+                && src->peek(src->past_breaks(0)).kind == TokenKind::OpLBrace {
                 self.push_absolute_scope(path, vis)
             }
 
@@ -190,7 +191,7 @@ pub class ScopeTracker {
         }
 
         // case: `module {` anonymous visibility block
-        if src->peek(0).kind == TokenKind::OpLBrace {
+        if src->peek(src->past_breaks(0)).kind == TokenKind::OpLBrace {
             self.push_visibility_scope(vis)
             return
         }
@@ -201,7 +202,7 @@ pub class ScopeTracker {
         }
 
         var path = self._consume_module_path_stream(src, take)
-        if path.segments.size() > 0 && src->peek(0).kind == TokenKind::OpLBrace {
+        if path.segments.size() > 0 && src->peek(src->past_breaks(0)).kind == TokenKind::OpLBrace {
             self.push_scope(path, vis)
         }
     }

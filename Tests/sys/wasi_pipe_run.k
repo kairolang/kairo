@@ -42,7 +42,7 @@ fn ring() panic(FsError!, SpawnError!) -> i32 {
     }
 
     // 5000 offered to the empty ring: it takes 4096 and is then full
-    var big = [u8]::with_len(5000)
+    var big = [u8]::with_size(5000)
     for var i: usize = 0; i < 5000; ++i {
         big[i] = at(i)
     }
@@ -55,7 +55,7 @@ fn ring() panic(FsError!, SpawnError!) -> i32 {
     }
 
     // 1000 out, then the last 904 in: they wrap past the ring's end
-    var chunk = [u8]::with_len(1000)
+    var chunk = [u8]::with_size(1000)
     var part: [u8;] = chunk
     if handle::read(p.read.raw(), &part) != 1000 || chunk[999] != at(999) { return 8 }
     const tail: [const u8;] = big[4096..5000]
@@ -126,7 +126,7 @@ fn polled() panic(NetError!, FsError!, SpawnError!) -> i32 {
     var ws = poll::Source()
     var wop = poll::Op()
     unsafe pl.attach(&ws, p.write.raw(), 3)
-    var full = [u8]::with_len(4096)
+    var full = [u8]::with_size(4096)
     if handle::write(p.write.raw(), full) != 4096 { return 26 }
     unsafe pl.submit_write(&ws, &wop, b"xyz", null)
     pl.wait(&got, 2000000)

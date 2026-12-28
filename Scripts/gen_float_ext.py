@@ -150,6 +150,20 @@ def bits_doc(t, u):
     return f'The encoding (bit {n} the sign).'
 
 
+# printed under f64's sqrt on the library page
+SQRT_EXAMPLE = '''
+    ///
+    /// \\example
+    /// ```kairo
+    /// import std::io::println
+    ///
+    /// fn main() {
+    ///     var x = 2.0
+    ///     println(f"{x.sqrt()} {(9.0).sqrt()}")   // 1.4142135623730951 3
+    /// }
+    /// ```'''
+
+
 def extend_block(t, d, indent):
     u = d['u']
     bits = d['bits'] if d['bits'] else F80_BITS
@@ -166,7 +180,7 @@ def extend_block(t, d, indent):
 
     /// The square root; sqrt(-0) is -0, other negatives NaN.
     ///
-    /// {d['sqrt_doc'][0].upper() + d['sqrt_doc'][1:]}.{nan_note}
+    /// {d['sqrt_doc'][0].upper() + d['sqrt_doc'][1:]}.{nan_note}{SQRT_EXAMPLE if t == 'f64' else ''}
     pub inline fn sqrt(const self) -> {t} {{
         {d['sqrt']}
     }}
@@ -416,7 +430,16 @@ def f8_block(t, d):
     # are exact (the sum spans under 53 bits for both formats), so the one
     # rounding is the narrowing.
     inf = f"var m = self.to_bits() & 0x7f\n        return {d['inf']}" if d['inf'] else 'return false'
-    return f'''extend {t} {{
+    return f'''extend {t} impl ToString {{
+    /// The text an f-string gives.
+    fn op as (const self) -> string {{
+        var b = FmtBuf()
+        {t.upper()}::from_bits(self.to_bits()).fmt_put_(&b, 0)
+        return b.finish()
+    }}
+}}
+
+extend {t} {{
     /// The encoding (bit 7 the sign).
     pub inline fn to_bits(const self) -> u8 {{
         return __builtin_bitcast<u8, {t}>(self)
@@ -513,7 +536,7 @@ def gen_f8():
 ///     Loaded with num/Float8.k, for the files that spell one of the types
 ///     (Preprocessor::_add_wide_floats).'''
     parts = [header('f8_ext.k', '   \\brief The methods of the 8-bit floats: `extend f8e4m3`, `extend f8e5m2`.', detail)]
-    parts.append('import base::intrinsics::*\nimport num::Float8::*\n')
+    parts.append('import base::intrinsics::*\nimport fmt::fmt_buf::FmtBuf\nimport num::Float8::*\nimport string::*\n')
     for t in ('f8e4m3', 'f8e5m2'):
         parts.append(f8_block(t, F8[t]))
         parts.append('')

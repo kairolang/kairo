@@ -126,7 +126,13 @@ extend EmitPlan {
         for var k: usize = 0; k < self.early.size(); ++k {
             var *x    = self.early[k]
             var first = self._early_needs(x)
-            var defs  = llvm::SmallVector<*Decl, 2>()
+            for var i = first; i < self._en.size() && self._en[i].item == x; ++i {
+                if self._en[i].kind == (3 as u8) {
+                    EarlyNeeds::_once(&self.early_decls, self._en[i].val)
+                }
+            }
+
+            var defs = llvm::SmallVector<*Decl, 2>()
             var want = if (isa<Declarations::VariableDecl>(x)) => (0 as u8) else => (1)
             for var i = first; i < self._en.size() && self._en[i].item == x; ++i {
                 if self._en[i].kind == (2 as u8) {
@@ -253,6 +259,10 @@ extend EmitPlan {
 
         for var i: usize = 0; i < n.recs.size(); ++i {
             self._en_add(x, 2 as u8, n.recs[i])
+        }
+
+        for var i: usize = 0; i < n.decls.size(); ++i {
+            self._en_add(x, 3 as u8, n.decls[i])
         }
 
         return start

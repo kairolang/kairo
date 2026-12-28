@@ -36,6 +36,7 @@ import AST::Context::InstantiationRegistry::Test as arena_heap_owners_test
 import Codegen::Plan::Homes::Test as homes_test
 import Command::FlagRegistry::Test as command_test
 import DocComment::Test as doc_comment_test
+import Driver::InputSet::Test as input_set_test
 import Interop::Clang::HeaderSetCache::Test as header_set_cache_test
 import Lexer::Lexer::Test as lexer_test
 import Location::SourceManager::Test as source_manager_test
@@ -45,6 +46,7 @@ import Memory::ArenaScope::Test as arena_scope_test
 import Memory::MappedFileBuffer::Test as mapped_file_buffer_test
 import Native::ClangTime::Test as clang_time_test
 import Native::HostCPU::Test as host_cpu_test
+import Resolution::ImportIndex::Test as import_index_test
 import Sema::Foreign::MacroConst::CEval::Test as macro_eval_test
 import Sema::Foreign::MacroConst::CLiteral::Test as macro_literal_test
 import Sema::Foreign::MacroConst::CTypeName::Test as macro_type_name_test
@@ -53,6 +55,7 @@ import Sema::Foreign::MacroConst::Flatten::Test as macro_flatten_test
 import Sema::Foreign::MacroConst::MacroSource::Test as macro_source_test
 import Support::FileIO::AtomicFile::Test as atomic_file_test
 import Support::TermRenderer::Test as term_renderer_test
+import Threading::PartitionQueue::Test as partition_queue_test
 import Threading::ThreadPool::Test as thread_pool_test
 import Tooling::ParseAPI::Test as parse_release_test
 import std::c_char
@@ -166,6 +169,7 @@ pub fn main(argc: i32, argv: unsafe *(unsafe *c_char)) -> i32 {
     runner.run("FlagRegistry", command_test)
     runner.run("TermRenderer", term_renderer_test)
     runner.run("AtomicFile", atomic_file_test)
+    runner.run("InputSet", input_set_test)
     runner.run("DocComment", doc_comment_test)
     runner.run("HostCPU", host_cpu_test)
     runner.run("ArenaScope", arena_scope_test)
@@ -176,11 +180,13 @@ pub fn main(argc: i32, argv: unsafe *(unsafe *c_char)) -> i32 {
     runner.run("Homes", homes_test)
     runner.run("HeaderSetCache", header_set_cache_test)
     runner.run("ParseRelease", parse_release_test)
+    runner.run("PartitionQueue", partition_queue_test)
     runner.run("MacroCTypes", macro_types_test)
     runner.run("MacroCLiteral", macro_literal_test)
     runner.run("MacroCTypeName", macro_type_name_test)
     runner.run("MacroCEval", macro_eval_test)
     runner.run("MacroFlatten", macro_flatten_test)
     runner.run("MacroSource", macro_source_test)
+    runner.run("ImportIndex", import_index_test)
     return runner.finish()
 }

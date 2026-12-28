@@ -69,6 +69,7 @@ import AST::Context::DeclContext::{
     DeclContext,
     DeclContextKind,
 }
+import AST::Context::DepLog::dep_log_current
 import AST::DeclFacts::{
     decl_extension_of,
     decl_generic_params,
@@ -82,11 +83,14 @@ import AST::ExprFacts::{
     CalleeOpt,
     bitcast_callee,
     callee_decl,
+    given_value,
     lane_form_callee,
     lane_query_of,
+    object_arg,
     runtime_array_of,
 }
 import AST::Kind::TypeKind::TypeKind
+import AST::LangItems::is_atomic_helper
 import AST::Mixin::Annotation::VisibilityKind
 import AST::Node::Base::{
     Decl,
@@ -123,6 +127,7 @@ import AST::Node::PrimaryExpressions::{
 import AST::Node::Statements::{
     ConditionalStmt,
     IndexedForStmt,
+    IterKind,
     LabeledStmt,
     PanicStmt,
     RangedForStmt,
@@ -144,6 +149,7 @@ import AST::VisibilityFacts::{
 }
 import AST::Visitor::RecursiveASTVisitor::RecursiveASTVisitor
 import Diagnostic::Code::DiagCode
+import Diagnostic::DiagBuilder::DiagBuilder
 import Diagnostic::NoteText::{
     declared_here,
     named_declared_here,
@@ -158,6 +164,7 @@ import Sema::Check::ConstEval::{
 import Sema::Check::ValueSlot::ValueSlot
 import Sema::SemaContext::SemaContext
 import Sema::Type::LaneRules::as_lane
+import Sema::Type::OverloadResolution::giving_arms_of
 import Sema::Type::Substitution::Substitution
 import Sema::Type::TypeUtil::TypeUtil
 import Support::FlagSet::FlagSet
@@ -561,9 +568,16 @@ pub class EvalUsageChecking derives RecursiveASTVisitor<EvalUsageChecking> {
     /// where the function's own locals and parameters are compile-time too.
     priv var _ctx:    u32 = 0
     priv var _ctx_fn: u32 = 0
+    /// The `if` of the `eval if` expression around the walk, or null.
+    priv var _eval_if: *Expressions::IfExpr? = null
     /// run-time reads already reported against an eval call: `sq(sq(a))`
     /// reports `a` once, at the outer call
     priv var _arg_reported: [*Expr]
+    /// In is_known. `_through` are the constants whose initializers the walk is in,
+    /// `_settled` those whose initializers it found known.
+    priv var _asked:   bool    = false
+    priv var _through: [*Decl]
+    priv var _settled: [*Decl]
 
     fn EvalUsageChecking(self, sc: *SemaContext) {
         self.sc = sc
@@ -871,6 +885,11 @@ pub class EvalUsageChecking derives RecursiveASTVisitor<EvalUsageChecking> {
 
     /// `eval e` is an eval context: C++ computes `e` in place.
     fn traverse_eval_expr(self, n: *Expressions::EvalExpr) -> *Expressions::EvalExpr {
+        var *outer? = self._eval_if
+        if isa<Expressions::IfExpr>(n->operand) {
+            self._eval_if = cast<Expressions::IfExpr>(n->operand)
+        }
+
         self._ctx += 1
         var *r = RecursiveASTVisitor<EvalUsageChecking>::traverse_eval_expr(
             self,
@@ -878,7 +897,29 @@ pub class EvalUsageChecking derives RecursiveASTVisitor<EvalUsageChecking> {
         )
 
         self._ctx -= 1
+        self._eval_if = outer
         return r
+    }
+
+    /// `at`, a run-time use that `b` reports, stands in an arm of an `eval if`
+    /// expression: the statement form takes it.
+    priv fn _note_statement_form(self, b: *DiagBuilder, at: SourceRange) {
+        if self._eval_if == &null {
+            return
+        }
+
+        var *f = unwrap!(self._eval_if)
+        for var i: usize = 0; i < f->arm_count(); ++i {
+            if f->arm_cond(i)->range.contains(at.start) {
+                return
+            }
+        }
+
+        b->note(
+            DiagCode(DiagID::SC189N),
+            f->range.start,
+            "an arm of an 'eval if' expression is computed at compile time; an 'eval if' statement decides only its condition then",
+        )->child_first(f->range)
     }
 
     /// An `eval` constant is its value: one with none (`eval K: i32`) would
@@ -1037,10 +1078,14 @@ pub class EvalUsageChecking derives RecursiveASTVisitor<EvalUsageChecking> {
         }
     }
 
-    /// `a`, the `i`-th argument of the eval call `f`, is a fixed array at a
+    /// `a`, the `i`-th argument of the call `c` of eval `f`, is a fixed array at a
     /// slice parameter: it is viewed through the library's Slice constructor
     /// (_slice_gap).
-    priv fn _array_view_arg(self, f: *Declarations::FunctionDecl, i: usize, a: *Expr) {
+    priv fn _array_view_arg(self,
+                            c: *Expressions::CallExpr,
+                            f: *Declarations::FunctionDecl,
+                            i: usize,
+                            a: *Expr) {
         if self.tu.slice_builds_at_compile_time()
             || a->type_ == &null
             || self.tu.viewable_array(a->type_) == &null {
@@ -1048,7 +1093,10 @@ pub class EvalUsageChecking derives RecursiveASTVisitor<EvalUsageChecking> {
         }
 
         var p = i
-        if f->params.size() > 0 && !is_null_addr(f->params[0]) && f->params[0]->is_self {
+        if f->params.size() > 0
+            && !is_null_addr(f->params[0])
+            && f->params[0]->is_self
+            && object_arg(c, f) == &null {
             p += 1
         }
 
@@ -1236,6 +1284,12 @@ pub class EvalUsageChecking derives RecursiveASTVisitor<EvalUsageChecking> {
             return
         }
 
+        // Nothing but the compile-time run itself reaches an atomic in it, so
+        // its methods are plain reads and writes there.
+        if is_atomic_helper(n->helper_call) {
+            return
+        }
+
         if self._compile_time(f) || self._eval_bitcast(n) {
             return
         }
@@ -1259,6 +1313,7 @@ pub class EvalUsageChecking derives RecursiveASTVisitor<EvalUsageChecking> {
             b.insert(f->range.start, "eval ", f"make '{nm}' an 'eval fn'")
         }
 
+        self._note_statement_form(&b, n->range)
         b.emit()
     }
 
@@ -1293,6 +1348,7 @@ pub class EvalUsageChecking derives RecursiveASTVisitor<EvalUsageChecking> {
                 named_declared_here(pn),
             )->child_first(d->range)
 
+            self._note_statement_form(&pb, e->range)
             pb.emit()
             return
         }
@@ -1340,6 +1396,7 @@ pub class EvalUsageChecking derives RecursiveASTVisitor<EvalUsageChecking> {
             b.fix(vd->storage_kw, "eval", f"declare '{nm}' as 'eval'")
         }
 
+        self._note_statement_form(&b, e->range)
         b.emit()
     }
 
@@ -1598,8 +1655,15 @@ pub class EvalUsageChecking derives RecursiveASTVisitor<EvalUsageChecking> {
 
     /// # eval for
 
+    /// An `eval for` whose elements are constants. Over a type pack only the
+    /// type of the element is known at compile time, so the loop has none of
+    /// the rules here, and in an `eval fn` it is an ordinary loop.
+    priv fn _over_constants(self, n: *RangedForStmt) -> bool {
+        return n->is_eval && n->iter_kind != IterKind::Pack && !self._in_eval_fn()
+    }
+
     fn traverse_ranged_for_stmt(self, n: *RangedForStmt) -> *RangedForStmt {
-        if !n->is_eval || self._in_eval_fn() {
+        if !self._over_constants(n) {
             return RecursiveASTVisitor<EvalUsageChecking>::traverse_ranged_for_stmt(
                 self,
                 n,
@@ -1647,7 +1711,7 @@ pub class EvalUsageChecking derives RecursiveASTVisitor<EvalUsageChecking> {
 
     fn visit_labeled_stmt(self, n: *LabeledStmt) -> bool {
         var *rf? = dyn_cast<RangedForStmt>(n->inner)
-        if rf == &null || !rf->is_eval || self._in_eval_fn() {
+        if rf == &null || !self._over_constants(unwrap!(rf)) {
             return true
         }
 
@@ -1851,6 +1915,12 @@ pub class EvalUsageChecking derives RecursiveASTVisitor<EvalUsageChecking> {
         )
     }
 
+    fn traverse_value_forms(self, f: *Expressions::InitField) {
+        self.sc->diag->push_suppress()
+        self.walk_value_forms(f)
+        self.sc->diag->pop_suppress()
+    }
+
     priv fn _extent_call(self, e: *Expr) -> bool {
         var extent: u64 = 0
         return ConstEval(self.sc).array_extent_call(e, &extent) != ArrayExtentCall::None
@@ -1865,30 +1935,27 @@ pub class EvalUsageChecking derives RecursiveASTVisitor<EvalUsageChecking> {
 
         var *f? = self._callee_fn(n)
         // An eval fn calling an eval fn views an array at a slice parameter the same way.
+        // An `eval(maybe) fn` also runs at run time, so there its arguments are
+        // checked as a run-time call's are.
         if self._ctx > 0 && f != &null && f->is_eval() {
             for var i: usize = 0; i < n->args.size(); ++i {
-                self._array_view_arg(f, i, n->args[i])
+                if self._maybe_on {
+                    self._compile_time_arg(f, n->args[i])
+                }
+
+                self._array_view_arg(n, f, i, n->args[i])
             }
         }
 
         // An eval call from run-time code is an immediate invocation: C++
         // evaluates its arguments at compile time, strings included.
         if self._ctx == 0 && f != &null && f->is_eval() {
-            var m     = ConstEvalStrings()
-            var fname = self.tu.decl_name(f)
+            var m = ConstEvalStrings()
             for var i: usize = 0; i < n->args.size(); ++i {
                 m.dispatch_expr(n->args[i])
                 self._slice_args(m.slices)
-                // an eval generator's arguments are its `eval for`'s (or SC190E's)
-                var bad: *Expr? = if (f->is_generator) => (&null)
-                                  else => self._first_runtime(n->args[i])
-                if bad != &null && self._run_time_var(unwrap!(bad)) && !(unwrap!(bad) in self._arg_reported) {
-                    self._arg_reported.push(unwrap!(bad))
-                    self._report_runtime(unwrap!(bad), f"an argument of eval function '{fname}'")
-                }
-
-                if bad == &null {
-                    self._array_view_arg(f, i, n->args[i])
+                if self._compile_time_arg(f, n->args[i]) {
+                    self._array_view_arg(n, f, i, n->args[i])
                 }
             }
         }
@@ -1920,6 +1987,30 @@ pub class EvalUsageChecking derives RecursiveASTVisitor<EvalUsageChecking> {
 
         b.emit()
         return true
+    }
+
+    /// SC192E for an argument of eval function `f` that reads a run-time value,
+    /// once per expression. False when any part of `a` is not eval-able.
+    priv fn _compile_time_arg(self, f: *Declarations::FunctionDecl, a: *Expr) -> bool {
+        // an eval generator's arguments are its `eval for`'s (or SC190E's)
+        if f->is_generator {
+            return true
+        }
+
+        var *bad? = self._first_runtime(a)
+        if bad == &null {
+            return true
+        }
+
+        if self._run_time_var(unwrap!(bad)) && !(unwrap!(bad) in self._arg_reported) {
+            self._arg_reported.push(unwrap!(bad))
+            self._report_runtime(
+                unwrap!(bad),
+                f"an argument of eval function '{self.tu.decl_name(f)}'",
+            )
+        }
+
+        return false
     }
 
     /// # eval if (a body's, left as `if constexpr`)
@@ -2042,6 +2133,45 @@ pub class EvalUsageChecking derives RecursiveASTVisitor<EvalUsageChecking> {
         return self._first_runtime(e) == &null
     }
 
+    /// Nothing `e` is worked out from is known only at run time: it is eval-able, or
+    /// it would be with `eval` for `const` on each name in it. Of a choice each arm
+    /// is that, whatever it chooses by.
+    fn is_known(self, e: *Expr?) -> bool {
+        self._asked = true
+        var ok = self._eval_able(e)
+        self._asked = false
+        return ok
+    }
+
+    /// The constant `d`, of initializer `init`, is_known, asked by is_known. One of
+    /// a header or of another file whose initializer is not at hand is known too:
+    /// what is not is its number.
+    priv fn _known_const(self, d: *Decl, init: *Expr?) -> bool {
+        // a constant that names itself is reported where it is declared
+        if !self._asked || d in self._through {
+            return false
+        }
+
+        if init == &null || d in self._settled {
+            return init != &null || decl_is_imported(d) || self._foreign(d)
+        }
+
+        // the reader's result changes with the text of the initializer
+        var unsafe *deps = dep_log_current()
+        if deps != &null {
+            deps->body(d as usize as u64)
+        }
+
+        self._through.push(d)
+        var ok = self._eval_able(init)
+        self._through.pop()
+        if ok {
+            self._settled.push(d)
+        }
+
+        return ok
+    }
+
     /// `bad` reads a parameter or a mutable variable, directly or as the
     /// base of a member path. Only those are reported against an eval call
     /// from run-time code: clang still folds a `const` local, an element or
@@ -2077,8 +2207,29 @@ pub class EvalUsageChecking derives RecursiveASTVisitor<EvalUsageChecking> {
             return &null
         }
 
+        if self._asked {
+            e = given_value(e, false)
+            var *t?            = dyn_cast_if_present<Expressions::StmtExpr>(e)
+            var arms: [*Expr?]
+            if t != &null {
+                return if (t->tried != &null) => (self._first_runtime(t->tried)) else => e
+            }
+
+            if giving_arms_of(unwrap!(e), &arms) {
+                for var i: usize = 0; i < arms.size(); ++i {
+                    // an arm that is a block of statements
+                    var *x? = if (arms[i] == &null) => (e) else => self._first_runtime(arms[i])
+                    if x != &null {
+                        return x
+                    }
+                }
+
+                return if (arms.size() > 0) => (&null) else => e
+            }
+        }
+
         // An f8 value is a run-time call even as a literal.
-        if self._wide_float(e->type_).size() > 0 {
+        if !self._asked && self._wide_float(e->type_).size() > 0 {
             return e
         }
 
@@ -2205,6 +2356,16 @@ pub class EvalUsageChecking derives RecursiveASTVisitor<EvalUsageChecking> {
                 }
             }
 
+            // a field of a constant is one
+            var *f? = dyn_cast_if_present<Declarations::FieldDecl>(d)
+            if self._asked
+                && f != &null
+                && !f->is_static()
+                && st->access_kind == ChainExpr::AccessKind::Dot
+                && ch->steps.size() == 1 {
+                return if (ch->base != &null) => (self._first_runtime(ch->base)) else => e
+            }
+
             return if (self._eval_decl(d)) => (&null) else => e
         }
 
@@ -2219,7 +2380,8 @@ pub class EvalUsageChecking derives RecursiveASTVisitor<EvalUsageChecking> {
 
         // A lane read is an eval operation on its vector.
         var *sub? = dyn_cast<Expressions::SubscriptExpr>(e)
-        if sub != &null && as_lane(sub->base->type_) != &null {
+        if sub != &null
+            && (as_lane(sub->base->type_) != &null || self._asked && sub->resolved_op == &null) {
             var *xb? = self._first_runtime(sub->base)
             return if (xb != &null) => (xb) else => self._first_runtime(sub->index)
         }
@@ -2274,8 +2436,12 @@ pub class EvalUsageChecking derives RecursiveASTVisitor<EvalUsageChecking> {
         var *vd? = dyn_cast<Declarations::VariableDecl>(d)
         if vd != &null {
             // An imported C++ `constexpr` variable: C++ computes it, as it
-            // does a `constexpr` function's call (_check_ctx_call).
-            if vd->is_eval() || vd->ffi_constexpr {
+            // does a `constexpr` function's call (_check_ctx_call). A static one
+            // is `const` by its type alone.
+            if vd->is_eval()
+                || vd->ffi_constexpr
+                || (vd->is_const() || decl_is_imported(d) && self.tu.has_const(vd->type_))
+                    && self._known_const(d, vd->init) {
                 return true
             }
 
@@ -2291,6 +2457,7 @@ pub class EvalUsageChecking derives RecursiveASTVisitor<EvalUsageChecking> {
         var *fd? = dyn_cast<Declarations::FieldDecl>(d)
         if fd != &null {
             return fd->is_eval()
+                || fd->is_static() && fd->is_const() && self._known_const(d, fd->init)
         }
 
         var *gp? = dyn_cast<Declarations::GenericParamDecl>(d)

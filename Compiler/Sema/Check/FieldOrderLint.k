@@ -82,6 +82,19 @@
 ///     on it. Unlike the warning, this holds in library code too, and the
 ///     ffi declarations are reached through `ffi` blocks and modules.
 ///
+///   \par A record C cannot take by value
+///     C passes a struct as its bytes. A record that is not relocatable
+///     (LifecycleFacts::relocatable: a destructor, a transfer constructor
+///     with a body or deleted, a virtual method, or a base or field with
+///     one) is passed by address, so as a parameter or the result of an
+///     `ffi "c"` function it is an error (SC516E). The same holds for the
+///     signature of a function pointer such a function takes or returns, and
+///     of a raw one in a field of an `ffi "c"` struct. A pointer, a
+///     reference and `@relocatable` are fine. The notes follow the fields
+///     and bases down to the declaration that decides.
+///     The Microsoft C++ ABI passes some `@relocatable` records by address
+///     too (no_c_value_form); they are refused on its targets.
+///
 ///   \par `@layout(c)`
 ///     A struct marked `@layout(c)` keeps declared order (the layout reads
 ///     the attribute), and each of its fields must be trivial, copied and
@@ -151,6 +164,7 @@ import AST::Node::Program::TopLevelKind
 import AST::Node::Statements::DeclStmt
 import AST::Node::Types::{
     FixedArrayType,
+    FunctionPointerType,
     PointerType,
     strip_nullables,
 }
@@ -171,7 +185,13 @@ import Optimize::FieldOrder::{
     field_order_pick,
     field_order_size,
 }
-import Sema::Check::ClassLifecycle::LifecycleTri
+import Sema::Check::ClassLifecycle::{
+    CValueAt,
+    LifecycleTri,
+    lifecycle_of,
+    no_c_value_form,
+    no_c_value_why,
+}
 import Sema::Resolve::NameLookup::NameLookup
 import Sema::SemaContext::SemaContext
 import Sema::Type::TypeUtil::TypeUtil
@@ -529,13 +549,30 @@ pub class FieldOrderLint {
                         p->range,
                         f"parameter '{TypeUtil(self.sc).decl_name(p)}' of {who} has type",
                     )
+
+                    self._no_value_form(
+                        p->type_,
+                        p->range,
+                        f"parameter '{TypeUtil(self.sc).decl_name(p)}' of {who} has type",
+                        CValueAt::Param,
+                    )
                 }
+
+                self._check_ffi_c_fn_ptr(p->type_, p->range, who)
             }
         }
 
         self._check_ffi_c_type(f->return_type)
         if f->return_type != &null && !TypeUtil(self.sc).is_void(unwrap!(f->return_type)->canonical) {
             self._zst_not_c(f->return_type, f->range, f"{who} returns")
+            self._no_value_form(
+                f->return_type,
+                f->range,
+                f"{who} returns",
+                CValueAt::Result,
+            )
+
+            self._check_ffi_c_fn_ptr(f->return_type, f->range, who)
         }
     }
 
@@ -549,6 +586,12 @@ pub class FieldOrderLint {
                     f->type_,
                     f->range,
                     f"field '{decl_name(f)}' of 'ffi \"c\"' struct '{decl_name(sd)}' has type",
+                )
+
+                self._check_ffi_c_fn_ptr(
+                    f->type_,
+                    f->range,
+                    f"'ffi \"c\"' struct '{decl_name(sd)}'",
                 )
             }
         }
@@ -574,32 +617,143 @@ pub class FieldOrderLint {
         b.emit()
     }
 
-    /// The struct `t` is, or points to through pointers and `?`: what an
-    /// `ffi "c"` signature hands C by value or by address. Null for any
-    /// other type.
-    priv fn _passed_struct(self, t: *Type?) -> *StructDecl? {
+    /// SC516E when `t`, written at `at`, is passed by address where C takes
+    /// a value: `lead` as for _zst_not_c. `t` may be a canonical type.
+    priv fn _no_value_form(self,
+                           t:          *Type?,
+                           at_in:      SourceRange,
+                           const lead: string,
+                           place:      CValueAt) {
+        if t == &null || !no_c_value_form(self.sc, unwrap!(t)->canonical, place) {
+            return
+        }
+
+        var at = if (unwrap!(t)->range.is_valid()) => (unwrap!(t)->range) else => at_in
+        self._report_no_value_form(unwrap!(t)->canonical, at, lead, place)
+    }
+
+    priv fn _report_no_value_form(self,
+                                  t:          *Type?,
+                                  at:         SourceRange,
+                                  const lead: string,
+                                  place:      CValueAt) {
+        var tu = TypeUtil(self.sc)
+        var ts = tu.str(t)
+        var b = self.sc->diag->report(
+            DiagID::SC516E,
+            at.start,
+            lead.copy() + f" '{ts}', which has no by-value form in the C ABI; use a pointer to it, or declare the function 'ffi \"c++\"'",
+        )
+
+        b.first(at)
+
+        // One note per level, down to the declaration that decides: 'Holds'
+        // for its field, then the field's type for its destructor. The bound
+        // is _reordered_in's.
+        var c:   *Type? = canon_unqual(t)
+        var cls: *Decl? = null            // a base, which has no type node.
+        var pos         = at
+        for var depth: u32 = 0; depth <= 64; ++depth {
+            var f = if (cls != &null) => (lifecycle_of(self.sc)->facts_of(cls)->copy())
+                    else => lifecycle_of(self.sc)->facts_of_type(c)
+            // The first is why it is here; below it only what a part passes on.
+            if f.relocatable != LifecycleTri::No && depth > 0 {
+                break
+            }
+
+            var name = if (cls != &null) => (decl_name(cls)) else => tu.str(c)
+            var *by? = f.not_relocatable_at
+            var rt: *RecordType? = if (cls != &null) => (&null)
+                                   else => (dyn_cast_if_present<RecordType>(c))
+            if by == &null && rt != &null && !tu.is_tuple(c) {
+                by = rt->decl
+            }
+
+            if by != &null {
+                var nt = decl_name_tok(by).range
+                pos = if (nt.is_valid()) => (nt) else => unwrap!(by)->range
+            }
+
+            b.note(
+                DiagCode(DiagID::SC516N),
+                pos.start,
+                f"'{name}' is not passed as its bytes: {no_c_value_why(self.sc, &f, place)}",
+            )->child_first(pos)
+
+            var *fd? = dyn_cast_if_present<FieldDecl>(f.not_relocatable_at)
+            if fd != &null && fd->type_ != &null {
+                cls = &null
+                c   = canon_unqual(unwrap!(fd->type_)->canonical)
+                continue
+            }
+
+            cls = dyn_cast_if_present<ClassDecl>(f.not_relocatable_at)
+            if cls == &null {
+                break
+            }
+        }
+
+        b.emit()
+    }
+
+    /// SC516E for each value parameter and the result of the raw function
+    /// pointer `t` is or points to: C calls through it, or is called. `who`
+    /// names the declaration `t` is written in, at `at`.
+    priv fn _check_ffi_c_fn_ptr(self, t: *Type?, at_in: SourceRange, const who: string) {
+        var *fp? = dyn_cast_if_present<FunctionPointerType>(self._passed(t))
+        if fp == &null || !fp->is_raw {
+            return
+        }
+
+        var at   = if (unwrap!(t)->range.is_valid()) => (unwrap!(t)->range) else => at_in
+        var what = f"the function pointer '{TypeUtil(self.sc).str(fp)}' of {who}"
+        for var i: usize = 0; i < fp->params.size(); ++i {
+            if fp->modes[i] == ParamMode::Value
+                && no_c_value_form(self.sc, fp->params[i], CValueAt::Param) {
+                self._report_no_value_form(
+                    fp->params[i],
+                    at,
+                    f"{what} takes",
+                    CValueAt::Param,
+                )
+            }
+        }
+
+        if no_c_value_form(self.sc, fp->return_type, CValueAt::Result) {
+            self._report_no_value_form(
+                fp->return_type,
+                at,
+                f"{what} returns",
+                CValueAt::Result,
+            )
+        }
+    }
+
+    /// What `t` is, or points to through pointers and `?`: what an
+    /// `ffi "c"` signature hands C by value or by address.
+    priv fn _passed(self, t: *Type?) -> *Type? {
         if t == &null {
             return &null
         }
 
-        var *cur? = unwrap!(t)->canonical
-        while cur != &null {
-            var *u?  = canon_unqual(strip_nullables(cur))
-            var *pt? = dyn_cast_if_present<PointerType>(u)
-            if pt != &null {
-                cur = pt->pointee
-                continue
-            }
-
-            var *rt? = dyn_cast_if_present<RecordType>(u)
-            if rt == &null {
-                return &null
-            }
-
-            return dyn_cast_if_present<StructDecl>(rt->decl)
+        var *cur? = canon_unqual(strip_nullables(unwrap!(t)->canonical))
+        var *pt?  = dyn_cast_if_present<PointerType>(cur)
+        while pt != &null {
+            cur = canon_unqual(strip_nullables(pt->pointee))
+            pt  = dyn_cast_if_present<PointerType>(cur)
         }
 
-        return &null
+        return cur
+    }
+
+    /// The struct _passed gives. Null for any other type.
+    priv fn _passed_struct(self, t: *Type?) -> *StructDecl? {
+        var *rt? = dyn_cast_if_present<RecordType>(self._passed(t))
+        if rt == &null {
+            return &null
+        }
+
+        return dyn_cast_if_present<StructDecl>(rt->decl)
     }
 
     priv fn _check_ffi_c_type(self, t: *Type?) {
@@ -628,7 +782,7 @@ pub class FieldOrderLint {
             msg = f"'{on}' holds '{nm}', which stores its fields in another order than it declares them, so '{on}' cannot cross an "
         }
 
-        msg.push_str("'ffi \"c\"' signature: C reads them in declared order")
+        msg.push_string("'ffi \"c\"' signature: C reads them in declared order")
         var b = self.sc->diag->report(DiagID::SC394E, at.start, msg)
 
         b.first(at)
@@ -874,10 +1028,10 @@ pub class FieldOrderLint {
         var list = ""
         for var i: usize = 0; i < order.size(); ++i {
             if i > 0 {
-                list.push_str(", ")
+                list.push_string(", ")
             }
 
-            list.push_str(self.sc->ctx->get_spelling(fields[order[i]]->name))
+            list.push_string(self.sc->ctx->get_spelling(fields[order[i]]->name))
         }
 
         return list

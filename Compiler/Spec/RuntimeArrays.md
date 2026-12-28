@@ -1,25 +1,15 @@
 # Runtime-sized arrays
 
-Document identifier: KS-TYP-0003
-
-Issue: 1.0-w01
-
-Date: 2026-12-23
-
-Quality state: draft
-
-Visibility: public
-
-Applicability: kairo 0.3.5 to 0.3.5, all targets
-
-Supersedes: none
-
-Author: D. Kartik,
-
-Kind: language
-
-Page code: RTA
-
+Document identifier: KS-TYP-0003  
+Issue: 1.0-w01  
+Date: 2026-12-23  
+Quality state: draft  
+Visibility: public  
+Applicability: kairo 0.3.5 to 0.3.5, all targets  
+Supersedes: none  
+Author: D. Kartik,  
+Kind: language  
+Page code: RTA  
 Status: partly implemented (kairo 0.3.5).
 
 ## 2 Scope
@@ -54,7 +44,7 @@ RTA-2 Any other length of an integer type makes the array runtime-sized, in the 
 
 a. A local, or a `const` or `@inout` parameter.
 
-b. A global, or a `static` or `thread` variable at file level or in a function, that has no initialiser.
+b. A global, or a `static` or `thread` variable at file level or in a function, that has no initializer.
 
 c. A row of a local array (see 3.5).
 
@@ -110,7 +100,7 @@ RATIONALE: The length of `a` cannot change.
 
 ### 3.2 Construction and destruction
 
-RTA-19 The program evaluates the length once, when the declaration runs, before the initialiser. A later write to a variable that the length read does not change the array.
+RTA-19 The program evaluates the length once, when the declaration runs, before the initializer. A later write to a variable that the length read does not change the array.
 
 RTA-20 For an array of rows, the program evaluates the outer length first.
 
@@ -133,9 +123,9 @@ RTA-24 The storage is released after the elements are destroyed.
 
 RTA-25 An array that is declared in a loop body is a new array in each iteration. Its storage does not outlive the iteration.
 
-RTA-26 With no initialiser, each element is default-initialised.
+RTA-26 With no initializer, each element is default-initialized.
 
-RTA-27 When `T` has no default, an array with no initialiser is unset, and a use of it is `SC179E`.
+RTA-27 When `T` has no default, an array with no initializer is unset, and a use of it is `SC179E`.
 
 RTA-28 A list literal whose count differs from a run-time length raises `ArraySizeError`, and so does a conversion with `as`.
 

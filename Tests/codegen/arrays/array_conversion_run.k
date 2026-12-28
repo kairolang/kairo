@@ -75,9 +75,9 @@ fn numbers(s: [i32;]) panic {
 
 fn strings(const h: *Holder) panic {
     var a = h->items.to_arr()
-    a[0].push_str("!")
+    a[0].push_string("!")
     var b: [string; 2] = h->items as [string; 2]
-    b[1].push_str("?")
+    b[1].push_string("?")
     println(f"{a[0]}{a[1]} {b[0]}{b[1]} {h->items[0]}{h->items[1]}")
 }
 

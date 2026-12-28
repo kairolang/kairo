@@ -14,11 +14,11 @@ class Log {
     pub var text: string
     fn add(self)
     fn op +=(self, const s: string) {
-        self.text.push_str(s)
+        self.text.push_string(s)
     }
 
     fn <U> put(self, u: U) -> usize {
-        self.text.push_str(
+        self.text.push_string(
             "generic method ......................................................",
         )
 
@@ -27,7 +27,7 @@ class Log {
 }
 
 fn Log::add(self) {
-    self.text.push_str(
+    self.text.push_string(
         "out of line ............................................................",
     )
 }
@@ -36,13 +36,13 @@ fn Log::add(self) {
 struct S {
     pub var text: string
     fn S(self) {
-        self.text.push_str(
+        self.text.push_string(
             "a struct constructor .................................................",
         )
     }
 
     fn op +=(self, const s: string) {
-        self.text.push_str(s)
+        self.text.push_string(s)
     }
 }
 
@@ -67,7 +67,7 @@ class Dog derives Animal {
             "the split derived constructor opens the arena after the frontier",
         )
 
-        self.text.push_str(
+        self.text.push_string(
             "a dog ..................................................................",
         )
     }
@@ -77,7 +77,7 @@ class Dog derives Animal {
 class Mover {
     pub var text: string
     fn Mover(self) {
-        self.text.push_str(
+        self.text.push_string(
             "a mover ...............................................................",
         )
     }

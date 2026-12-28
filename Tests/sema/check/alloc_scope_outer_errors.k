@@ -79,7 +79,7 @@ fn shapes() {
     var t = "abc".copy()
     var h = Holder()
     @allocator(Dual) {
-        t.push_str("def")
+        t.push_string("def")
         v[0] = 5
         t += "ghi"
         add_one(&v)
@@ -135,7 +135,7 @@ fn main() -> i32 { return 0 }
 // CHECK: alloc_scope_outer_errors.k:72:9: error [SC368E]: '[i32]' owns memory, and 'push', which is not 'const', is called on 'v' inside an allocator scope that 'v' outlives; a block allocated there comes from the scope's allocator, which may reuse its memory once the scope closes
 // CHECK: alloc_scope_outer_errors.k:70:5: note [SC368N]: 'v' is declared here, outside the allocator scope
 // CHECK: alloc_scope_outer_errors.k:71:5: note [SC368N]: the allocator scope opens here
-// CHECK: alloc_scope_outer_errors.k:82:9: error [SC368E]: 'string' owns memory, and 'push_str', which is not 'const', is called on 't' inside an allocator scope that 't' outlives; a block allocated there comes from the scope's allocator, which may reuse its memory once the scope closes
+// CHECK: alloc_scope_outer_errors.k:82:9: error [SC368E]: 'string' owns memory, and 'push_string', which is not 'const', is called on 't' inside an allocator scope that 't' outlives; a block allocated there comes from the scope's allocator, which may reuse its memory once the scope closes
 // CHECK: alloc_scope_outer_errors.k:79:5: note [SC368N]: 't' is declared here, outside the allocator scope
 // CHECK: alloc_scope_outer_errors.k:81:5: note [SC368N]: the allocator scope opens here
 // CHECK: alloc_scope_outer_errors.k:83:9: error [SC368E]: '[i32]' owns memory, and 'op []=', which is not 'const', writes an element of 'v' inside an allocator scope that 'v' outlives; a block allocated there comes from the scope's allocator, which may reuse its memory once the scope closes

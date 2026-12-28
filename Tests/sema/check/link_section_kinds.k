@@ -67,7 +67,7 @@ const I: i32 = H * 2
 fn main() -> i32 { return 0 }
 
 // --- lit wiring -----------------------------------------------------------
-// RUN: { %kairo %s --type-check-only 2>&1 || true; } | %FileCheck %s --implicit-check-not="error ["
+// RUN: { %kairo %s --target=x86_64-linux-musl --type-check-only 2>&1 || true; } | %FileCheck %s --implicit-check-not="error ["
 // CHECK-DAG: link_section_kinds.k:8:1: error [SC144E]: section '.fn_var' cannot hold both a function and a variable; give one of them a section of its own
 // CHECK-DAG: link_section_kinds.k:14:1: error [SC144E]: section '.const_fn' cannot hold both a function and a variable
 // CHECK-DAG: link_section_kinds.k:20:1: error [SC144E]: section '.ro_rw' cannot hold both read-only and writable data

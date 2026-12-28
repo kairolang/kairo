@@ -32,6 +32,7 @@
 
 import AST::ExprFacts::strip_parens
 import AST::Node::Base::Expr
+import AST::Node::CanonicalNodes::canon_has_atomic
 import AST::Node::Casting::dyn_cast_if_present
 import AST::Node::Declarations::VariableDecl
 import AST::Node::Expressions::{
@@ -82,6 +83,7 @@ pub class StaticLoopWriteLint derives RecursiveASTVisitor<StaticLoopWriteLint> {
     }
 
     /// `e` names a non-const, non-thread static: the write the remark is about.
+    /// Not an atomic one: other threads read it while the loop runs.
     priv fn _shared_static(self, e: *Expr) -> *VariableDecl? {
         var *ni? = dyn_cast_if_present<NamedIdentExpr>(strip_parens(e))
         if ni == &null {
@@ -90,6 +92,10 @@ pub class StaticLoopWriteLint derives RecursiveASTVisitor<StaticLoopWriteLint> {
 
         var *v? = dyn_cast_if_present<VariableDecl>(ni->resolved_decl)
         if v == &null || !unwrap!(v)->is_static() || unwrap!(v)->is_const() || unwrap!(v)->is_thread {
+            return null
+        }
+
+        if v->type_ != &null && canon_has_atomic(unwrap!(v->type_)->canonical) {
             return null
         }
 

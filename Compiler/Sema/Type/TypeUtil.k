@@ -74,12 +74,14 @@ import AST::Node::CanonicalNodes::{
     BuiltinType,
     LaneQueryType,
     LaneVectorType,
+    QUAL_ATOMIC,
     QUAL_CONST,
     QUAL_VOLATILE,
     QualifiedType,
     RecordType,
     builtin_for_token,
     builtin_info,
+    canon_has_atomic,
     canon_has_const,
     canon_has_volatile,
     canon_quals,
@@ -133,7 +135,10 @@ import Sema::Resolve::NameLookup::{
     SemaLookupResult,
 }
 import Sema::SemaContext::SemaContext
-import Support::Ascii::has_word
+import Support::Ascii::{
+    has_word,
+    is_ident_char,
+}
 import Support::NullAddr::is_null_addr
 import Support::NullAddr::unset_ptr
 import Token::TokenKind::{
@@ -279,10 +284,43 @@ pub fn report_needs_bound(sc:        *SemaContext,
     b.emit()
 }
 
+/// `e` as it is written. The range of a text literal, and so of what begins
+/// with one, starts at the quote: the prefix (`f`, `r`, `b`, or two of them)
+/// is a word of its own that touches it.
+pub fn written_range(sc: *SemaContext, e: *Expr) -> SourceRange {
+    var sm:  *SourceManager = sc->ctx->sm
+    var col                 = sm->get_line_col(e->range.start).column
+    var line                = sm->get_full_line(e->range.start)
+    if col == 0 || line.size() < col || line.data()[col - 1] != ('"' as u8) {
+        return e->range
+    }
+
+    var n: usize = 0
+    while n + 1 < col {
+        var c     = line.data()[col - 2 - n]
+        var lower = c | 0x20
+        if lower != ('f' as u8) && lower != ('r' as u8) && lower != ('b' as u8) {
+            if is_ident_char(c) {
+                return e->range
+            }
+
+            break
+        }
+
+        n += 1
+    }
+
+    if n > 2 {
+        return e->range
+    }
+
+    return SourceRange(e->range.start.retreat(n), e->range.end)
+}
+
 /// The fix-it that gives temporary `e` a name: `var tmp = <e>` on its own
 /// line above the statement at `stmt_at` (the text returned, inserted there),
-/// with `tmp` (`name`) written for `e`. `f`: the function the statement is
-/// in. Empty when the statement does not start its line, where a line insert
+/// with `tmp` (`name`) written for `e` (written_range). `f`: the function
+/// the statement is in. Empty when the statement does not start its line, where a line insert
 /// would split the line's first statement, or no name is free.
 pub fn bind_temp_edit(sc:          *SemaContext,
                       e:           *Expr,
@@ -315,7 +353,7 @@ pub fn bind_temp_edit(sc:          *SemaContext,
         return ""
     }
 
-    return f"var {name} = {sc->ctx->get_spelling(e->range)}\n{indent}"
+    return f"var {name} = {sc->ctx->get_spelling(written_range(sc, e))}\n{indent}"
 }
 
 /// `base`, else `base2`, `base3`, ...: the first that the text of `f` never
@@ -533,6 +571,24 @@ class ScopePaths derives RecordPaths {
     }
 }
 
+/// The atomic a place of the canonical type `t` is, or is an array of at any
+/// depth; null for any other type.
+pub fn atomic_part(t: *Type?) -> *Type? {
+    var *c? = t
+    while c != &null && !canon_has_atomic(c) {
+        var *a? = dyn_cast_if_present<Types::FixedArrayType>(canon_unqual(c))
+        c = if (a != &null) => (a->element) else => &null
+    }
+
+    return c
+}
+
+/// A place of the canonical type `t` is an atomic, or an array of them at any
+/// depth: nothing copies it, whatever its T is read as.
+pub fn holds_atomic(t: *Type?) -> bool {
+    return atomic_part(t) != &null
+}
+
 pub class TypeUtil {
     pub var sc: *SemaContext = unset_ptr<SemaContext>()
     /// When set, str() spells every record with the path `paths` gives it
@@ -646,7 +702,7 @@ pub class TypeUtil {
         return self.sc->types->nullptr_t()
     }
 
-    fn is_nullptr_t(self, t: *Type?) -> bool {
+    pub fn is_nullptr_t(self, t: *Type?) -> bool {
         var *u? = canon_unqual(t)
         return u != &null && isa<Types::OpaqueFFIType>(u) && u == self.nullptr_t_type()
     }
@@ -654,7 +710,7 @@ pub class TypeUtil {
     /// Two unqualified canonicals are one type: the same node, or two
     /// opaques for one C++ type (`::MP` and `int ::S::*`,
     /// CanonicalTypeStore::unaliased).
-    fn same_unqual(self, a: *Type?, b: *Type?) -> bool {
+    pub fn same_unqual(self, a: *Type?, b: *Type?) -> bool {
         if a == b {
             return true
         }
@@ -752,8 +808,9 @@ pub class TypeUtil {
     /// differ only in pointer safety (`*T` and `unsafe *T` are both `T*`,
     /// safety is a Kairo-only fact), compared level by level with the
     /// qualifiers at each level: `*const B` is `const B*`, another type.
-    /// The walk goes through pointees, a nullable's inner type, array and
-    /// tuple elements and a generic record's arguments: `V<*P>` and
+    /// The walk goes through pointees, referees, a nullable's inner type, a
+    /// function type's parameters and result, array and tuple elements and a
+    /// generic record's arguments: `V<*P>` and
     /// `V<unsafe *P>` are one class `V<P*>`, `[*P]` and `[unsafe *P]` one
     /// vector. `*T?` is a Null in C++, never a `T*`, so it stays apart from
     /// `*T`. Top-level qualifiers count; a caller comparing parameters strips
@@ -797,6 +854,30 @@ pub class TypeUtil {
             return self.cxx_same(
                 self._canon(pa->pointee),
                 self._canon(pb->pointee),
+                fold_sizes,
+            )
+        }
+
+        if isa<Types::CXXLValueRefType>(ua) {
+            return self.cxx_same(
+                self._canon(cast<Types::CXXLValueRefType>(ua)->referee),
+                self._canon(cast<Types::CXXLValueRefType>(ub)->referee),
+                fold_sizes,
+            )
+        }
+
+        if isa<Types::CXXRValueRefType>(ua) {
+            return self.cxx_same(
+                self._canon(cast<Types::CXXRValueRefType>(ua)->referee),
+                self._canon(cast<Types::CXXRValueRefType>(ub)->referee),
+                fold_sizes,
+            )
+        }
+
+        if isa<Types::FunctionPointerType>(ua) {
+            return self._cxx_same_fn(
+                cast<Types::FunctionPointerType>(ua),
+                cast<Types::FunctionPointerType>(ub),
                 fold_sizes,
             )
         }
@@ -896,6 +977,39 @@ pub class TypeUtil {
         }
 
         return true
+    }
+
+    /// cxx_same over two function types: everything the canonical key holds
+    /// besides the parameter, result and panic types is equal.
+    priv fn _cxx_same_fn(self,
+                         a:          *Types::FunctionPointerType,
+                         b:          *Types::FunctionPointerType,
+                         fold_sizes: bool) -> bool {
+        if a->is_raw != b->is_raw
+            || a->call_conv != b->call_conv
+            || a->is_noexcept != b->is_noexcept
+            || a->canon_panics != b->canon_panics
+            || a->modes.size() != b->modes.size() {
+            return false
+        }
+
+        for var i: usize = 0; i < a->modes.size(); ++i {
+            if a->modes[i] != b->modes[i] {
+                return false
+            }
+        }
+
+        if a->return_type != b->return_type
+            && !self.cxx_same(
+                self._canon(a->return_type),
+                self._canon(b->return_type),
+                fold_sizes,
+            ) {
+            return false
+        }
+
+        return self._cxx_same_list(a->params, b->params, fold_sizes)
+            && self._cxx_same_list(a->panic_set, b->panic_set, fold_sizes)
     }
 
     /// The binder rule of what a generator yields (`y`, the `T` of
@@ -1490,23 +1604,27 @@ pub class TypeUtil {
     /// follows see the declared bounds only. Returns what leave_branch
     /// takes.
     fn enter_branch(self, cond: *Expr?) -> usize {
-        var mark            = self.sc->clause_bounds.size()
+        var mark = self.sc->clause_bounds.size()
+        self.branch_conjuncts(cond, &self.sc->clause_bounds)
+        return mark
+    }
+
+    /// The conjuncts of `cond` that enter_branch adds, in order.
+    fn branch_conjuncts(self, cond: *Expr?, @inout out: [*ConstraintExpr]) {
         var leaves: [*Expr]
         conjuncts(self.strip_parens(cond), &leaves)
         for var i: usize = 0; i < leaves.size(); ++i {
             var *e? = self.strip_parens(leaves[i])
             if e != leaves[i] { // `(A impl I && B impl J) && ...`
-                self.enter_branch(e)
+                self.branch_conjuncts(e, &out)
                 continue
             }
 
             var *k? = dyn_cast_if_present<ConstraintExpr>(e)
             if k != &null && !k->is_derives() && !is_null_addr(k->lhs) {
-                self.sc->clause_bounds.push(k)
+                out.push(k)
             }
         }
-
-        return mark
     }
 
     fn leave_branch(self, mark: usize) {
@@ -2232,7 +2350,7 @@ pub class TypeUtil {
     /// `[T; N]` only: the one container that is still structural. Vector,
     /// HashSet and Slice are lang records; their element comes out of
     /// container_elem, off the record's arguments.
-    fn element_of(self, t: *Type?) -> *Type? {
+    pub fn element_of(self, t: *Type?) -> *Type? {
         var *u? = canon_unqual(t)
         if u == &null {
             return &null
@@ -2245,7 +2363,7 @@ pub class TypeUtil {
         return &null
     }
 
-    fn is_type_decl(self, d: *Decl?) -> bool {
+    pub fn is_type_decl(self, d: *Decl?) -> bool {
         if d == &null {
             return false
         }
@@ -2774,6 +2892,25 @@ pub class TypeUtil {
         return self.slice_of(elem)
     }
 
+    /// The record whose methods the atomic `t` has: `atomic i64` ->
+    /// `Atomic<i64, i64>`. The second argument is what a fetch moves the value
+    /// by: a count of elements for a pointer, T for every other type. Null for a type that is no atomic, or with no Atomic lang item.
+    pub fn atomic_view(self, t: *Type?) -> *Type? {
+        if !canon_has_atomic(t) {
+            return &null
+        }
+
+        var *v            = unwrap!(canon_unqual(t))
+        var args: [*Type]
+        args.push(v)
+        args.push(
+            if (isa<Types::PointerType>(v)) => (unwrap!(self.builtin(BuiltinKind::ISize)))
+            else => v,
+        )
+
+        return self.lang_record(WellKnownType::Atomic, &args)
+    }
+
     fn set_of(self, elem: *Type?) -> *Type? {
         if elem == &null {
             return &null
@@ -2812,7 +2949,7 @@ pub class TypeUtil {
     }
 
     /// `rd` is the well-known record `k` or an instance of it.
-    fn is_lang_decl(self, rd: *Decl?, k: WellKnownType) -> bool {
+    pub fn is_lang_decl(self, rd: *Decl?, k: WellKnownType) -> bool {
         var *d? = self.sc->well_known->get(k)
         if d == &null || rd == &null {
             return false
@@ -3264,7 +3401,7 @@ pub class TypeUtil {
     }
 
     /// Element type of a vector/set/array/slice, whichever canonical form.
-    fn container_elem(self, t: *Type?) -> *Type? {
+    pub fn container_elem(self, t: *Type?) -> *Type? {
         var *e? = self.element_of(t)
         if e != &null {
             return e
@@ -3372,7 +3509,56 @@ pub class TypeUtil {
         return self.object_of(t)
     }
 
-    /// The canonical type one side of a `typeof` comparison names, from what
+    /// `b` compares two types, neither side a value: an equality with a
+    /// `typeof` on either side, or with a type named on both (`T == i32`,
+    /// `i32 != T`). Answered from what name resolution bound, so a pass that
+    /// runs before the comparison is typed asks it as well.
+    fn compares_types(self, b: *BinaryOperatorExpr) -> bool {
+        var k = b->op_token.kind
+        if k != TokenKind::OpEqualEqual
+            && k != TokenKind::OpExclaimEqual
+            && k != TokenKind::KwNotEq {
+            return false
+        }
+
+        return isa_and_present<TypeOfExpr>(ExprFacts::typeof_side(b->lhs))
+            || isa_and_present<TypeOfExpr>(ExprFacts::typeof_side(b->rhs))
+            || (self._names_type(b->lhs) && self._names_type(b->rhs))
+    }
+
+    /// One side of an equality is a type: a primitive, the name of a type or
+    /// of a type parameter, a path that ends in one (`ns::P`, `T::Item`), or
+    /// a type written out (`i32?`).
+    priv fn _names_type(self, side: *Expr?) -> bool {
+        var *e?  = ExprFacts::typeof_side(side)
+        var *tt? = dyn_cast_if_present<TypeTraitExpr>(e)
+        if tt != &null {
+            return tt->fact == TypeTraitKind::Itself
+        }
+
+        var d:   *Decl? = null
+        var *id?        = dyn_cast_if_present<NamedIdentExpr>(e)
+        var *ch?        = dyn_cast_if_present<ChainExpr>(e)
+        if id != &null {
+            if is_annotation(id->name.kind) {
+                return true
+            }
+
+            d = id->resolved_decl
+        } else if ch != &null && ch->steps.size() > 0 {
+            d = ch->steps.get(ch->steps.size() - 1)->resolved_decl
+        }
+
+        var *gp? = dyn_cast_if_present<Declarations::GenericParamDecl>(d)
+        if gp != &null {
+            return !gp->is_const_param
+        }
+
+        return isa_and_present<Declarations::ExtensionDecl>(d)
+            || self.is_type_decl(NameLookup::representative(d))
+    }
+
+    /// The canonical type one side of a type comparison names, from what
     /// name and type resolution wrote: a primitive, a type parameter, the
     /// name of a type with no argument list, a type written out (`i32?`), or
     /// `typeof x` of a parameter. For a reader that runs before the
@@ -4023,21 +4209,15 @@ pub class TypeUtil {
     /// an imported C++ record (clang decides), an enum, a
     /// dependent type.
     fn default_record(self, t: *Type?) -> *Decl? {
-        var *rd? = self.record_decl(t)
-        if rd == &null {
+        var *d? = self.record_decl(t)
+        if d == &null || decl_is_instance(d) && decl_is_imported(decl_pattern(d)) {
             return &null
         }
 
-        // An instance is built by the body that serves it: a selected
-        // partial's constructors and fields, else the primary's.
-        if decl_is_instance(rd) {
-            if decl_is_imported(decl_pattern(rd)) {
-                return &null
-            }
-
-            rd = self.sc->body_of(rd)
-        }
-
+        // built by the body that serves it, a dependent `F<*T>` too when
+        // its arguments already select a partial: that body's constructors
+        // and fields
+        var *rd? = self.sc->record_body(t)
         if rd == &null || decl_is_imported(rd) {
             return &null
         }
@@ -4082,7 +4262,8 @@ pub class TypeUtil {
                 continue
             }
 
-            if p->default_val == &null && !p->has_default {
+            // A module lowered first has moved the default into its function.
+            if p->default_val == &null && p->default_thunk == &null && !p->has_default {
                 return false
             }
         }
@@ -4295,6 +4476,23 @@ pub class TypeUtil {
         return ExprFacts::strip_parens(e)
     }
 
+    /// `e` names a type pack parameter (`xs` of `...xs: T`), or null.
+    pub fn type_pack_ref(self, e: *Expr?) -> *Declarations::ParamDecl? {
+        var *id? = dyn_cast_if_present<NamedIdentExpr>(
+            ExprFacts::strip_parens(e),
+        )
+
+        if id == &null {
+            return &null
+        }
+
+        var *p? = dyn_cast_if_present<Declarations::ParamDecl>(
+            unwrap!(id)->resolved_decl,
+        )
+
+        return if (param_is_type_pack(p)) => (p) else => &null
+    }
+
     /// What name `x` resolved to: `f`, `f<T>`, the last step of `ns::f` or
     /// `a.f`; null for any other expression.
     pub fn name_decl(self, x: *Expr?) -> *Decl? {
@@ -4450,6 +4648,31 @@ pub class TypeUtil {
         }
     }
 
+    /// Why `a` and `b` do not convert when they are pointers to one place
+    /// type but for `atomic`, at any level; "" when that is not the reason.
+    pub fn atomic_mismatch(self, a: *Type?, b: *Type?) -> string {
+        var *ap? = self.pointee(self.strip_nullable(canon_unqual(a)))
+        var *bp? = self.pointee(self.strip_nullable(canon_unqual(b)))
+        if ap == &null || bp == &null {
+            return ""
+        }
+
+        if canon_has_atomic(ap) == canon_has_atomic(bp) {
+            return self.atomic_mismatch(ap, bp)
+        }
+
+        if isa_and_present<Types::GenericParamType>(canon_unqual(ap))
+            || isa_and_present<Types::GenericParamType>(canon_unqual(bp)) {
+            return "generic code reads and writes its type parameter as a plain value"
+        }
+
+        return if (self.same_unqual(
+                   canon_unqual(ap),
+                   canon_unqual(bp),
+               )) => ("a write through a plain pointer would not be atomic")
+               else => ""
+    }
+
     /// `t` as a message that also quotes `other` spells it. When one record
     /// name stands for records of two scopes across the pair
     /// (`fmt::basic_string_view` against `std::basic_string_view`, or two
@@ -4526,7 +4749,12 @@ pub class TypeUtil {
 
     /// The source text of `e`, for a diagnostic.
     pub fn spelled(self, e: *Expr) -> string {
-        var text = self.sc->ctx->get_spelling(e->range)
+        return self.spelled(e->range)
+    }
+
+    /// The source text of `r`, a range an expression starts, for a diagnostic.
+    pub fn spelled(self, r: SourceRange) -> string {
+        var text = self.sc->ctx->get_spelling(r)
         // A chain whose base is parenthesized (`(*p).b`) has a range that
         // starts inside the parentheses: each `)` with no `(` before it
         // gets its `(` back, outside quoted text.
@@ -4613,6 +4841,13 @@ pub class TypeUtil {
                     return to_string(WellKnownType::String)
                 }
 
+                if !self._plain && self.is_lang(t, WellKnownType::Atomic) {
+                    var aa = self.record_args(t)
+                    if aa.size() > 0 {
+                        return "atomic " + self.str(aa[0])
+                    }
+                }
+
                 // A tuple prints as it is written, `(i32, f64)`: every
                 // golden and every message that quotes one reads so.
                 if self.is_tuple(t) {
@@ -4673,15 +4908,18 @@ pub class TypeUtil {
                 return pre + self.str(p->pointee)
             }
 
-            // `T??` is the `??` operator, so a nested nullable is written
-            // the only way that parses back to it.
+            // `T??` is the `??` operator and `fn () -> T?` returns a `T?`, so
+            // a nullable of either is written the only way that parses back.
             case TypeKind::NullableType {
                 var *inner = cast<Types::NullableType>(t)->inner
-                if isa_and_present<Types::NullableType>(canon_unqual(inner)) {
-                    return "(" + self.str(inner) + ")?"
+                var s      = self.str(inner)
+                if isa_and_present<Types::NullableType>(canon_unqual(inner))
+                    || s.starts_with("fn (")
+                    || s.starts_with("unsafe fn (") {
+                    return "(" + s + ")?"
                 }
 
-                return self.str(inner) + "?"
+                return s + "?"
             } case TypeKind::VectorType {
                 return "[" + self.str(cast<Types::VectorType>(t)->element) + "]"
             } case TypeKind::SetType {
@@ -4883,6 +5121,12 @@ pub class TypeUtil {
                 // A convention implies raw, so its type is written without
                 // `unsafe`: `fn (u64) @preserve_most -> u64`.
                 var s = if (f->is_raw && f->call_conv == 0) => ("unsafe fn (") else => "fn ("
+                if f->is_noexcept {
+                    s = LangAttrs::at(
+                        LangAttrs::unwind(),
+                    ) + "(" + LangAttrs::unwind_never() + ") " + s
+                }
+
                 for var i: usize = 0; i < f->params.size(); ++i {
                     if i > 0 {
                         s += ", "
@@ -4981,6 +5225,10 @@ pub class TypeUtil {
 
                 if (q->quals & QUAL_VOLATILE) != 0 {
                     s += "volatile "
+                }
+
+                if (q->quals & QUAL_ATOMIC) != 0 {
+                    s += "atomic "
                 }
 
                 return s + self.str(q->inner)

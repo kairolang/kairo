@@ -63,6 +63,7 @@ ffi "c++" import "clang/AST/DeclTemplate.h"
 ffi "c++" import "clang/AST/Expr.h"
 ffi "c++" import "clang/Basic/DiagnosticSema.h"
 ffi "c++" import "clang/Basic/PartialDiagnostic.h"
+ffi "c++" import "clang/Sema/Initialization.h"
 ffi "c++" import "clang/Sema/Sema.h"
 ffi "c++" import "clang/Sema/Overload.h" // ImplicitConversionSequence (cxx_converts)
 ffi "c++" import "clang/Sema/TemplateDeduction.h"
@@ -816,7 +817,9 @@ pub class ForeignInstantiate {
     /// HeaderSet (null for none), the retry when `f`'s set cannot spell the
     /// arguments. `spec` / `spec_set` receive the clang specialization a
     /// success deduced and the set it lives in (cxx_moves_out reads its body).
-    /// The answer is a CxxDeduce.
+    /// The answer is a CxxDeduce. With `proof` nothing is reported, and Kept
+    /// means C++ keeps the template for certain: an answer that read a Kairo
+    /// record through its stand-in, or met a hard error, is NoAnswer.
     fn deduce_call(self,
                    f:               *Decl,
                    explicit_args:   unsafe *[*Type],
@@ -830,7 +833,8 @@ pub class ForeignInstantiate {
                    @inout spec_set: unsafe *void,
                    fid:             i64 = -1,
                    alt_set:         unsafe *void = &null,
-                   conv_at:         unsafe *[usize] = &null) -> i8 {
+                   conv_at:         unsafe *[usize] = &null,
+                   proof:           bool = false) -> i8 {
         var unsafe *cd = unsafe (decl_clang(f) as unsafe *clang::Decl)
         if cd == &null {
             return CxxDeduce::NoAnswer as i8
@@ -883,6 +887,7 @@ pub class ForeignInstantiate {
             &opaque,
             conv_at,
             &found,
+            proof,
         )
 
         if r == CxxDeduce::Kept && found != &null {
@@ -940,6 +945,7 @@ pub class ForeignInstantiate {
             &aopaque,
             conv_at,
             &afound,
+            proof,
         )
 
         if r2 == CxxDeduce::Kept && afound != &null && (r == CxxDeduce::NoAnswer || spec == &null) {
@@ -979,7 +985,8 @@ pub class ForeignInstantiate {
                        fid:                 i64,
                        @inout opaque:       bool,
                        conv_at:             unsafe *[usize],
-                       @inout found:        unsafe *void) -> CxxDeduce {
+                       @inout found:        unsafe *void,
+                       proof:               bool) -> CxxDeduce {
         var unsafe *cctx  = hs->ast()
         var unsafe *csema = hs->sema()
         var        slock  = kairo::std::LockGuard(*hs->sema_lock())
@@ -1063,7 +1070,7 @@ pub class ForeignInstantiate {
         // raise for a caller that included <fstream>. The attempt is silent
         // and, unless it succeeds anyway, undecided so the demanding TU's
         // set deduces it again (the same rule as a fill's).
-        var quiet_args = false
+        var quiet_args = proof
         for var qi: usize = 0; qi < exprs.size(); ++qi {
             var qt = exprs[qi]->getType().getNonReferenceType()
             while qt->isPointerType() {
@@ -1140,9 +1147,13 @@ pub class ForeignInstantiate {
             // module_cache_ref)` drops the bounded-array overload by its
             // `enable_if` whatever ModuleCache's completeness. Other
             // failure classes fall to the checks below.
-            if r != clang::TemplateDeductionResult::Success && trap.hasErrorOccurred() {
+            if (proof || r != clang::TemplateDeductionResult::Success) && trap.hasErrorOccurred() {
                 return CxxDeduce::NoAnswer
             }
+        }
+
+        if proof && tx.used_standin {
+            return CxxDeduce::NoAnswer
         }
 
         // `conv_at`: arguments Kairo passed on unchecked because their
@@ -1162,18 +1173,33 @@ pub class ForeignInstantiate {
                 var cw = qdiags->getSuppressAllDiagnostics()
                 qdiags->setSuppressAllDiagnostics(true)
                 var ctrap = clang::DiagnosticErrorTrap(&*qdiags)
-                var ics = csema->TryImplicitConversion(
-                    exprs[k],
-                    pq,
-                    false,
-                    clang::Sema::AllowedExplicit::None,
-                    true,
-                    false,
-                    false,
-                )
+                var bad   = false
+                if pq->isReferenceType() {
+                    // TryImplicitConversion knows no reference binding
+                    bad = !csema->CanPerformCopyInitialization(
+                        clang::InitializedEntity::InitializeParameter(
+                            &*cctx,
+                            pq,
+                            false,
+                        ),
+                        clang::ExprResult(exprs[k]),
+                    )
+                } else {
+                    var ics = csema->TryImplicitConversion(
+                        exprs[k],
+                        pq,
+                        false,
+                        clang::Sema::AllowedExplicit::None,
+                        true,
+                        false,
+                        false,
+                    )
+
+                    bad = ics.isBad()
+                }
 
                 qdiags->setSuppressAllDiagnostics(cw)
-                if ics.isBad() || ctrap.hasErrorOccurred() {
+                if bad || ctrap.hasErrorOccurred() {
                     (why) = f"argument {k + 1} does not convert to the parameter C++ substituted"
                     return CxxDeduce::Rejected
                 }
@@ -1298,20 +1324,36 @@ pub class ForeignInstantiate {
     /// read a half-written link and called through null. Only the
     /// set lock, not `_mu`: nothing here allocates on the Kairo side, and
     /// taking the set lock alone keeps the `_mu`-then-set order intact.
-    pub static fn decl_purity(f: *Decl) -> u8 {
+    ///
+    /// `spec`, when not null, is the clang specialization the call selected
+    /// (CallExpr::cxx_spec) and `spec_set` its HeaderSet: the answer is that
+    /// function's. A template with no selected specialization answers 0. A
+    /// specialization is read only through `f`'s own set, whose release is
+    /// seen on `f`.
+    pub static fn decl_purity(f:        *Decl,
+                              spec:     unsafe *void = &null,
+                              spec_set: unsafe *void = &null) -> u8 {
         var unsafe *cd = decl_clang(f)
         if cd == &null {
             return 0
         }
 
         var unsafe *hs = unsafe (decl_origin_set(f) as unsafe *HeaderSet)
+        if spec != &null {
+            if unsafe (spec_set as unsafe *HeaderSet) != hs {
+                return 0
+            }
+
+            cd = spec
+        }
+
         if hs == &null {
             return clang_decl_purity(cd)
         }
 
         // Not alive(): that may revive a released set, a rebuild this read
-        // must never trigger. A released set nulls its decls' clang_decl,
-        // so a non-null one is live; the mutex itself always is.
+        // must never trigger. Nor is it needed: a set that declarations point
+        // into is released only by release_all, once no Sema reads them.
         var slock = kairo::std::LockGuard(*hs->sema_lock())
         return clang_decl_purity(cd)
     }
@@ -1342,6 +1384,33 @@ pub class ForeignInstantiate {
 
         var slock = kairo::std::LockGuard(*hs->sema_lock())
         return fd->isExternC() && fd->getExceptionSpecType() == clang::EST_None
+    }
+
+    /// Whether the imported function `f` is one of the C library's that clang
+    /// knows by name (`abs`, `strlen`) and takes a fixed number of arguments.
+    /// Under the set lock, as decl_purity: the answer walks the redeclaration
+    /// chain.
+    pub static fn decl_c_library(f: *FunctionDecl?) -> bool {
+        var unsafe *cd = decl_clang(f)
+        if cd == &null {
+            return false
+        }
+
+        var unsafe *fd = llvm::dyn_cast_or_null<clang::FunctionDecl>(
+            unsafe (cd as unsafe *clang::Decl),
+        )
+
+        if fd == &null {
+            return false
+        }
+
+        var unsafe *hs = unsafe (decl_origin_set(f) as unsafe *HeaderSet)
+        if hs == &null {
+            return fd->isExternC() && !fd->isVariadic() && fd->getBuiltinID() != 0
+        }
+
+        var slock = kairo::std::LockGuard(*hs->sema_lock())
+        return fd->isExternC() && !fd->isVariadic() && fd->getBuiltinID() != 0
     }
 
     /// The path that clang's own type printer would write for the instance
@@ -1627,7 +1696,7 @@ pub class ForeignInstantiate {
         // and no `_mu`, so a call of a non-`auto` function costs one
         // uncontended lock): DeduceReturnType below, on another thread,
         // rewrites fd's type with setType, so even this read races it
-        // unlocked. A non-null clang_decl means the set is live.
+        // unlocked. The set is live: decl_purity says why.
         {
             var pre = kairo::std::LockGuard(*hs->sema_lock())
             if fd->getDescribedFunctionTemplate() != &null || fd->isDependentContext() {

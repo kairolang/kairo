@@ -160,6 +160,7 @@ extend MoveCheck {
         mp.segs  = pl.segs
         mp.at    = e->range
         mp.how   = how.copy()
+        mp.into  = self._into_param
         if pl.elem {
             mp.elem = self._spelled(e)
         }

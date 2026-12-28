@@ -42,8 +42,12 @@
 ///       it, as is a `var x` of a type that cannot be copied, and a `var x`
 ///       of a builtin scalar type that the arm never assigns when nothing in
 ///       the arm can write the scrutinee (_arm_reads_only): a copy and the
-///       reference then read the same value. A guard reads its binders as
-///       `const T&` of its own.
+///       reference then read the same value. Where the arm may write it, a
+///       `const x` that copies as its bytes (BinderBorrow::binder_copies) is
+///       a copy. A guard reads its binders as its own, by the same rule. One
+///       that may write the scrutinee has a binder that copies filled into a
+///       local before it runs, `__kairo_mN_vI`, which the arm reads too: the
+///       payload is not read again.
 ///     - A `var x` that takes its payload (VariableDecl::moves_payload: the
 ///       match owns its scrutinee and an arm moves `x` out) is `T& x` to
 ///       its occurrence, and a class lvalue scrutinee is then bound by
@@ -111,7 +115,9 @@ import AST::Context::SymbolTable::DeclName
 import AST::DeclFacts::{
     adt_variant_at,
     peel_ref,
+    representative,
 }
+import AST::ExprFacts::callee_decl
 import AST::Kind::ExprKind::ExprKind
 import AST::Kind::PatternKind::{
     PatternKind,
@@ -157,6 +163,7 @@ import AST::Node::Expressions::{
     AssignOperatorExpr,
     BinaryOperatorExpr,
     CallExpr,
+    CrashCause,
     IfExpr,
     MatchExpr,
     ParenExpr,
@@ -167,6 +174,8 @@ import AST::Node::Expressions::{
     UnaryOperatorExpr,
 }
 import AST::Node::Patterns::{
+    BindingPattern,
+    ConstructorPattern,
     LiteralPattern,
     RangePattern,
 }
@@ -195,6 +204,7 @@ import AST::Node::Types::{
     FixedArrayType,
     PointerType,
 }
+import AST::ParamMode::ParamMode
 import AST::Visitor::ASTWriter::{
     ASTWriter,
     ListBuilder,
@@ -224,6 +234,12 @@ import Sema::SemaContext::{
     SemaContext,
     SemaPhase,
 }
+import Sema::Type::BinderBorrow::{
+    binder_address_taken,
+    binder_copies,
+    binder_kept,
+    match_in_place,
+}
 import Sema::Type::TypeUtil::TypeUtil
 import Support::NullAddr::is_null_addr
 import Support::NullAddr::unset_ptr
@@ -241,7 +257,8 @@ pub struct ArmPlan {
     var glabel:  Token         ///< the shared guard block, when guards.size() > 1.
 }
 
-/// A binder slot: `const T* __kairo_mN_pI`, for one decl of one arm.
+/// A local for one decl of one arm: a binder slot, `const T* __kairo_mN_pI`,
+/// or the copy a guarded arm keeps, `T __kairo_mN_vI`.
 pub struct Slot {
     var arm:  u32            = 0
     var decl: *VariableDecl? = null
@@ -269,13 +286,17 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
     /// A binder of this match takes its payload by move
     /// (VariableDecl::moves_payload): the scrutinee is read in place
     /// through a mutable reference, so the payload can be moved out.
-    priv var _owns:      bool             = false
-    priv var _locals:    [*VariableDecl?] ///< by occurrence; null when reached through a parent.
-    priv var _labels:    [Token] ///< by node.
+    priv var _owns:   bool             = false
+    priv var _locals: [*VariableDecl?] ///< by occurrence; null when reached through a parent.
+    /// By occurrence: the `bool` that says its local is filled, for an atomic
+    /// in a payload, which holds nothing until its variant is known.
+    priv var _filled:    [*VariableDecl?]
+    priv var _labels:    [Token]                  ///< by node.
     priv var _queued:    [u8]
     priv var _queue:     [u32]
     priv var _arms:      [ArmPlan]
     priv var _slots:     [Slot]
+    priv var _kept:      [Slot]
     priv var _arm_ix:    *VariableDecl?   = null
     priv var _cont:      *VariableDecl?   = null
     priv var _fail:      Token
@@ -288,6 +309,10 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
     priv var _buckets:      usize    = 0
     priv var _qi:           usize    = 0 ///< next queued node to emit.
     priv var _ro_written:   [*Decl?] ///< locals the arm _arm_reads_only scanned assigns.
+    /// The function being lowered, and whether its body only reads
+    /// (_fn_reads_only): null until something asks.
+    priv var _fn:       *FunctionDecl? = null
+    priv var _fn_reads: bool?          = null
 
     // Never transferred: a pass is built where it runs. ASTWriter is
     // copyable, which a non-transferable class may derive and a move-only
@@ -320,10 +345,16 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
 
     /// Labels are function-scoped, so the match number restarts per function.
     fn transform_function_decl(self, n: *FunctionDecl) -> [*Decl] {
-        var saved = self._fn_matches
+        var saved    = self._fn_matches
+        var *s_fn?   = self._fn
+        var s_reads? = self._fn_reads
         self._fn_matches = 0
+        self._fn         = n
+        self._fn_reads   = null
         var out = ASTWriter<MatchLowering>::transform_function_decl(self, n)
         self._fn_matches = saved
+        self._fn         = s_fn
+        self._fn_reads   = s_reads
         return out
     }
 
@@ -434,6 +465,8 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
             return &null
         }
 
+        self._load_atomics(&pre)
+
         self._fn_matches += 1
 
         self._plan_arms()
@@ -516,8 +549,10 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
         var nn = self._t->nodes.size()
         self._columns = 0
         self._locals  = []
+        self._filled  = []
         for var i: usize = 0; i < self._t->occs.size(); ++i {
             self._locals.push(&null)
+            self._filled.push(&null)
         }
 
         self._labels = []
@@ -538,6 +573,7 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
         }
 
         self._slots        = []
+        self._kept         = []
         self._arm_ix       = &null
         self._cont         = &null
         self._fail         = self._name(LowerTargets::match_fail(self._n))
@@ -587,7 +623,7 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
 
         var *vt? = canon_unqual(peel_ref(e_->type_))
         var *lt? = vt
-        if self._is_class(vt) && e_->is_lvalue() {
+        if match_in_place(e_, vt) {
             lt = if (self._owns) => (self.sc->types->cxx_lref(vt))
                  else => self.sc->types->cxx_lref(
                      self.sc->types->qualified(vt, QUAL_CONST),
@@ -608,6 +644,99 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
         if occ >= 0 {
             self._locals[occ as usize] = vd
         }
+    }
+
+    /// An atomic field is read once in a match, into a local: a second read
+    /// could find a value that the test before it did not accept.
+    priv fn _load_atomics(self, pre: *[*Stmt]) {
+        for var i: usize = 0; i < self._t->occs.size(); ++i {
+            var o = i as u32
+            if self._locals[i] != &null
+                || !LowerSynth::atomic_type(self._occ_type(o, true))
+                || !self._occ_ok(o) {
+                continue
+            }
+
+            var late = false
+            for var k = i as i32; !late && k >= 0; k = self._t->occs[k as usize].parent {
+                late = self._t->occs[k as usize].kind == OccKind::Payload
+            }
+
+            var *first? = &null as *Expr?
+            if !late {
+                first = self.synth.atomic_load(self._occ(o, true))
+            }
+
+            var *vd = self.synth.local(
+                self._at,
+                "field",
+                self._occ_type(o),
+                first,
+            )
+
+            pre->push(DeclStmt::create(self.ctx, self._at, vd))
+            self._locals[i] = vd
+            if late {
+                var *has = self.synth.local(
+                    self._at,
+                    "filled",
+                    self._bool(),
+                    self.synth.bool_literal(self._at, false),
+                )
+
+                pre->push(DeclStmt::create(self.ctx, self._at, has))
+                self._filled[i] = has
+            }
+        }
+    }
+
+    /// `*({ if !filled { local = load(field); filled = true } &local })`.
+    priv fn _filled_local(self, o: u32, local: *VariableDecl, has: *VariableDecl) -> *Expr {
+        var *use = self.synth.use_of(
+            local,
+            self._at,
+            Expr::ValueCategory::LValue,
+        )
+
+        var *put = self.synth.use_of(
+            local,
+            self._at,
+            Expr::ValueCategory::LValue,
+        )
+
+        var *was = self.synth.use_of(has, self._at, Expr::ValueCategory::LValue)
+        var *set = self.synth.use_of(has, self._at, Expr::ValueCategory::LValue)
+        var fill: [*Stmt]
+        fill.push(
+            self._expr_stmt(
+                self._assign(put, self.synth.atomic_load(self._occ(o, true))),
+            ),
+        )
+
+        fill.push(
+            self._expr_stmt(
+                self._assign(set, self.synth.bool_literal(self._at, true)),
+            ),
+        )
+
+        var *addr = self.synth.addr_of(use)
+        var stmts = self.list_builder<*Stmt>()
+        stmts.push(
+            ConditionalStmt::create(
+                self.ctx,
+                self._at,
+                self.synth.logical_not(self._at, was),
+                self.synth.block(self._at, fill),
+                &null,
+            ),
+        )
+
+        stmts.push(self._expr_stmt(addr))
+        return self.synth.deref(
+            self._at,
+            self.synth.stmt_expr(addr, &stmts, addr->type_),
+            local->type_,
+        )
     }
 
     /// The Field occurrence of `f` under `parent`, or -1 when no pattern
@@ -799,7 +928,12 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
                 any_shared = true
             }
 
-            if !a->reached || !a->slots {
+            if !a->reached {
+                continue
+            }
+
+            self._declare_kept(k as u32, &pre)
+            if !a->slots {
                 continue
             }
 
@@ -873,6 +1007,52 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
         }
     }
 
+    /// The locals of `arm` that its guard fills before it runs, one for each
+    /// binder it would read again from what the guard may have written.
+    priv fn _declare_kept(self, arm: u32, @inout pre: [*Stmt]) {
+        var *a = &self._arms[arm as usize]
+        if a->guards.size() == 0 || self._guard_reads_only(arm) {
+            return
+        }
+
+        var rep = self._t->nodes[a->rep as usize]
+        for var i: u32 = 0; i < rep.nbind; ++i {
+            var b   = self._t->binds[(rep.bind0 + i) as usize]
+            var *vd = cast<VariableDecl>(unwrap!(unwrap!(b.pat)->decl))
+            if vd->address_kept
+                || !a->slots && !self._in_place(b.occ)
+                || !binder_kept(&self.tu, self._cases->get(arm as usize), vd) {
+                continue
+            }
+
+            var s = Slot{}
+            s.arm  = arm
+            s.decl = vd
+            s.var_ = VariableDecl::create(
+                self.ctx,
+                self._at,
+                self._name(LowerTargets::match_kept(self._n, self._kept.size())),
+                StorageClass::Var,
+            )
+
+            s.var_->type_ = self._binder_type(vd)
+            s.var_->init  = &null
+            pre.push(DeclStmt::create(self.ctx, self._at, s.var_))
+            self._kept.push(s)
+        }
+    }
+
+    /// The occurrence `o` is a part of the scrutinee where it lies, not of a
+    /// copy the match made of it (_bind_scrutinee).
+    priv fn _in_place(self, o: u32) -> bool {
+        var i = o as usize
+        while self._locals[i] == &null {
+            i = self._t->occs[i].parent as usize
+        }
+
+        return isa_and_present<CXXLValueRefType>(unwrap!(self._locals[i])->type_)
+    }
+
     /// A binder's value type: what X typed it, before this pass makes a
     /// `const` binder a reference.
     priv fn _binder_type(self, vd: *VariableDecl) -> *Type? {
@@ -905,10 +1085,9 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
     }
 
     priv fn _slot(self, arm: u32, vd: *VariableDecl) -> *VariableDecl? {
-        for var i: usize = 0; i < self._slots.size(); ++i {
-            if self._slots[i].arm == arm && self._slots[i].decl == vd {
-                return self._slots[i].var_
-            }
+        var *s? = self._find_slot(&self._slots, arm, vd)
+        if s != &null {
+            return s
         }
 
         kairo::std::ice_fail(
@@ -916,9 +1095,30 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
         )
     }
 
-    /// `vd`'s initializer for arm `arm`: its occurrence on the
-    /// representative path, or through its slot.
+    priv fn _find_slot(self, list: *[Slot], arm: u32, vd: *VariableDecl) -> *VariableDecl? {
+        for var i: usize = 0; i < list->size(); ++i {
+            if (*list)[i].arm == arm && (*list)[i].decl == vd {
+                return (*list)[i].var_
+            }
+        }
+
+        return &null
+    }
+
+    /// `vd`'s initializer for arm `arm`: the copy its guard kept, or what it
+    /// matched.
     priv fn _binder_init(self, arm: u32, vd: *VariableDecl) -> *Expr {
+        var *kept? = self._find_slot(&self._kept, arm, vd)
+        if kept != &null {
+            return self.synth.use_of(unwrap!(kept), self._at, Expr::ValueCategory::LValue)
+        }
+
+        return self._matched(arm, vd)
+    }
+
+    /// What `vd` matched: its occurrence on the representative path of
+    /// `arm`, or through its slot.
+    priv fn _matched(self, arm: u32, vd: *VariableDecl) -> *Expr {
         var *a = &self._arms[arm as usize]
         if a->slots {
             var *s? = self._slot(arm, vd)
@@ -963,7 +1163,18 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
             // predicted branch instead of a select whose result waits on
             // `c`. A local scrutinee may still become a select, as a copy
             // does.
-            if b.pat->is_const || vd->borrows || (ro && self._reads_in_place(vd, vt)) {
+            // A `const v` of a type a copy costs nothing for keeps the value
+            // it matched: read in place only in an arm that writes nothing,
+            // or whose `&v` is a pointer to the payload itself, taken there or
+            // by a call that keeps it.
+            if b.pat->is_const
+                && !ro
+                && self._copies(vt)
+                && !vd->address_kept
+                && !binder_address_taken(self._cases->get(arm as usize), vd) {
+                vd->type_   = self.sc->types->qualified(vt, QUAL_CONST)
+                vd->storage = StorageClass::Var
+            } else if b.pat->is_const || vd->borrows || (ro && self._reads_in_place(vd, vt)) {
                 vd->type_ = self.sc->types->cxx_lref(
                     self.sc->types->qualified(vt, QUAL_CONST),
                 )
@@ -985,6 +1196,10 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
         }
     }
 
+    priv fn _copies(self, t: *Type?) -> bool {
+        return binder_copies(&self.tu, self._ro_canon(t))
+    }
+
     /// A `var` binder that _arm_binders may bind as `const T&`: a builtin
     /// scalar (no constructor, destructor or move to keep), not taking or
     /// borrowing its payload, and never assigned in the arm.
@@ -1004,7 +1219,7 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
 
     /// No statement or expression of the arm can change the scrutinee's
     /// storage, so a binder read at its use sees what a copy made at entry
-    /// would hold. Default deny: a call, closure, `&`, user operator or
+    /// would hold. Default deny: a call (but for _ro_call), closure, `&`, overloaded operator or
     /// conversion, any store but to a builtin scalar local, a local of any
     /// other type (its destructor runs user code), and every node kind not
     /// listed. A scalar local is an object of its own, never part of the
@@ -1016,6 +1231,101 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
         }
 
         return self._ro_expr(mc->expression)
+    }
+
+    /// `c` calls the very function the match is in, with values that need no
+    /// conversion, and that function only reads: a recursive walk of a tree.
+    priv fn _ro_call(self, c: *CallExpr) -> bool {
+        var *f? = self._fn
+        if f == &null
+            || !isa_and_present<NamedIdentExpr>(self.tu.strip_parens(c->callee))
+            || representative(callee_decl(c)) != representative(f)
+            || c->args.size() != f->params.size()
+            || !self._ro_plain(c->type_) {
+            return false
+        }
+
+        for var i: usize = 0; i < c->args.size(); ++i {
+            var *p = f->params[i]
+            var *a = c->args[i]
+            if p->mode != ParamMode::Value
+                || p->is_pack
+                || !self._ro_plain(p->type_)
+                || self._ro_canon(p->type_) != self._ro_canon(a->type_)
+                || !self._ro_expr(a) {
+                return false
+            }
+        }
+
+        return self._fn_reads_only()
+    }
+
+    /// The whole body of the function being lowered reads only, by the same
+    /// rule; a call of itself in it does when the rest does.
+    priv fn _fn_reads_only(self) -> bool {
+        if self._fn_reads == null {
+            var *f = unwrap!(self._fn)
+            self._fn_reads = true
+            self._fn_reads = !f->is_generator
+                && !f->is_async()
+                && (f->body_block != &null || f->body_expr != &null)
+                && self._ro_stmt(f->body_block)
+                && self._ro_expr(f->body_expr)
+        }
+
+        return self._fn_reads ?? false
+    }
+
+    /// A value of `t` is a number, a `bool`, a `char` or a pointer: passing or
+    /// returning one runs no code.
+    priv fn _ro_plain(self, t: *Type?) -> bool {
+        return self._ro_scalar(t) || isa_and_present<PointerType>(self._ro_canon(t))
+    }
+
+    /// A match whose arms only read, over patterns that run no operator.
+    priv fn _ro_match(self, scrutinee: *Expr?, cases: *FrozenList<MatchCase>) -> bool {
+        if !self._ro_expr(scrutinee) {
+            return false
+        }
+
+        for var i: usize = 0; i < cases->size(); ++i {
+            var *mc = cases->get(i)
+            for var j: usize = 0; j < mc->patterns.size(); ++j {
+                if !self._ro_pattern(mc->patterns[j]) {
+                    return false
+                }
+            }
+
+            if !self._ro_expr(mc->guard)
+                || !self._ro_stmt(mc->body)
+                || !self._ro_expr(mc->expression) {
+                return false
+            }
+        }
+
+        return true
+    }
+
+    priv fn _ro_pattern(self, p: *AstPattern) -> bool {
+        match p->kind {
+            case PatternKind::WildcardPattern {
+                return true
+            } case PatternKind::BindingPattern {
+                var *b = cast<BindingPattern>(p)
+                return b->is_const || self._ro_plain(p->type_)
+            } case PatternKind::ConstructorPattern {
+                var *c = cast<ConstructorPattern>(p)
+                for var i: usize = 0; i < c->subpatterns.size(); ++i {
+                    if !self._ro_pattern(c->subpatterns[i]) {
+                        return false
+                    }
+                }
+
+                return true
+            } default {
+                return false
+            }
+        }
     }
 
     /// What `t` means, unqualified: a written type (`var i: i32`) is a
@@ -1072,6 +1382,9 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
                 return true
             } case StmtKind::ContinueStmt {
                 return true
+            } case StmtKind::MatchStmt {
+                var *m = cast<MatchStmt>(s)
+                return self._ro_match(m->scrutinee, &m->cases)
             } case StmtKind::ReturnStmt {
                 var *v? = cast<ReturnStmt>(s)->value
                 return v == &null || (self._ro_scalar(v->type_) && self._ro_expr(v))
@@ -1174,6 +1487,11 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
                 }
 
                 return self._ro_expr(f->else_expr)
+            } case ExprKind::MatchExpr {
+                var *m = cast<MatchExpr>(e)
+                return self._ro_plain(e->type_) && self._ro_match(m->scrutinee, &m->cases)
+            } case ExprKind::CallExpr {
+                return self._ro_call(cast<CallExpr>(e))
             } case ExprKind::AssignOperatorExpr {
                 var *a = cast<AssignOperatorExpr>(e)
                 return a->resolved_op == &null
@@ -1205,11 +1523,19 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
         return true
     }
 
-    /// The guard's own binders: `const T& x = <occurrence>`, never the
+    /// The guard of `arm` can change nothing (_ro_expr).
+    priv fn _guard_reads_only(self, arm: u32) -> bool {
+        self._ro_written.clear()
+        return self._ro_expr(self._cases->get(arm as usize)->guard)
+    }
+
+    /// The guard's own binders: `const T& x = <occurrence>`, or a copy where
+    /// the guard may write the scrutinee (_copies, _declare_kept); never the
     /// arm's decls, which are declared in the arm block in their own mode.
     priv fn _guard_binders(self, arm: u32, @inout out: [*Stmt]) {
         var *a  = &self._arms[arm as usize]
         var rep = self._t->nodes[a->rep as usize]
+        var ro  = rep.nbind > 0 && self._guard_reads_only(arm)
         for var k: u32 = 0; k < rep.nbind; ++k {
             var b   = self._t->binds[(rep.bind0 + k) as usize]
             var *vd = cast<VariableDecl>(unwrap!(unwrap!(b.pat)->decl))
@@ -1220,10 +1546,22 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
                 StorageClass::Var,
             )
 
-            g->type_ = self.sc->types->cxx_lref(
-                self.sc->types->qualified(self._binder_type(vd), QUAL_CONST),
-            )
+            var *vt?   = self._binder_type(vd)
+            var *ct?   = self.sc->types->qualified(vt, QUAL_CONST)
+            var *kept? = self._find_slot(&self._kept, arm, vd)
+            if kept != &null {
+                out.push(
+                    self._expr_stmt(
+                        self._assign(
+                            self._binder_init(arm, vd),
+                            self._matched(arm, vd),
+                        ),
+                    ),
+                )
+            }
 
+            g->type_ = if (!ro && kept == &null && self._copies(vt)) => (ct)
+                       else => self.sc->types->cxx_lref(ct)
             g->init = self._binder_init(arm, vd)
             out.push(DeclStmt::create(self.ctx, b.pat->range, g))
         }
@@ -2094,12 +2432,7 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
 
         b->type_          = typed->type_
         b->value_category = Expr::ValueCategory::RValue
-        b->resolved_op    = typed->resolved_op
-        b->op_via_free    = typed->op_via_free
-        b->op_rewrite     = typed->op_rewrite
-        b->op_instance    = typed->op_instance
-        b->op_dep_args    = typed->op_dep_args
-        b->tag_eq         = typed->tag_eq
+        b->adopt_operator(typed)
         if b->resolved_op == &null && !b->tag_eq {
             return b
         }
@@ -2203,10 +2536,16 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
     /// # occurrences
 
     /// The value at occurrence `o`, a fresh tree on every call: a node has
-    /// one parent.
-    priv fn _occ(self, o: u32) -> *Expr {
+    /// one parent. `place`: the field itself, not the local that holds an
+    /// atomic one's value.
+    priv fn _occ(self, o: u32, place: bool = false) -> *Expr {
         var *local? = self._locals[o as usize]
-        if local != &null {
+        if local != &null && !place {
+            var *has? = self._filled[o as usize]
+            if has != &null {
+                return self._filled_local(o, local, has)
+            }
+
             var *use = self.synth.use_of(
                 local,
                 self._at,
@@ -2224,7 +2563,7 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
                     self._at,
                     self._occ(d.parent as u32),
                     d.field,
-                    self._occ_type(o),
+                    self._occ_type(o, place),
                 )
             } case OccKind::Payload {
                 return self.layout.field_ref(
@@ -2233,7 +2572,7 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
                     self._enum_at(d.parent as u32),
                     d.index,
                     d.field,
-                    self._occ_type(o),
+                    self._occ_type(o, place),
                 )
             } default {
                 0
@@ -2245,17 +2584,14 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
         )
     }
 
-    priv fn _occ_type(self, o: u32) -> *Type? {
-        var d = self._t->occs[o as usize]
-        if d.type_ != &null {
-            return d.type_
+    priv fn _occ_type(self, o: u32, place: bool = false) -> *Type? {
+        var d   = self._t->occs[o as usize]
+        var *t? = d.type_
+        if t == &null && d.field != &null {
+            t = d.field->type_
         }
 
-        if d.field != &null {
-            return d.field->type_
-        }
-
-        return &null
+        return if (!place && LowerSynth::atomic_type(t)) => (canon_unqual(peel_ref(t))) else => t
     }
 
     /// # jumps
@@ -2343,7 +2679,9 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
         var name = if (pol == UnmatchedPolicy::Unreachable) => (LowerTargets::clang_unreachable())
                    else => LowerTargets::clang_trap()
         var none = self.list_builder<*Expr>()
-        return self._expr_stmt(self._call(self._builtin(name), &none))
+        var *c   = self._call(self._builtin(name), &none)
+        cast<CallExpr>(c)->crash = CrashCause::Unmatched
+        return self._expr_stmt(c)
     }
 
     priv fn _builtin(self, const name: string) -> *FunctionDecl {

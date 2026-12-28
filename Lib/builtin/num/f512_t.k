@@ -395,7 +395,7 @@ pub class F512 {
 
     /// The correctly rounded value of a decimal or hex float literal's
     /// digits: what the compiler emits for `1.5f512`, `0.1` typed `f512`, and
-    /// so on (EmitIR's float literal). Not for users: `from_str` is.
+    /// so on (EmitIR's float literal). Not for users: `from_string` is.
     pub static fn lit_(p: *const __builtin_c_char, n: usize) -> F512 {
         var r           = F512()
         var v:    u512  = 0
@@ -415,7 +415,7 @@ pub class F512 {
     }
 
     /// |self| as text into out[0..cap) (rt/fmt.h's contract: conv 'g',
-    /// 'e' or 'E', prec < 0 for the shortest round-trip digits); returns the
+    /// 'e', 'E' or 'f', prec < 0 for the shortest round-trip digits); returns the
     /// bytes written. The sign is the caller's (fmt_put_).
     pub fn format_into_(const self, out: unsafe *u8, cap: usize, prec: i32, conv: u8) -> i32 {
         return sf_format_bits(F512::fmt_(), self.bits, out, cap, prec, conv)
@@ -424,13 +424,19 @@ pub class F512 {
     /// Appends self to `b` as an f-string hole, keeping the sign of -0.0 (a NaN prints as nan whatever its sign): what
     /// `{x}` on an `f512` lowers to (`x.fmt_put_(&buf, spec)`, a method on the value: a put on
     /// FmtBuf would have to name the type). Precision, width, fill and alignment come from `spec`;
-    /// the `e` base selects exponent form, `E` with the upper flag. The shortest form has at
-    /// most 149 significant digits; a precision gives at most 600.
+    /// the `e` base selects exponent form, `E` with the upper flag, and `f` fixed notation. The
+    /// shortest form has at most 149 significant digits; a precision gives at most 600, and
+    /// `f` writes zeros in the places past them.
     pub fn fmt_put_(const self, b: *FmtBuf, spec: u64) {
         var prec = FmtBuf::prec_(spec)
         var digits: usize = (if prec >= 0 => prec as usize else => 0) + 2 * (sf_rt_digits(
             F512::fmt_(),
         ) as usize) + 24
+        var conv = FmtBuf::conv_(spec)
+        if conv == 102 {
+            digits += sf_fixed_room(F512::fmt_(), self.bits)
+        }
+
         var slot     = b->number_slot_(spec, digits)
         var n:   i32 = 0
         unsafe {
@@ -438,7 +444,7 @@ pub class F512 {
                 unsafe &b->data[slot],
                 digits,
                 prec as i32,
-                FmtBuf::conv_(spec),
+                conv,
             )
         }
 
@@ -626,9 +632,9 @@ pub class F512 {
 // Text in the forms `sf_parse` reads: decimal, `0x` hex, `inf`,
 // `infinity`, `nan` (any case), an optional sign, `_` between digits;
 // correctly rounded.
-extend F512 impl FromStr {
+extend F512 impl FromString {
     /// The value `s` spells, or null when it is not a float.
-    static fn from_str(const s: string) -> F512? {
+    static fn from_string(const s: string) -> F512? {
         var v:    u512  = 0
         var stop: usize = 0
         if !sf_parse_bits(F512::fmt_(), s.data(), s.size(), &v, &stop) {
@@ -643,7 +649,7 @@ extend F512 impl FromStr {
 
     /// The value `s` spells; raises a `ParseError` at the byte the parse
     /// stopped at when it is not a float (`Empty` for an empty `s`).
-    static fn try_from_str(const s: string) panic(ParseError) -> F512 {
+    static fn try_from_string(const s: string) panic(ParseError) -> F512 {
         var v:    u512  = 0
         var stop: usize = 0
         if !sf_parse_bits(F512::fmt_(), s.data(), s.size(), &v, &stop) {
@@ -681,6 +687,15 @@ priv inline fn f512_cls_(x: f512) -> F512 {
 /// The class as an `f512`.
 priv inline fn f512_val_(c: F512) -> f512 {
     return __builtin_bitcast<f512, u512>(c.bits)
+}
+
+extend f512 impl ToString {
+    /// The text an f-string gives.
+    fn op as (const self) -> string {
+        var b = FmtBuf()
+        f512_cls_(self).fmt_put_(&b, 0)
+        return b.finish()
+    }
 }
 
 extend f512 {

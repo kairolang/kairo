@@ -1416,10 +1416,12 @@ pub class DeclImport {
                          at:     SourceRange,
                          name:   Token,
                          parent: *DeclContext) -> *Decl {
+        var in_c = rd->getDeclContext()->isExternCContext()
         if rd->isUnion() {
             var *u = Declarations::UnionDecl::create(t->ctx, at, name, parent)
 
             u->ffi_is_union = true
+            u->ffi_c_record = in_c
             if rd->isCompleteDefinition() {
                 u->mark_definition()
             }
@@ -1439,6 +1441,7 @@ pub class DeclImport {
         if is_class || rd->isClass() {
             var *c = Declarations::ClassDecl::create(t->ctx, at, name, parent)
 
+            c->ffi_c_record = in_c
             if rd->isCompleteDefinition() {
                 c->mark_definition()
             }
@@ -1453,6 +1456,7 @@ pub class DeclImport {
 
         var *s = Declarations::StructDecl::create(t->ctx, at, name, parent)
 
+        s->ffi_c_record = in_c
         if rd->isCompleteDefinition() {
             s->mark_definition()
         }
@@ -2109,6 +2113,15 @@ pub class DeclImport {
                 var        *kv = cast<Declarations::VariableDecl>(kd)
                 kv->type_     = ti->_import(v->getType())
                 kv->is_thread = v->getTLSKind() != clang::VarDecl::TLS_None
+                if kv->is_thread {
+                    var unsafe *def = v->getInitializingDeclaration()
+                    if def != &null
+                        && def->getEvaluatedStmt() != &null
+                        && !def->hasConstantInitialization() {
+                        kv->ffi_first_use = true
+                    }
+                }
+
                 self._define_constexpr_var(v, kv)
             } case clang::Decl::Field {
                 var unsafe *f  = llvm::cast<clang::FieldDecl>(d)
@@ -2228,12 +2241,12 @@ pub class DeclImport {
             e = p->getDefaultArg()
         }
 
-        if e == &null
-            || pt->isReferenceType()
-            || pt->isDependentType()
-            || e->isValueDependent()
-            || e->isTypeDependent()
-            || e->containsErrors() {
+        if e == &null || e->isValueDependent() || e->isTypeDependent() || e->containsErrors() {
+            return
+        }
+
+        kp->cxx_default.runs = !e->isEvaluatable(*self.cctx) && e->HasSideEffects(*self.cctx, true)
+        if pt->isReferenceType() || pt->isDependentType() {
             return
         }
 
@@ -2372,8 +2385,9 @@ pub class DeclImport {
             return
         }
 
-        var fields: [*Declarations::FieldDecl]
-        self._collect_fields(t, def, &fields, ti)
+        var fields:  [*Declarations::FieldDecl]
+        var unnamed: [u32]
+        self._collect_fields(t, def, &fields, &unnamed, ti)
         if isa<Declarations::StructDecl>(kd) {
             cast<Declarations::StructDecl>(kd)->fields.from_vec(
                 const &fields,
@@ -2406,7 +2420,8 @@ pub class DeclImport {
 
         var fields:  [*Declarations::FieldDecl]
         var methods: [*Declarations::FunctionDecl]
-        self._collect_fields(t, def, &fields, ti)
+        var unnamed: [u32]
+        self._collect_fields(t, def, &fields, &unnamed, ti)
         for m in def->methods() {
             if m->isImplicit() && !m->isUserProvided() {
                 continue
@@ -2486,18 +2501,26 @@ pub class DeclImport {
         self._layout(def, kd)
     }
 
+    /// The fields of `def`, which lies in the unnamed records `unnamed`
+    /// (FieldDecl::cxx_unnamed), added to `out` in the order of the header.
     priv fn _collect_fields(self,
-                            t:          *HeaderTarget,
-                            def:        unsafe *clang::RecordDecl,
-                            @inout out: [*Declarations::FieldDecl],
-                            ti:         *TypeImport) {
+                            t:              *HeaderTarget,
+                            def:            unsafe *clang::RecordDecl,
+                            @inout out:     [*Declarations::FieldDecl],
+                            @inout unnamed: [u32],
+                            ti:             *TypeImport) {
         for f in def->fields() {
             if f->isAnonymousStructOrUnion() {
                 // Its members were declared into THIS record's scope
                 // (scope_for sees through the transparent context).
                 var unsafe *inner = f->getType()->getAsRecordDecl()
                 if inner != &null {
-                    self._collect_fields(t, inner, &out, ti)
+                    unnamed.push(
+                        (out.size() as u32) * 2 + (if (inner->isUnion()) => (1 as u32) else => 0),
+                    )
+
+                    self._collect_fields(t, inner, &out, &unnamed, ti)
+                    unnamed.pop()
                 }
 
                 continue
@@ -2511,7 +2534,9 @@ pub class DeclImport {
                 continue
             }
 
-            out.push(cast<Declarations::FieldDecl>(kf))
+            var *field = cast<Declarations::FieldDecl>(kf)
+            field->cxx_unnamed.from_vec(const &unnamed, t->ctx)
+            out.push(field)
         }
     }
 
@@ -2561,6 +2586,7 @@ pub class DeclImport {
             lay.polymorphic          = cxx_v->isPolymorphic()
             lay.abstract_            = cxx_v->isAbstract()
             lay.trivially_copyable   = cxx_v->isTriviallyCopyable()
+            lay.plain_transfer       = self._plain_transfer(cxx_v)
             lay.trivial_dtor         = cxx_v->hasTrivialDestructor()
             lay.trivial_default_ctor = cxx_v->hasTrivialDefaultConstructor()
             lay.no_default_ctor      = self._no_default_ctor(cxx_v)
@@ -2586,6 +2612,7 @@ pub class DeclImport {
             lay.trivial_for_calls = lay.trivial_for_calls || cxx_v->hasAttr<clang::TrivialABIAttr>()
         } else {
             lay.trivially_copyable   = true
+            lay.plain_transfer       = true
             lay.trivial_dtor         = true
             lay.trivial_default_ctor = true
             lay.trivial_for_calls    = true
@@ -2670,6 +2697,62 @@ pub class DeclImport {
         return if (hidden) => self._hidden_member(m) else => self._unusable_member(m, false)
     }
 
+    /// ForeignLayout::plain_transfer. Only a member template, the class's own
+    /// or one a using-declaration names, can take the place of a trivial
+    /// member, so a class with neither is not asked about. Quiet, as
+    /// _empty_list_init is: a lookup may instantiate a member template.
+    priv fn _plain_transfer(self, rd: unsafe *clang::CXXRecordDecl) -> bool {
+        var unsafe *hs = self._set
+        if hs == &null || hs->sema() == &null {
+            return false
+        }
+
+        var slock = kairo::std::LockGuard(*hs->sema_lock())
+        if !rd->isTriviallyCopyable() {
+            return false
+        }
+
+        var open = false
+        for m in rd->decls() {
+            open = open
+                || llvm::isa<clang::FunctionTemplateDecl>(m)
+                || llvm::isa<clang::UsingDecl>(m)
+        }
+
+        if !open {
+            return true
+        }
+
+        var unsafe *cs    = hs->sema()
+        var        *diags = &cs->getDiagnostics()
+        var        was    = diags->getSuppressAllDiagnostics()
+        diags->setSuppressAllDiagnostics(true)
+        var trap  = clang::DiagnosticErrorTrap(&*diags)
+        var konst = (clang::Qualifiers::Const as u64) as u32
+        var ok = self._plain_member(cs->LookupCopyingConstructor(rd, 0))
+            && self._plain_member(cs->LookupCopyingConstructor(rd, konst))
+            && self._plain_member(cs->LookupMovingConstructor(rd, 0))
+            && self._plain_member(cs->LookupCopyingAssignment(rd, 0, false, 0))
+            && self._plain_member(
+                cs->LookupCopyingAssignment(rd, konst, false, 0),
+            )
+            && self._plain_member(cs->LookupMovingAssignment(rd, 0, false, 0))
+        diags->setSuppressAllDiagnostics(was)
+        return ok && !trap.hasErrorOccurred()
+    }
+
+    /// The special member clang's lookup picked runs no code, or is deleted
+    /// and so runs nowhere. `T b = a` passes an explicit constructor over,
+    /// which the lookup does not.
+    priv fn _plain_member(self, m: unsafe *clang::CXXMethodDecl) -> bool {
+        if m == &null {
+            return false
+        }
+
+        var unsafe *c = llvm::dyn_cast<clang::CXXConstructorDecl>(m)
+        return (m->isDeleted() || m->isTrivial()) && (c == &null || !c->isExplicit())
+    }
+
     /// ForeignLayout::no_dtor, or with `hidden` hidden_dtor. clang's own
     /// lookup, so an implicit destructor is declared here and comes back
     /// deleted when a member or base can't be destroyed. No Sema on the
@@ -2705,8 +2788,8 @@ pub class DeclImport {
 
     /// ForeignLayout::empty_list_init: clang's own check of `T t = {};`.
     /// Quiet: the answer is whether a sequence exists, and a member
-    /// template instantiated on the way must not report into the set. No
-    /// Sema on the set: unknown, false.
+    /// template instantiated on the way must not report into the set. It
+    /// reads no access (_braces_reach). No Sema on the set: unknown, false.
     priv fn _empty_list_init(self, rd: unsafe *clang::CXXRecordDecl) -> bool {
         var unsafe *hs = self._set
         if hs == &null || hs->sema() == &null {
@@ -2729,7 +2812,44 @@ pub class DeclImport {
 
         var ok = cs->CanPerformCopyInitialization(ent, il)
         diags->setSuppressAllDiagnostics(was)
-        return ok && !trap.hasErrorOccurred()
+        return ok && !trap.hasErrorOccurred() && self._braces_reach(rd)
+    }
+
+    /// Every default constructor `T t = {};` calls is public. An aggregate
+    /// whose own is deleted still builds from `{}`: each base, and each field
+    /// with no initializer (of a union, the first field), is built so.
+    priv fn _braces_reach(self, rd: unsafe *clang::CXXRecordDecl) -> bool {
+        if !self._no_default_ctor(rd) {
+            return true
+        }
+
+        if !rd->isAggregate() {
+            return false
+        }
+
+        for b in rd->bases() {
+            var unsafe *br = b.getType()->getAsCXXRecordDecl()
+            if br != &null && !self._braces_reach(br) {
+                return false
+            }
+        }
+
+        if rd->isUnion() && rd->hasInClassInitializer() {
+            return true
+        }
+
+        for f in rd->fields() {
+            var unsafe *fr = f->getType()->getBaseElementTypeUnsafe()->getAsCXXRecordDecl()
+            if !f->hasInClassInitializer() && fr != &null && !self._braces_reach(fr) {
+                return false
+            }
+
+            if rd->isUnion() {
+                break
+            }
+        }
+
+        return true
     }
 
     /// ## templates
@@ -3186,6 +3306,10 @@ pub class DeclImport {
             mods = mods | Declarations::FnModifier::IsInline
         }
 
+        if fd->hasAttr<clang::FinalAttr>() {
+            mods = mods | Declarations::FnModifier::IsFinal
+        }
+
         kf->modifiers = mods
 
         kf->body_kind = Declarations::FnBodyKind::None
@@ -3204,6 +3328,7 @@ pub class DeclImport {
             || fd->getExceptionSpecType() == clang::EST_NoexceptTrue
             || fd->getExceptionSpecType() == clang::EST_DynamicNone
             || fd->getExceptionSpecType() == clang::EST_NoThrow
+        kf->ffi_c_unspecified = fd->isExternC() && fd->getExceptionSpecType() == clang::EST_None
         if is_ctor {
             var unsafe *c = llvm::cast<clang::CXXConstructorDecl>(fd)
             kf->ffi_explicit = c->isExplicit()

@@ -10,7 +10,7 @@
 import std::io
 
 extend f32 {
-    pub fn twice(self) -> f32 {
+    pub fn twice(const self) -> f32 {
         return self * 2.0
     }
 
@@ -20,13 +20,13 @@ extend f32 {
 }
 
 extend i32 {
-    pub fn neg(self) -> i32 {
+    pub fn neg(const self) -> i32 {
         return -self
     }
 }
 
 extend bool {
-    pub fn flip(self) -> bool {
+    pub fn flip(const self) -> bool {
         return !self
     }
 }

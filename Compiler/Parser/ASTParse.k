@@ -842,10 +842,8 @@ pub class ASTParse
                 continue
             }
 
-            // Past a newline: `module foo` NEWLINE `{` was the block form with
-            // its brace on the next line, an S050E before the bare form
-            // existed. It stays one rather than silently becoming a pin plus a
-            // stray block statement.
+            // Past a newline: `module foo` NEWLINE `{` is the block form with
+            // its brace on a later line, not a pin and a block statement.
             if k == TokenKind::TkNewLine {
                 continue
             }
@@ -961,7 +959,7 @@ pub class ASTParse
         // same nodes a module body builds for them; `eval if` / `eval for`
         // and an `eval f(3)` expression are statements.
         if k == TokenKind::KwEval {
-            return self.check_peek(TokenKind::OpLBrace)
+            return self._peek_kind_past_nl(1) == TokenKind::OpLBrace
                 || self._mods_lead_to_fn()
                 || self._storage_binding_ahead()
         }
@@ -2141,7 +2139,8 @@ pub class ASTParse
     ///
     /// ### Returns
     /// true with the `{` consumed, or false at a decl end (newline,
-    /// `;`, unmatched `}` left unconsumed) forward declaration.
+    /// `;`, unmatched `}` left unconsumed) forward declaration. A newline
+    /// ends no head whose next token is its `{` or one of its clauses.
     fn _index_skip_to_body(self) -> bool {
         var depth: u32 = 0
         while !self.is_eof() {
@@ -2152,11 +2151,15 @@ pub class ASTParse
                     return true
                 }
 
-                if k == TokenKind::OpSemicolon || k == TokenKind::TkNewLine {
-                    return false
-                }
-
-                if k == TokenKind::OpRBrace {
+                if k == TokenKind::TkNewLine {
+                    var next = self.peek_past_nl_kind()
+                    if next != TokenKind::OpLBrace
+                        && next != TokenKind::KwDerives
+                        && next != TokenKind::KwImpl
+                        && next != TokenKind::KwRequires {
+                        return false
+                    }
+                } else if k == TokenKind::OpSemicolon || k == TokenKind::OpRBrace {
                     return false
                 }
             }
@@ -2434,6 +2437,23 @@ pub class ASTParse
             TokenKind::LitIdentifier,
             token_kind_to_readable_string(k),
         )
+    }
+
+    /// reports `tok`, a keyword written where a name must stand, and answers
+    /// the identifier it spells: the path then reads on as `#word` would and
+    /// no second error follows.
+    pub fn keyword_needs_escape(self, tok: Token, code: DiagID) -> Token {
+        var word = token_kind_to_readable_string(self.resolve_kind_deep(&tok))
+        var b = self.diag->report(
+            code,
+            tok.range.start,
+            f"'{word}' is a Kairo keyword; a name spelled like it is written '#{word}'",
+        )
+
+        b.first(tok.range)
+        b.insert(tok.range.start, "#", f"write '#{word}'")
+        b.emit()
+        return self.keyword_as_name(tok)
     }
 
     /// rewrites, in the span, each path keyword that `::` follows with
@@ -3204,7 +3224,7 @@ pub class ASTParse
             return false
         }
 
-        if k == TokenKind::KwUnsafe && self.check_peek(TokenKind::OpLBrace) {
+        if k == TokenKind::KwUnsafe && self._peek_kind_past_nl(1) == TokenKind::OpLBrace {
             return false
         }
 
@@ -3862,7 +3882,7 @@ pub class ASTParse
                 || resolved.kind == TokenKind::KwPriv
                 || resolved.kind == TokenKind::KwProt {
                 // `pub {` is a visibility group, not a modifier, so leave it.
-                if self.check_peek(TokenKind::OpLBrace) {
+                if self._peek_kind_past_nl(1) == TokenKind::OpLBrace {
                     break
                 }
 

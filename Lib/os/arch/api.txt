@@ -1,4 +1,5 @@
 [kairo]
+fn count() -> i32
 fn counter() -> u64
 fn counter_hz() -> u64
 fn cpuid(u32, u32, unsafe *u32) -> void
@@ -36,6 +37,7 @@ fn set_name(unsafe *const u8, usize) -> void
 fn shadow_stack() -> bool
 fn sleep_ns(u64) -> void
 fn started() -> bool
+fn vector() -> unsafe *unsafe *c_char
 fn wait(unsafe *const u32, u32, u64, bool) -> bool
 fn wait32(unsafe *u32, u32, i64) -> i32
 fn wake(unsafe *const u32, bool) -> void

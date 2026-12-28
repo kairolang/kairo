@@ -236,12 +236,12 @@ pub class RuntimeShapeCheck derives RecursiveASTVisitor<RuntimeShapeCheck> {
         var out = ""
         for var i: usize = 0; i < lens->size(); ++i {
             if i > 0 {
-                out.push_str(
+                out.push_string(
                     if (i + 1 == lens->size()) => (" and ") else => ", ",
                 )
             }
 
-            out.push_str(f"'{self.sc->ctx->get_spelling((*lens)[i]->name)}'")
+            out.push_string(f"'{self.sc->ctx->get_spelling((*lens)[i]->name)}'")
         }
 
         return out

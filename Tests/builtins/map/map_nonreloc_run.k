@@ -39,7 +39,6 @@ class NR {
         self.v = other.v
         unsafe { self.me = &self as unsafe *const NR }
         other.v = DEAD
-        live += 1
     }
 
     pub fn verify(const self) {
@@ -51,7 +50,7 @@ class NR {
     pub fn op finally(self) {
         self.verify()
         unsafe { self.me = &null }
-        live -= 1
+        if self.v != DEAD { live -= 1 }
     }
 }
 
@@ -90,13 +89,12 @@ class MO {
         self.v = other.v
         self.state = 1
         other.state = 2
-        live += 1
     }
 
     pub fn op finally(self) {
         if self.state == 0 { errors += 1 }
+        if self.state == 1 { live -= 1 }
         self.state = 0
-        live -= 1
     }
 }
 

@@ -483,7 +483,8 @@ class Gen:
         if cand.kind == "expr":
             self.null_rule(fn, cand.expr, path, cand.line)
             note["call"], note["kind"] = f"=> {cand.expr}", "expr"
-            return [ret(self.qual(t, cand.expr, names, path, cand.line))], []
+            value = self.qual(t, cand.expr, names, path, cand.line)
+            return [ret(value)] if fn.ret else [value, "return"], []      # no value to return, still has to run
 
         cap = f.capture
         self.used[f.sig().split("(")[0]] = f
@@ -621,7 +622,7 @@ class Gen:
         for o, _ in applies:
             if o.codes == ["would_block"] and not fn.ret.endswith("?"):
                 raise GenError(path, o.line, f"'on would_block' is for a function returning 'T?'; '{fn.name}' returns '{fn.ret or 'nothing'}'")
-            if o.result not in ("crash", "raise"):
+            if o.result not in ("crash", "raise") and not o.result.startswith("check "):
                 self.null_rule(fn, o.result, path, o.line)
                 if not fn.ret:
                     raise GenError(path, o.line, f"'{fn.name}' returns nothing: an outcome cannot give it a value")
@@ -637,12 +638,14 @@ class Gen:
         else:
             body, uses_code, log = [], False, [f"interrupted: {eintr}"] if eintr else []
             for o, codes in named:
-                res = self.qual(t, o.result, local, path, o.line)
+                res = self.qual(t, o.result.removeprefix("check "), local, path, o.line)
+                # 'check' runs the call and goes on where it returns
+                then = res if o.result.startswith("check ") else f"return {res}"
                 if o.codes == ["would_block"]:
-                    body.append(f"if cold::would_block(code) {{ return {res} }}")
+                    body.append(f"if cold::would_block(code) {{ {then} }}")
                 else:
                     test = " || ".join(code_eq(q, ty) for q, ty in codes)
-                    body.append(f"if {test} {{ return {res} }}")
+                    body.append(f"if {test} {{ {then} }}")
                 uses_code = True
                 log.append(f"on {' | '.join(o.codes)} => {o.result}")
             if trap:
@@ -696,7 +699,7 @@ class Gen:
                 return [f"if {b}_cap == {n} {{ return {conv[0]} }}", f"return {conv[1]}"]
 
             def grow(new):
-                return [f"{b}_cap = {new}", f"{b}_h = [{sized['elem']}]::with_len({b}_cap)", f"{b}_p = unsafe &{b}_h[0]"]
+                return [f"{b}_cap = {new}", f"{b}_h = [{sized['elem']}]::with_size({b}_cap)", f"{b}_p = unsafe &{b}_h[0]"]
             if proto in ("needed", "full"):
                 fit = [f"if {rlen} < {b}_cap {{"] + ind(retn(rlen)) + ["}"] \
                     + grow(f"{rlen} + 1" if proto == "needed" else f"{b}_cap * 2")

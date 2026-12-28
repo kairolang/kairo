@@ -52,6 +52,7 @@ import AST::Node::Declarations::{
     EnumDecl,
     EnumVariantDecl,
     FieldDecl,
+    FunctionDecl,
     GenericParamDecl,
     StorageClass,
     StructDecl,
@@ -80,6 +81,7 @@ import AST::Node::Types::{
     TypeExpr,
     ValueOp,
 }
+import AST::OperatorFacts::OperatorFacts
 import Diagnostic::BufferedDiagSink::BufferedDiagSink
 import Diagnostic::Code::DiagCode
 import Diagnostic::Registry::DiagID
@@ -87,6 +89,10 @@ import Location::SourceLocation::SourceLocation
 import Location::SourceRange::SourceRange
 import Sema::Check::ConstEval::ConstEval
 import Sema::SemaContext::SemaContext
+import Sema::Type::LaneForm::{
+    LaneForm,
+    LaneFormKind,
+}
 import Sema::Type::Substitution::Substitution
 import Sema::Type::TypeUtil::TypeUtil
 import Sema::Type::VariadicEnum::VariadicEnum
@@ -820,21 +826,35 @@ pub class LaneOps {
     }
 
     /// The lane-address error: `use` needs the address of lane access `sub`, which a lane
-    /// does not have. True: reported.
-    pub fn lane_address(self, use: *Expr, sub: *SubscriptExpr) -> bool {
+    /// does not have; `method` is the one that would take it as the `self` it
+    /// writes. True: reported.
+    pub fn lane_address(self,
+                        use:    *Expr,
+                        sub:    *SubscriptExpr,
+                        method: *FunctionDecl? = null) -> bool {
         var *v? = if (!is_null_addr(sub->base)) => (as_lane(sub->base->type_)) else => &null
         if v == &null {
             return false
         }
 
-        var b = self.sc->diag->report(
-            DiagID::SC420E,
-            use->range.start,
-            f"a lane of '{v->spelling()}' has no address",
-        )
+        var why          = f"a lane of '{v->spelling()}' has no address"
+        var help         = "take '&v', or copy the lane into a variable"
+        var name: string = ""
+        if method != &null {
+            name = self.tu->decl_name(method)
+            why  = f"{why}, and '{name}' takes 'self' by reference"
+            var writes = OperatorFacts::writes_operand(method)
+            help = if (writes) => (f"copy the lane into a variable, use '{name}' on it, and store it back")
+                   else => f"copy the lane into a variable, or declare '{name}' with 'const self'"
+        }
 
+        var b = self.sc->diag->report(DiagID::SC420E, use->range.start, why)
         b.first(use->range)
-        b.note(use->range.start, "take '&v', or copy the lane into a variable")
+        b.note(use->range.start, help)
+        if method != &null {
+            b.note(method->range.start, f"'{name}' is declared here")
+        }
+
         b.emit()
         use->poison()
         return true
@@ -886,36 +906,6 @@ pub class LaneOps {
         lit->poison()
         return true
     }
-}
-
-/// Every `__builtin_simd_` form, in the order of
-/// R020E's note. `Lane` and `Mask` are the two queries that name a type.
-pub enum LaneFormKind derives u8 {
-    Splat,
-    Select,
-    Any,
-    All,
-    Bitmask,
-    Min,
-    Max,
-    Abs,
-    Sqrt,
-    Fma,
-    ReduceAdd,
-    ReduceMul,
-    ReduceMin,
-    ReduceMax,
-    ReduceAnd,
-    ReduceOr,
-    ReduceXor,
-    Shuffle,
-    Lookup,
-    IsVector,
-    IsMask,
-    LaneCount,
-    Lane,
-    Mask,
-    Unknown,
 }
 
 /// `k`'s name after `__builtin_simd_`.
@@ -1236,18 +1226,6 @@ pub fn lane_index_node(sc: *SemaContext, e0: *Expr?, depth: u32) -> *Type? {
     }
 
     return &null
-}
-
-/// One `__builtin_simd_<form><V>(args)` call as CallTyping types it.
-/// `v` is the written type argument, or the one an argument fixed.
-/// `dependent`: the type argument is or contains a type parameter, so the
-/// lane-kind rules wait for the instance.
-pub class LaneForm {
-    pub var kind:      LaneFormKind = LaneFormKind::Unknown
-    pub var name:      string
-    pub var v:         *Type?       = null
-    pub var ok:        bool         = false
-    pub var dependent: bool         = false
 }
 
 /// SC425E at `at`: the form or lane query `name` written without the type

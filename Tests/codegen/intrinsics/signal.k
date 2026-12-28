@@ -3,7 +3,7 @@
 
 fn main() -> i32 {
     var m = "sig"
-    __builtin_signal(m.data(), m.size(), SIGNAL::SIGTERM)
+    __builtin_signal(m.data(), m.size(), SignalNumber::SIGTERM)
 }
 
 // --- lit wiring -----------------------------------------------------------

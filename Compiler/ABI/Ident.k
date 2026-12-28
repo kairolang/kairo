@@ -45,7 +45,7 @@ pub fn disambiguator(dis: u64) -> string {
     var out: string
     if dis != 0 {
         out.push('s')
-        out.push_str(base62(dis - 1))
+        out.push_string(base62(dis - 1))
     }
 
     return out
@@ -134,13 +134,13 @@ pub fn identifier(const name: string, dis: u64 = 0) -> string? {
         out.push('u')
     }
 
-    out.push_str(f"{body.size()}")
+    out.push_string(f"{body.size()}")
     var first: u32 = body.data()[0]
     if first == '_' as u32 || (first >= '0' as u32 && first <= '9' as u32) {
         out.push('_')
     }
 
-    out.push_str(body)
+    out.push_string(body)
     return out
 }
 

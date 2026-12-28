@@ -28,7 +28,18 @@
 /// ------------------------------------------------------------------------ ///
 
 import base::intrinsics::*
+import fmt::fmt_buf::FmtBuf
 import num::Float8::*
+import string::*
+
+extend f8e4m3 impl ToString {
+    /// The text an f-string gives.
+    fn op as (const self) -> string {
+        var b = FmtBuf()
+        F8E4M3::from_bits(self.to_bits()).fmt_put_(&b, 0)
+        return b.finish()
+    }
+}
 
 extend f8e4m3 {
     /// The encoding (bit 7 the sign).
@@ -108,6 +119,15 @@ extend f8e4m3 {
     /// Whether the sign bit is set (-0.0 and negative NaNs included).
     pub inline fn is_sign_negative(const self) -> bool {
         return (self.to_bits() & 0x80) != 0
+    }
+}
+
+extend f8e5m2 impl ToString {
+    /// The text an f-string gives.
+    fn op as (const self) -> string {
+        var b = FmtBuf()
+        F8E5M2::from_bits(self.to_bits()).fmt_put_(&b, 0)
+        return b.finish()
     }
 }
 

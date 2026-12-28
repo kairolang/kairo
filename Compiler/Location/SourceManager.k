@@ -420,6 +420,12 @@ pub class SourceManager {
         return self._vfile_mgr->has_overlays()
     }
 
+    /// VirtualFileManager::overlay_paths.
+    pub fn overlay_paths(self) -> [string] {
+        var lock = kairo::std::LockGuard(self._load_mu)
+        return self._vfile_mgr->overlay_paths()
+    }
+
     /// The bytes of the unsaved buffer standing for `real_path`, when there
     /// is one (VirtualFileManager::overlay_bytes). Readers that would
     /// otherwise open the file by name (a module.k's pin) ask here first.
@@ -1851,17 +1857,21 @@ pub fn Test() -> i32 {
             }
 
             lt.wait_until_ready(0)
-            if !lt.is_ready(0) {
+            var waited = lt.is_ready(0)
+            var second = lt.get_line_offset(0, 2)
+
+            // The pool task's half finds the entry taken and only releases
+            // its reservation. Before any return: the table's destructor
+            // waits for the reservation.
+            lt.run_reserved_build(unwrap!(reserved), bytes)
+            if !waited {
                 return "not ready after the wait"
             }
 
-            if lt.get_line_offset(0, 1) != 12 {
-                return "line 1 does not start at byte 12"
+            if second != 12 {
+                return f"line 2 starts at byte {second}, expected 12"
             }
 
-            // The pool task's half finds the entry taken and only releases
-            // its reservation.
-            lt.run_reserved_build(unwrap!(reserved), bytes)
             if !lt.is_ready(0) {
                 return "not ready after the pool task"
             }

@@ -5,7 +5,7 @@
 // failure inside the handler leaves the first message as it was.
 //
 // --- lit wiring -----------------------------------------------------------
-// REQUIRES: run-x86_64-linux-gnu
+// REQUIRES: kcc, run-x86_64-linux-gnu
 // DEFINE: %{cc} = %kcc --target=x86_64-linux-gnu -O2 -iquote %S/../../../Lib %S/inputs/check_fail_main.c %S/../../../Lib/rt/check_fail.c
 // RUN: rm -rf %t.d && mkdir -p %t.d
 // RUN: %{cc} %S/../../../Lib/rt/crash.c -o %t.d/rt

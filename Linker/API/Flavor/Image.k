@@ -204,13 +204,34 @@ pub class ImageScript {
     /// layer's start code and scheduler (start_tls.h) on an ELF link: an
     /// image has no program headers to read PT_TLS from at run time. The
     /// start code keeps .tdata and .tbss in every link it joins, so ADDR and
-    /// SIZEOF always resolve.
+    /// SIZEOF resolve.
     pub static fn tls_bounds() -> [string] {
         var o: [string]
-        o.push("--defsym=__kairo_tls_start=" + ImageScript::_tls_start())
-        o.push("--defsym=__kairo_tls_data_end=ADDR(.tdata)+SIZEOF(.tdata)")
-        o.push("--defsym=__kairo_tls_end=" + ImageScript::_tls_end())
-        o.push("--defsym=__kairo_tls_align=" + ImageScript::_tls_align())
+        for const *a in ImageScript::_tls_symbols() {
+            o.push("--defsym=" + a->copy())
+        }
+
+        return o
+    }
+
+    /// tls_bounds for a link with no start code, where the scheduler may
+    /// stay in the Kairo library, unused, and leave no template to measure:
+    /// each bound is defined only if something refers to it.
+    pub static fn tls_bounds_script() -> string {
+        var s = ""
+        for const *a in ImageScript::_tls_symbols() {
+            s += "PROVIDE(" + a->copy() + ");\n"
+        }
+
+        return s
+    }
+
+    priv static fn _tls_symbols() -> [string] {
+        var o: [string]
+        o.push("__kairo_tls_start=" + ImageScript::_tls_start())
+        o.push("__kairo_tls_data_end=ADDR(.tdata)+SIZEOF(.tdata)")
+        o.push("__kairo_tls_end=" + ImageScript::_tls_end())
+        o.push("__kairo_tls_align=" + ImageScript::_tls_align())
         return o
     }
 

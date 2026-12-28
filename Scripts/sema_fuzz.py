@@ -417,7 +417,9 @@ class Runner:
     @staticmethod
     def _scrub(raw: bytes, d: str) -> str:
         # Each run has its own directory; left in, no two outputs compare equal.
-        out = raw.decode("utf-8", "replace")
+        # A program built for Windows ends its lines in CRLF, and the patterns
+        # here anchor at "\n".
+        out = raw.decode("utf-8", "replace").replace("\r\n", "\n")
         for p in {os.path.realpath(d), d}:
             out = out.replace(p + os.sep, "")
         return out

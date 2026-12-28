@@ -88,7 +88,7 @@ fn finish_hands_over() {
     ck(s.size() == 10 && s.codepoints() == 10, 4, "size and code points of the result")
     ck(b.len == 0 && b.cp_len == 0, 4, "the buffer is empty after finish")
     eq(b.view(), "", 4, "view after finish is empty")
-    s.push_str("!")
+    s.push_string("!")
     eq(s, "owned text!", 4, "the result is an owned string")
     b.write("again")
     eq(b.view(), "again", 4, "write after finish")

@@ -38,6 +38,7 @@ import AST::DeclFacts::{
     decl_pattern,
     decl_requires_clause,
 }
+import AST::ExprFacts::object_arg
 import AST::LangItems::LangAttrs
 import AST::Node::Base::{
     Decl,
@@ -786,7 +787,7 @@ extend IndexWalker {
         var n            = f->params.size()
         var mapped       = c->arg_map.size() == n
         var skip:  usize = 0
-        if (n > 0) && f->params[0]->is_self {
+        if (n > 0) && f->params[0]->is_self && (object_arg(c, f) == &null) {
             skip = 1
         }
 

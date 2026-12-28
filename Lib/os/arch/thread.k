@@ -51,7 +51,8 @@ eval if defined!(__KAIRO_SYSTEM_STATIC_HEAP__)
         return c::os_thread_id()
     }
 
-    /// Runs another ready thread, if there is one.
+    /// Runs another ready thread, if there is one. A thread that is alone
+    /// stays on its core: it does not move to an idle one.
     pub inline fn yield_now() {
         c::os_thread_yield()
     }

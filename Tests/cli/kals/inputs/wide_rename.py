@@ -62,7 +62,8 @@ def renamed(c, root, needle):
     r = c.request("textDocument/rename", dict(at, newName="fresh"))
 
     def reason(x):
-        return x["__error__"]["message"].replace(root + os.sep, "")
+        # kals writes "/" in a path on every host
+        return x["__error__"]["message"].replace(root.replace(os.sep, "/") + "/", "")
 
     ok = "refused (%s)" % reason(p) if p and "__error__" in p else str(p is not None)
     if "__error__" in r:

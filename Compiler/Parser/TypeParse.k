@@ -65,6 +65,7 @@ import Token::Token::Token
 import Token::TokenKind::{
     TokenKind,
     is_builtin,
+    is_keyword,
     token_kind_to_readable_string,
 }
 
@@ -2125,11 +2126,15 @@ pub class <T: type> TypeParse {
                 break
             }
 
-            if !self.dyn()->check(
-                fn(k: TokenKind) -> bool {
-                    return Self::_is_type_tok_kind(k)
-                },
-            ) {
+            var bare_kw = is_keyword(self.dyn()->ig_kind())
+                && self.dyn()->current_ptr()->range.start == sep_range.end
+                && !Self::_is_type_tok_kind(self.dyn()->ig_kind())
+            if !bare_kw
+                && !self.dyn()->check(
+                    fn(k: TokenKind) -> bool {
+                        return Self::_is_type_tok_kind(k)
+                    },
+                ) {
                 self.dyn()->diag->report(
                     DiagID::S053E,
                     sep_range.start,
@@ -2140,6 +2145,7 @@ pub class <T: type> TypeParse {
 
             var next_seg = self._parse_chain_segment(
                 Types::ChainType::SegmentSeparator::ColonColon,
+                bare_kw,
             )
 
             if is_null_addr(next_seg.name) {
@@ -2168,7 +2174,8 @@ pub class <T: type> TypeParse {
     /// ### Returns
     /// a populated `ChainSegment`. `.name` is null on failure.
     priv inline fn _parse_chain_segment(self,
-                                        sep: Types::ChainType::SegmentSeparator) -> Types::ChainType::ChainSegment {
+                                        sep:     Types::ChainType::SegmentSeparator,
+                                        bare_kw: bool = false) -> Types::ChainType::ChainSegment {
         var result = Types::ChainType::ChainSegment{}
         result.sep           = sep
         result.seg_kind      = Types::ChainType::SegmentKind::Named
@@ -2177,6 +2184,11 @@ pub class <T: type> TypeParse {
 
         var id_ptr   = self.dyn()->current_ptr()
         var id_range = id_ptr->range
+        var id_tok   = *id_ptr
+        if bare_kw {
+            id_tok = self.dyn()->keyword_needs_escape(id_tok, DiagID::S053E)
+        }
+
         // A builtin primitive takes no generic arguments, so a `<` after one
         // is never their opener: in `sizeof usize < 8` the operand is
         // `usize` and `<` compares (Compiler/Spec/Eval.md#deferred-conditions).
@@ -2184,7 +2196,7 @@ pub class <T: type> TypeParse {
             && builtin_for_token(self.dyn()->resolve_kind_deep(id_ptr)) != BuiltinKind::COUNT
         self.dyn()->advance() // consume identifier
 
-        var nte = NamedIdentExpr::create(self.dyn()->ctx, id_range, *id_ptr)
+        var nte = NamedIdentExpr::create(self.dyn()->ctx, id_range, id_tok)
         result.name  = nte
         result.range = id_range
 
@@ -2192,7 +2204,7 @@ pub class <T: type> TypeParse {
             && self.dyn()->check(TokenKind::OpLess)
             && (self._angle_from == 0
                 || sep != Types::ChainType::SegmentSeparator::None
-                || self.dyn()->opens_list(*id_ptr)) {
+                || self.dyn()->opens_list(id_tok)) {
             var generic_args: llvm::SmallVector<Types::ChainType::GenericArg, 4>
             var closed = self._parse_generic_args(&generic_args)
 

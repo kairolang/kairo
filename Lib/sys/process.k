@@ -572,7 +572,7 @@ eval if defined!(__linux__) {
             cold::fail_spawn(cold::invalid_input())
         }
 
-        var stack = [u8]::with_len(CHILD_STACK)
+        var stack = [u8]::with_size(CHILD_STACK)
         var args  = ChildArgs()
         for var n: usize = 0; n < 3; ++n {
             args.fds[n] = prep.fds[n]
@@ -714,7 +714,7 @@ eval if defined!(__linux__) {
     }
 
     priv inline fn proc_self_exe() -> unsafe *const c_char {
-        return unwrap!("/proc/self/exe".try_c_str())
+        return unsafe ("/proc/self/exe".c_ptr() as unsafe *const c_char)
     }
 }
 
@@ -904,7 +904,7 @@ eval if defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) {
                 }
             }
 
-            var buf      = [u8]::with_len(size + 1)
+            var buf      = [u8]::with_size(size + 1)
             var have     = size + 1
             var r:   i32 = -1
             eval if defined!(__FreeBSD__) {
@@ -945,7 +945,7 @@ eval if defined!(__APPLE__) {
     priv fn exe_path_darwin() panic(SpawnError!) -> OsString {
         var size: u32 = 0
         unsafe darwin_libc::ns_get_executable_path(&null, unsafe &size)
-        var buf = [u8]::with_len(size as usize + 1)
+        var buf = [u8]::with_size(size as usize + 1)
         if unsafe darwin_libc::ns_get_executable_path(
             unsafe (&buf[0] as unsafe *u8 as unsafe *c_char),
             unsafe &size,
@@ -1334,7 +1334,7 @@ eval if defined!(_WIN32) {
                 unsafe &size,
             )
 
-            attrs = [u8]::with_len(size as usize)
+            attrs = [u8]::with_size(size as usize)
             const unsafe *al = unsafe (&attrs[0] as unsafe *u8 as unsafe *win_types::PROC_THREAD_ATTRIBUTE_LIST)
             if unsafe win::InitializeProcThreadAttributeList(
                 al,

@@ -50,12 +50,17 @@ import AST::Context::DeclContext::{
     DeclContext,
     DeclContextKind,
 }
+import AST::Context::InstantiationRegistry::ConformanceRow
 import AST::Context::SymbolTable::DeclName
 import AST::ExprFacts::{
+    callee_decl,
     construction_of,
     expr_instance_typed,
     generic_closure_of,
+    given_value,
+    strip_parens,
     subscript_of,
+    value_arms_of,
 }
 import AST::Kind::DeclKind::to_string
 import AST::Kind::ExprKind::to_string
@@ -78,6 +83,7 @@ import AST::Node::Base::{
 import AST::Node::CanonicalNodes::{
     AssocType,
     BuiltinKind,
+    BuiltinType,
     RecordType,
     canon_unqual,
 }
@@ -100,6 +106,13 @@ import AST::Node::Declarations::{
     VariableDecl,
 }
 import AST::Node::Expressions
+import AST::Node::Expressions::{
+    BinaryOperatorExpr,
+    CallExpr,
+    ListLiteralExpr,
+    TupleLiteralExpr,
+    UnaryOperatorExpr,
+}
 import AST::Node::Patterns::{
     AlternationPattern,
     ConstructorPattern,
@@ -123,17 +136,24 @@ import AST::Node::Types::{
     TypeOfType,
 }
 import AST::ParamMode::ParamMode
+import AST::Visitor::ASTWriter::ListBuilder
+import AST::Visitor::RecursiveASTVisitor::named_call_arg_value
+import Codegen::Spell::Spell::Speller
 import Diagnostic::Code::DiagCode
 import Diagnostic::NoteText::declared_here
 import Diagnostic::Registry::DiagID
 import Location::SourceRange::SourceRange
 import Sema::Check::CaptureAnalysis::FreeVarScan
+import Sema::Check::Conformance::ConformanceChecking
 import Sema::Check::EffectPropagation::canonical_set
+import Sema::Check::PatternSpace::PatternSpace
 import Sema::Resolve::NameLookup::NameLookup
 import Sema::Type::LaneRules::LaneOps
 import Sema::Type::NullnessFlow::{
     NULL_READ_REFUSED,
     NullEnv,
+    NullFact,
+    NullFall,
     Nullness,
     null_env_copy,
     null_literal_of,
@@ -142,12 +162,26 @@ import Sema::Type::OverloadResolution::{
     ArgInfo,
     LitKind,
     literals_kind,
-    value_arms_of,
+    number_leaves,
+    number_operator,
 }
 import Sema::Type::Substitution::Substitution
+import Sema::Type::ValueCopy::FieldCopy
 import Sema::Type::VariadicEnum::VariadicEnum
 import Support::NullAddr::is_null_addr
 import Token::TokenKind::TokenKind
+
+/// How the values of braces were typed while their head was inferred, by index.
+struct HeadValues {
+    /// The head is inferred.
+    var seed: bool = false
+    /// Typed for no field.
+    var apart: [usize]
+    /// ExprTyper::field_copies of the values.
+    var copies: [FieldCopy]
+    /// Left until the head is known, though a later value is typed already.
+    var late: [usize]
+}
 
 // TODO(DUCK-GENERIC): T uses _enum_of, _head_decl, check_convertible, conv, ded_scratch, denoted_type, discr_enum, dispatch_stmt, fail, flow, frame_inferred_return, is_untyped_literal, ... (33). Stage 0 was duck-typed; bound it or keep `: type`.
 pub class <T: type> ControlTyping {
@@ -297,6 +331,10 @@ pub class <T: type> ControlTyping {
         bare.push(found)
         self.dyn()->arm      = outer
         self.dyn()->arm_bare = &null
+        if t != &null && self.dyn()->tu.is_never(t) { // this arm leaves no value and no state.
+            self.dyn()->flow.diverge()
+        }
+
         return t
     }
 
@@ -782,14 +820,58 @@ pub class <T: type> ControlTyping {
         return inner
     }
 
-    /// A `where` guard: bool, and its true set refines the arm (3.6).
-    fn match_guard(self, mc: *MatchCase) {
+    /// Case `i` of a match on `scrutinee`, its patterns typed: its binders
+    /// get their facts, and its guard is typed: bool, and its true set refines
+    /// the arm (3.6). Where it is false the match goes on to a later arm, so
+    /// what it may write is lost to `entry`, the state those start from. Of
+    /// their binders it changes only those of the cases its value may match
+    /// too (`fell`).
+    fn match_bind(self,
+                  scrutinee: *Expr,
+                  cases:     *FrozenList<MatchCase>,
+                  i:         usize,
+                  entry:     *NullEnv,
+                  fell:      *[NullFall]) {
+        var *mc = cases->get(i)
+        for var k: usize = 0; k < fell->size(); ++k {
+            var *f = &(*fell)[k]
+            var ps = PatternSpace(self.dyn()->sc)
+            if ps.cases_may_overlap(cases->get(f->arm), mc) {
+                self.dyn()->flow.after_guard(&f->wrote)
+            }
+        }
+
+        self.dyn()->flow.bind_arm(scrutinee, mc)
         if mc->guard == &null {
+            self.dyn()->flow.arm_entered()
             return
         }
 
+        // the binders know what the guards before this one wrote, so a write
+        // found from here on is its own
+        self.dyn()->flow.match_enter(scrutinee, cases, &self.dyn()->flow.env)
+        var since = self.dyn()->flow.wipes()
+        self.dyn()->flow.guards += 1
         self.require_bool(unwrap!(mc->guard), "a 'where' guard")
+        self.dyn()->flow.guards -= 1
+        var ran = null_env_copy(self.dyn()->flow.env)
+        self.dyn()->flow.unwipe(&ran, since)
+        *entry = self.dyn()->flow.join(entry, &ran)
+        var wrote: [NullFact] = self.dyn()->flow.guard_wrote(
+            scrutinee,
+            cases,
+            &ran,
+        )
+
+        if wrote.size() > 0 {
+            self.dyn()->flow.after_guard(&wrote)
+            fell->push(NullFall { arm: i, wrote: wrote.copy() })
+            self.dyn()->flow.match_enter(scrutinee, cases, entry)
+        }
+
         self.dyn()->flow.env = self.dyn()->flow.cond_of(unwrap!(mc->guard)).t
+        self.dyn()->flow.guard_left(mc)
+        self.dyn()->flow.arm_entered()
     }
 
     /// A scrutinee typed only through a dependent call (`self.dyn()->kind()`
@@ -902,8 +984,10 @@ pub class <T: type> ControlTyping {
             )
         }
 
-        var bad_null          = self.match_null_missed(n->null_arm, st)
-        var fl                = self.dyn()->flow.dead_env()
+        self.dyn()->flow.match_enter(n->scrutinee, &n->cases, &entry)
+        var fell:    [NullFall]
+        var bad_null            = self.match_null_missed(n->null_arm, st)
+        var fl                  = self.dyn()->flow.dead_env()
         var arms:    [*Expr?]
         value_arms_of(n, &arms)
         var down:  *Type?   = self._literal_arms_type(&arms, expected)
@@ -934,7 +1018,8 @@ pub class <T: type> ControlTyping {
                 self.dyn()->type_pattern(mc->patterns[j], col)
             }
 
-            self.match_guard(mc)
+            self.match_bind(unwrap!(n->scrutinee), &n->cases, i, &entry, &fell)
+
             if mc->expression != &null {
                 var t: *Type? = self._arm_value(
                     unwrap!(mc->expression),
@@ -995,8 +1080,8 @@ pub class <T: type> ControlTyping {
         var ok          = true
         // A catch arm may start after any part of the `try` value ran: from
         // the state before it, with every global forgotten (calls).
-        var entry = null_env_copy(self.dyn()->flow.env)
-        var arm_entry = self.dyn()->flow.try_entry(&entry, &null, n->try_expr)
+        var entry          = null_env_copy(self.dyn()->flow.env)
+        var since          = self.dyn()->flow.mark()
         var arms: [*Expr?]
         value_arms_of(n, &arms)
         var down:  *Type?   = self._literal_arms_type(&arms, expected)
@@ -1005,6 +1090,13 @@ pub class <T: type> ControlTyping {
         var t:     *Type?   = self._type_arm(n->try_expr, down, &bare)
         types.push(t)
         var fl = null_env_copy(self.dyn()->flow.env)
+        var arm_entry = self.dyn()->flow.try_entry(
+            &entry,
+            &null,
+            n->try_expr,
+            since,
+        )
+
         ok = self._join_into(&acc, t, n->try_expr, "the 'try' value") && ok
         for var i: usize = 0; i < n->catch_arms.size(); ++i {
             var *arm = n->catch_arms.get(i)
@@ -1188,11 +1280,21 @@ pub class <T: type> ControlTyping {
             }
         }
 
+        // The range holds the values of its bounds, not their places: a bound
+        // read from an `atomic usize` is a `usize`.
+        elem = canon_unqual(elem)
         if elem == &null { // `..`: the whole index space.
             elem = if (want != &null) => (want) else => self.dyn()->tu.builtin(BuiltinKind::USize)
         }
 
-        if !self.dyn()->tu.is_integer(elem) && !self._steps(elem) {
+        var miss: *ConformanceRow? = null
+        if !self.dyn()->tu.is_integer(elem) && !self._steps(elem, &miss) {
+            if miss != &null {
+                ConformanceChecking(self.dyn()->sc).report_miss(n->range, unwrap!(miss))
+                n->poison()
+                return &null
+            }
+
             self.dyn()->fail(
                 n,
                 DiagID::SC085E,
@@ -1227,8 +1329,9 @@ pub class <T: type> ControlTyping {
     /// `==` and `++` are all a loop over the range uses (IterLowering::_step).
     /// A nullable never steps: an unproven bound stays this error. A generic
     /// parameter with bounds is taken as it is, and the loop's `==` and `++`,
-    /// typed through those bounds, report what they lack.
-    priv fn _steps(self, t: *Type?) -> bool {
+    /// typed through those bounds, report what they lack. `miss` as in
+    /// ConformanceChecking::asked.
+    priv fn _steps(self, t: *Type?, miss: *(*ConformanceRow?)) -> bool {
         if t == &null || self.dyn()->tu.nullable_inner(t) != &null {
             return false
         }
@@ -1239,8 +1342,9 @@ pub class <T: type> ControlTyping {
 
         var a: [*Type]
         a.push(unwrap!(t))
-        var *step? = self.dyn()->tu.lang_record(WellKnownType::Step, &a)
-        return step != &null && self.dyn()->conforms_to(unwrap!(t), step)
+        var step: *Type? = self.dyn()->tu.lang_record(WellKnownType::Step, &a)
+        return step != &null
+            && ConformanceChecking(self.dyn()->sc).asked(unwrap!(t), unwrap!(step), miss) != &null
     }
 
     /// `e` is a range bound with no type of its own: an untyped literal, or
@@ -1339,6 +1443,7 @@ pub class <T: type> ControlTyping {
             return &null
         }
 
+        self.dyn()->flow.suspended(&null, n->range)
         var args = self.dyn()->tu.record_args(ot)
         if args.size() == 0 {
             return self.dyn()->tu.builtin(BuiltinKind::Void)
@@ -1511,7 +1616,7 @@ pub class <T: type> ControlTyping {
         // A closure that captures nothing IS a function: its type is the raw
         // `unsafe fn`, so it goes where a C function pointer is wanted, and
         // widens to a `fn` value anywhere else (Conversion's fn rung). A
-        // `var` it initializes is a `fn` value (StmtTyping::_fn_value_decay).
+        // `var` it initializes is a `fn` value (StmtTyping::fn_value_decay).
         // A generic one is neither: it is only ever called by its name.
         var raw = !generic && self._captures_nothing(n)
         if held != &null && n->generic_owner != &null {
@@ -1602,9 +1707,12 @@ pub class <T: type> ControlTyping {
         self.dyn()->ctor_head = n->type_expr
         self.type_head(n->type_expr)
         self.dyn()->ctor_head = head
-        var rec: *Type? = self.dyn()->denoted_type(n->type_expr)
+        var rec:        *Type? = self.dyn()->denoted_type(n->type_expr)
+        var head_values        = HeadValues()
+        // ahead of _braced_type, which types the values it infers from
+        head_values.copies = self.dyn()->field_copies(rec, n->fields)
         if rec != &null {
-            rec = self._braced_type(n, unwrap!(rec), expected)
+            rec = self._braced_type(n, unwrap!(rec), expected, &head_values)
             if rec == &null {
                 for var i: usize = 0; i < n->fields.size(); ++i {
                     self.dyn()->type_of(n->fields.get(i)->value, &null)
@@ -1647,7 +1755,7 @@ pub class <T: type> ControlTyping {
             return &null
         }
 
-        return self._init_fields(n, unwrap!(rec), n->fields)
+        return self._init_fields(n, unwrap!(rec), n->fields, &head_values)
     }
 
     /// The record braces `n` build, their head denoting `rec`: `rec`
@@ -1658,10 +1766,18 @@ pub class <T: type> ControlTyping {
     /// `struct <T> Bx` is a Bx<i32>. A field the record lacks, or given
     /// twice, is _init_fields' to report. Null when nothing is inferred
     /// (reported).
+    ///
+    /// The type of a field decides the number of its value, so a value nothing is
+    /// inferred from is typed for its field, as under a written head: here where
+    /// every declaration of the record gives the field one type, else by
+    /// _init_fields once the head picks the declaration. A value the inference reads
+    /// after such a one is then typed ahead of it, which changes nothing where
+    /// nothing is known of a nullable yet; elsewhere the first is typed for no field.
     priv fn _braced_type(self,
                          n:        *Expressions::NamedInitializerExpr,
                          rec_in:   *Type,
-                         expected: *Type?) -> *Type? {
+                         expected: *Type?,
+                         values:   *HeadValues) -> *Type? {
         var *rec          = rec_in
         var owner: *Decl? = null
         var gargs         = FrozenList<ChainType::GenericArg>()
@@ -1669,11 +1785,13 @@ pub class <T: type> ControlTyping {
             return rec
         }
 
+        values->seed = true
         var rep: *Decl? = NameLookup::representative(
             self.dyn()->tu.record_decl(rec),
         )
 
-        var dc              = NameLookup::context_of(rep)
+        var dc = NameLookup::context_of(rep)
+        var decls = Speller::declarations(rep, self.dyn()->sc->instances)
         var fts:  [*Type?]
         var args: [ArgInfo]
         for var i: usize = 0; i < n->fields.size(); ++i {
@@ -1683,8 +1801,40 @@ pub class <T: type> ControlTyping {
                 return rec
             }
 
+            var *ft? = self._seed_field(rec, fd)
+            if ft != &null && !ft->is_dependent() {
+                if self._one_type(decls, f, fd) {
+                    if self._type_for_field(f, unwrap!(fd), ft, true) {
+                        values->apart.push(i)
+                    }
+
+                    continue
+                }
+
+                var last = true
+                for var j = i + 1; last && j < n->fields.size(); ++j {
+                    var *t? = self._seed_field(
+                        rec,
+                        self._field_named(dc, n->fields.get(j)),
+                    )
+
+                    last = t != &null && !t->is_dependent()
+                }
+
+                if last {
+                    break
+                }
+
+                var *env = &self.dyn()->flow.env
+                if env->facts.size() == 0 && !env->dead && self._takes_type(f->value) {
+                    values->late.push(i)
+                    continue
+                }
+            }
+
             fts.push(unwrap!(fd->type_)->canonical)
             args.push(self.dyn()->arg_info(unwrap!(f->value)))
+            values->apart.push(i)
         }
 
         var listed = false
@@ -1694,6 +1844,166 @@ pub class <T: type> ControlTyping {
         }
 
         return t
+    }
+
+    /// The type field `fd` has in `rec`, the seed of a head whose arguments are
+    /// inferred: dependent where they decide it. Null for no field.
+    priv fn _seed_field(self, rec: *Type, fd: *FieldDecl?) -> *Type? {
+        if fd == &null || fd->type_ == &null {
+            return &null
+        }
+
+        return self.dyn()->ded_scratch()->member_through(
+            rec,
+            unwrap!(fd->type_)->canonical,
+        )
+    }
+
+    /// The field `f` names has the type of `fd` in each of `decls`, the
+    /// declarations of its record.
+    priv fn _one_type(self,
+                      const decls: [*Decl],
+                      f:           *Expressions::InitField,
+                      fd:          *FieldDecl?) -> bool {
+        for var i: usize = 0; i < decls.size(); ++i {
+            var *o? = self._field_named(NameLookup::context_of(decls[i]), f)
+            if o == &null
+                || o->type_ == &null
+                || canon_unqual(unwrap!(o->type_)->canonical) != canon_unqual(
+                    unwrap!(unwrap!(fd)->type_)->canonical,
+                ) {
+                return false
+            }
+        }
+
+        return true
+    }
+
+    /// Types the value of `f` for its field `fd`, of type `ft`. Under an inferred
+    /// head (`seed`) a value only integers have, given to a floating-point field, is
+    /// an integer that converts: true, it was typed for no field.
+    priv fn _type_for_field(self,
+                            f:    *Expressions::InitField,
+                            fd:   *FieldDecl,
+                            ft:   *Type?,
+                            seed: bool) -> bool {
+        var apart = seed && self._part_is(f->value, ft, false)
+        if apart {
+            self.dyn()->arg_info(unwrap!(f->value))
+        }
+
+        self.dyn()->push_null_target(unwrap!(f->value), fd->type_, fd)
+        self.dyn()->type_of(f->value, ft)
+        self.dyn()->pop_null_target()
+        return apart
+    }
+
+    /// Whether a number of `e`, given to a place of type `ft`, element by element in
+    /// a list or tuple literal, is an integer operation at a floating-point place
+    /// (_integers_only); with `typed`, whether it was typed for no place and can be
+    /// another number than typed for this one.
+    priv fn _part_is(self, e: *Expr?, ft: *Type?, typed: bool) -> bool {
+        var *tu    = &self.dyn()->tu
+        var *want? = canon_unqual(tu->strip_nullable(ft))
+        var *l?    = dyn_cast_if_present<ListLiteralExpr>(strip_parens(e))
+        var *t?    = dyn_cast_if_present<TupleLiteralExpr>(strip_parens(e))
+        if want == &null || e == &null {
+            return false
+        }
+
+        for var i: usize = 0; l != &null && i < l->elements.size(); ++i {
+            if self._part_is(l->elements[i], tu->container_elem(want), typed) {
+                return true
+            }
+        }
+
+        if t != &null && tu->tuple_arity(want) == t->elements.size() {
+            var elems = tu->tuple_elems(want)
+            for var i: usize = 0; i < elems.size(); ++i {
+                if self._part_is(t->elements[i], elems[i], typed) {
+                    return true
+                }
+            }
+        }
+
+        var whole = tu->is_float(want) && self._integers_only(e)
+        if !typed || whole {
+            return whole && !typed
+        }
+
+        var *have? = canon_unqual(unwrap!(e)->type_)
+        return isa_and_present<BuiltinType>(want)
+            && isa_and_present<BuiltinType>(have)
+            && want != have
+            && !self.dyn()->is_untyped_literal(unwrap!(e))
+            && self._takes_type(e)
+    }
+
+    /// Number `e` is worked out by an operator only integers have.
+    priv fn _integers_only(self, e: *Expr?) -> bool {
+        var *x? = given_value(e, false)
+        var *u? = dyn_cast_if_present<UnaryOperatorExpr>(x)
+        if u != &null {
+            return u->op_token.kind == TokenKind::OpTilde || self._integers_only(u->operand)
+        }
+
+        var *b? = dyn_cast_if_present<BinaryOperatorExpr>(x)
+        if b != &null {
+            var k = number_operator(b->op_token.kind)
+            return k >= 4 || k >= 0 && (self._integers_only(b->lhs) || self._integers_only(b->rhs))
+        }
+
+        var arms: [*Expr?]
+        if x == &null || !value_arms_of(unwrap!(x), &arms) {
+            return false
+        }
+
+        for var i: usize = 0; i < arms.size(); ++i {
+            if self._integers_only(arms[i]) {
+                return true
+            }
+        }
+
+        return false
+    }
+
+    /// A number `e` is worked out from has the type of the place `e` is written for:
+    /// a literal, or a call of a generic function that returns what such a number
+    /// has.
+    priv fn _takes_type(self, e: *Expr?) -> bool {
+        var parts: [*Expr]
+        number_leaves(self.dyn()->sc->ctx, e, &parts)
+        for var i: usize = 0; i < parts.size(); ++i {
+            var a = ArgInfo()
+            if self.dyn()->literal_shape(parts[i], &a) {
+                if a.lit == LitKind::Int || a.lit == LitKind::Float {
+                    return true
+                }
+
+                continue
+            }
+
+            var *c? = dyn_cast<CallExpr>(parts[i])
+            var *f? = dyn_cast_if_present<FunctionDecl>(callee_decl(c))
+            if f == &null {
+                continue
+            }
+
+            var rt: *Type? = self.dyn()->tu.as_value(f->return_type)
+            if rt == &null || !rt->is_dependent() {
+                continue
+            }
+
+            var *args = &unwrap!(c)->args
+            for var j: usize = 0; j < args->size(); ++j {
+                var *v? = named_call_arg_value((*args)[j])
+                if self._takes_type(if (v != &null) => (v) else => (*args)[j]) {
+                    return true
+                }
+            }
+        }
+
+        return false
     }
 
     /// The field `f` of an initializer names in `dc`, a record's table; null
@@ -1731,7 +2041,9 @@ pub class <T: type> ControlTyping {
             return &null
         }
 
-        return self._init_fields(n, rec, n->fields)
+        var written = HeadValues()
+        written.copies = self.dyn()->field_copies(rec, n->fields)
+        return self._init_fields(n, rec, n->fields, &written)
     }
 
     /// A dependent head that can be NAMED (`Cell<T>`, `Box<U>`, `Self` in a
@@ -1745,7 +2057,8 @@ pub class <T: type> ControlTyping {
     priv fn _init_fields(self,
                          n:      *Expr,
                          rec:    *Type,
-                         fields: FrozenList<Expressions::InitField>) -> *Type? {
+                         fields: FrozenList<Expressions::InitField>,
+                         values: *HeadValues) -> *Type? {
         if isa_and_present<AssocType>(canon_unqual(rec)) {
             return self._assoc_init(n, rec, fields)
         }
@@ -1831,14 +2144,59 @@ pub class <T: type> ControlTyping {
             }
 
             f->field_decl = fd
+            f->typed      = f->value
             var *ft? = if (fd->type_ != &null) => (unwrap!(fd->type_)->canonical) else => &null
             if ft != &null {
                 ft = self.dyn()->ded_scratch()->member_through(rec, ft)
             }
 
-            self.dyn()->push_null_target(unwrap!(f->value), fd->type_, fd)
-            self.dyn()->type_of(f->value, ft)
-            self.dyn()->pop_null_target()
+            var decides = self.dyn()->cast_decides
+            self.dyn()->cast_decides = rec->is_dependent()
+            // No fact is known where a late value is written, and what a later one
+            // proves of a nullable does not hold there.
+            var late = i in values->late
+            var now  = NullEnv()
+            if late {
+                now                  = null_env_copy(self.dyn()->flow.env)
+                self.dyn()->flow.env = NullEnv()
+            }
+
+            var env = NullEnv()
+            if values->copies.size() > 0 {
+                env = null_env_copy(self.dyn()->flow.env)
+            }
+
+            var own   = unwrap!(f->value)->type_ == &null && !(i in values->apart)
+            var apart = self._type_for_field(f, unwrap!(fd), ft, values->seed)
+            if late {
+                self.dyn()->flow.env = now
+            }
+
+            self.dyn()->cast_decides = decides
+            if (apart || i in values->apart) && self._part_is(f->value, ft, true) {
+                self.dyn()->sc->diag->report(
+                    DiagID::SC028E,
+                    unwrap!(f->value)->range.start,
+                    f"the value of '{spelled}' takes its type from the field, which is '{self.dyn()->tu.str(ft)}' only once the head is inferred",
+                ).first(unwrap!(f->value)->range)->note(
+                    f"write the arguments of the head: '{self.dyn()->tu.str(rec)}'",
+                )->emit()
+                ok = false
+                continue
+            }
+
+            if rec->is_dependent() {
+                f->typed = self._list_apart(unwrap!(f->value))
+                self.dyn()->type_field_forms(
+                    f,
+                    i,
+                    ft,
+                    &values->copies,
+                    &env,
+                    own && !apart,
+                )
+            }
+
             if self.dyn()->reject_slice_literal(unwrap!(f->value), "stored in a field", ft) {
                 ok = false
                 continue
@@ -1873,6 +2231,31 @@ pub class <T: type> ControlTyping {
         }
 
         return rec
+    }
+
+    /// List literal `e` as a list of its own, and so each list in it: lowering
+    /// writes into the elements of the one in the tree, and InitField::typed keeps
+    /// them as they are here. Any other value is `e`.
+    priv fn _list_apart(self, e: *Expr) -> *Expr {
+        var *l? = dyn_cast_if_present<ListLiteralExpr>(strip_parens(e))
+        if l == &null {
+            return e
+        }
+
+        var *ctx = self.dyn()->sc->ctx
+        var *own = ListLiteralExpr::create(ctx, l->range)
+        var xs   = ListBuilder<*Expr>(ctx)
+        for var i: usize = 0; i < l->elements.size(); ++i {
+            xs.push(self._list_apart(l->elements[i]))
+        }
+
+        xs.freeze_into(&own->elements)
+        own->repeat_count  = l->repeat_count
+        own->repeat_n      = l->repeat_n
+        own->repeat_known  = l->repeat_known
+        own->repeat_extent = l->repeat_extent
+        own->adopt_sema(l)
+        return own
     }
 
     /// The initializer gives the field `spelled` of `nm` (a record, or a
@@ -2625,7 +3008,8 @@ pub class <T: type> ControlTyping {
             return &null
         }
 
-        var ot: *Type? = self.dyn()->tu.typeof_operand_type(t)
+        var ft: *Type? = self.dyn()->fn_value_decay(n->operand, unwrap!(t))
+        var ot: *Type? = self.dyn()->tu.typeof_operand_type(ft)
         n->resolved_type = ot
         self.dyn()->note_type_expr(n, ot)
         return &null

@@ -25,6 +25,9 @@
 ///     Labels compare by Token.imm (per-TU interned immediates): same
 ///     spelling <=> same imm. No string trips.
 ///
+///     Where an interface stands is checked here too (SC504E): a module, a
+///     namespace or an `extend` block holds one, a type or a body does not.
+///
 ///     Read-only walk. The function and closure overrides wrap the base
 ///     RAV traversal in the barrier bookkeeping. The loop, label and
 ///     finally overrides MIRROR the base bodies, because the depth changes
@@ -44,11 +47,21 @@
 
 ffi "c++" import "vector"
 
-import AST::Node::Declarations::FunctionDecl
+import AST::Context::DeclContext::DeclContextKind
+import AST::DeclFacts::decl_name_tok
+import AST::Node::Casting::{
+    cast,
+    isa,
+}
+import AST::Node::Declarations::{
+    FunctionDecl,
+    InterfaceDecl,
+}
 import AST::Node::Expressions::ClosureExpr
 import AST::Node::Statements::{
     BreakStmt,
     ContinueStmt,
+    DeclStmt,
     FinallyStmt,
     IndexedForStmt,
     LabeledStmt,
@@ -60,7 +73,9 @@ import AST::Node::Statements::{
     YieldStmt,
 }
 import AST::Visitor::RecursiveASTVisitor::RecursiveASTVisitor
+import Diagnostic::Code::DiagCode
 import Diagnostic::Registry::DiagID
+import Location::SourceRange::SourceRange
 import Sema::SemaContext::SemaContext
 import Support::NullAddr::is_null_addr
 import Token::Token::Token
@@ -68,11 +83,12 @@ import Token::Token::Token
 pub class LoopContextCheck derives RecursiveASTVisitor<LoopContextCheck> {
     pub var sc: *SemaContext
 
-    var loop_depth:    u32     = 0 ///< enclosing loops this side of the barrier.
-    var labels:        [Token]     ///< enclosing loop labels, stack order.
-    var label_floor:   usize   = 0 ///< labels below this index are behind a fn/closure barrier.
-    var finally_depth: u32     = 0 ///< enclosing finally bodies this side of the barrier.
-    var body_depth:    u32     = 0 ///< enclosing function or closure bodies; 0 is file scope.
+    var loop_depth:    u32         = 0 ///< enclosing loops this side of the barrier.
+    var labels:        [Token]         ///< enclosing loop labels, stack order.
+    var label_floor:   usize       = 0 ///< labels below this index are behind a fn/closure barrier.
+    var finally_depth: u32         = 0 ///< enclosing finally bodies this side of the barrier.
+    var body_depth:    u32         = 0 ///< enclosing function or closure bodies; 0 is file scope.
+    var closure_at:    SourceRange     ///< the innermost enclosing closure; invalid outside one.
 
     fn LoopContextCheck(self, sc: *SemaContext) {
         self.sc = sc
@@ -93,6 +109,93 @@ pub class LoopContextCheck derives RecursiveASTVisitor<LoopContextCheck> {
         }
 
         return false
+    }
+
+    priv fn _refuse_interface(self,
+                              n:          *InterfaceDecl,
+                              place:      string,
+                              at:         SourceRange,
+                              const note: string) {
+        var name = n->name.range
+        var b = self.sc->diag->report(
+            DiagID::SC504E,
+            name.start,
+            f"an interface cannot be nested in {place}",
+        )
+
+        b.first(name, "declared here")
+        b.note(DiagCode(DiagID::SC504N), at.start, note.copy())->child_first(at)
+        b.fix("declare the interface at module scope")
+        b.emit()
+    }
+
+    /// Codegen names no witness for an interface nested in a type and emits
+    /// none local to a body, so both stop before any use of one is typed. A
+    /// closure has no DeclContext: an interface in it has no `dc_parent`.
+    fn visit_interface_decl(self, n: *InterfaceDecl) -> bool {
+        var *home? = n->dc_parent
+        var place  = ""
+        var at     = self.closure_at
+        if home != &null {
+            match (unwrap!(home))->dc_kind {
+                case DeclContextKind::Class {
+                    place = "a class"
+                } case DeclContextKind::Struct {
+                    place = "a struct"
+                } case DeclContextKind::Union {
+                    place = "a union"
+                } case DeclContextKind::Interface {
+                    place = "an interface"
+                } case DeclContextKind::Function {
+                    place = "a function"
+                }
+                default { }
+            }
+
+            var *owner? = (unwrap!(home))->dc_owner
+            if owner != &null {
+                var named = decl_name_tok(owner).range
+                at = if (named.is_valid()) => (named) else => (unwrap!(owner))->range
+            }
+        }
+
+        if place.is_empty() {
+            if self.body_depth == 0 {
+                return true
+            }
+
+            place = "a function"
+        }
+
+        self._refuse_interface(
+            n,
+            place.copy(),
+            at,
+            "the enclosing declaration is here",
+        )
+
+        return true
+    }
+
+    /// A block among a script's top-level statements is a body with no
+    /// function around it, so only the statement says the interface is local.
+    fn visit_decl_stmt(self, n: *DeclStmt) -> bool {
+        if self.body_depth != 0 || is_null_addr(n->decl) || !isa<InterfaceDecl>(n->decl) {
+            return true
+        }
+
+        var *id    = cast<InterfaceDecl>(n->decl)
+        var *home? = id->dc_parent
+        if home == &null || (unwrap!(home))->dc_kind == DeclContextKind::TranslationUnit {
+            self._refuse_interface(
+                id,
+                "a function",
+                n->range,
+                "a script's top-level statements are the body of 'main'",
+            )
+        }
+
+        return true
     }
 
     fn visit_break_stmt(self, n: *BreakStmt) -> bool {
@@ -362,10 +465,14 @@ pub class LoopContextCheck derives RecursiveASTVisitor<LoopContextCheck> {
         self.label_floor   = self.labels.size()
         self.finally_depth = 0
         self.body_depth    = self.body_depth + 1
+        var saved_at = self.closure_at
+        self.closure_at = n->range
         var *out = RecursiveASTVisitor<LoopContextCheck>::traverse_closure_expr(
             self,
             n,
         )
+
+        self.closure_at = saved_at
 
         self.loop_depth    = saved_depth
         self.label_floor   = saved_floor

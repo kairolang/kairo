@@ -65,7 +65,8 @@ __attribute__((noreturn)) void kairo_rt_signal(const unsigned char *msg, size_t 
  *   follow, up to the boot sector's 0x7C00. That range, above the BIOS data
  *   area and under the boot sector, is what a BIOS boot leaves free, and
  *   none of the runtime's own: the heap of 32-bit code lies above the
- *   image, the other cores' trampoline page is 0x8000.
+ *   image, the other cores' trampoline page is 0x8000 or, for an image below
+ *   1 MiB, the page after it.
  *
  *   A call: the flags kept and interrupts off, NMI masked (CMOS index port)
  *   while the descriptor tables do not fit the mode; the program's GDT,

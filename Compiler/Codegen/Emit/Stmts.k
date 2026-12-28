@@ -27,6 +27,7 @@ import AST::DeclFacts::{
 }
 import AST::ExprFacts::{
     callee_decl,
+    message_literal,
     strip_parens,
 }
 import AST::Kind::DeclKind::to_string
@@ -110,6 +111,7 @@ import Codegen::Emit::Ctors
 import Codegen::Emit::Decls
 import Codegen::Emit::EmitIR::EmitIR
 import Codegen::Emit::Exprs
+import Codegen::Emit::Literals
 import Codegen::Emit::Locals
 import Codegen::Emit::Loops
 import Codegen::Emit::Names
@@ -123,38 +125,6 @@ import Support::Escape::{
     c_escape,
 }
 import Support::NullAddr::is_null_addr
-
-/// The longest assertion text a failed `assert` with a run-time message
-/// writes, in bytes: rt/crash.h's KAIRO_RT_CRASH_MAX, past which the runtime
-/// drops the rest anyway.
-const ASSERT_TEXT_MAX: usize = 4096
-
-/// The literal of `m`, an `assert` message after StringLowering, its bytes
-/// decoded, or null when `m` is no plain string literal: the constructor
-/// call StringLowering made of it, spanning the literal alone, has it as its
-/// bytes argument. A call that merely takes a literal argument (`f("x")`)
-/// spans more than the literal. A compile_error!'s is the literal itself
-/// (EvalIfFolding::_per_instance_diag).
-fn _message_literal(m: *Expr?) -> *StringLiteralExpr? {
-    var *own? = dyn_cast_if_present<StringLiteralExpr>(m)
-    if own != &null {
-        return own
-    }
-
-    var *call? = dyn_cast_if_present<CallExpr>(m)
-    if call == &null || call->args.size() == 0 {
-        return &null
-    }
-
-    var *a  = *call->args.get(0)
-    var *c? = dyn_cast<TypeCastExpr>(a)
-    if c != &null {
-        a = c->operand
-    }
-
-    var *lit? = dyn_cast<StringLiteralExpr>(a)
-    return if (lit != &null && lit->range == call->range) => (lit) else => &null
-}
 
 extend EmitIR {
     /// # Statements
@@ -171,10 +141,16 @@ extend EmitIR {
             )
         }
 
-        // A block's statements are each scanned as they are written.
+        // A block's statements are each scanned as they are written. The
+        // storage and its statement share a block, so that a jump from
+        // ahead of the storage to a label behind the statement passes no
+        // declaration. A declaration's own scope goes on past it, and a
+        // statement expression's value has no label behind it.
         var rows: [u64]
+        var own = s->kind != StmtKind::DeclStmt
+            && !(isa<ExpressionStmt>(s) && cast<ExpressionStmt>(s) == self._se_value)
         if s->kind != StmtKind::CompoundStmt && self._cur_fn != &null && self._cur_fn->raw_temps {
-            rows = self._raw_temps(s)
+            rows = self._raw_temps(s, own)
         }
 
         match s->kind {
@@ -190,7 +166,7 @@ extend EmitIR {
                     self._stmt_node = strip_parens(n->expr)
                     self._emit_dropped(n->expr)
                 } else {
-                    self.emit(n->expr)
+                    self._block_value(n)
                 }
 
                 self._stmt_node = saved_stmt
@@ -345,6 +321,10 @@ extend EmitIR {
         // again (another instance) declares its own.
         for var i: usize = 0; i < rows.size(); ++i {
             self._rt_row.erase(rows[i])
+        }
+
+        if own && rows.size() > 0 {
+            self._cg->out()->spell(s->range, "}")
         }
     }
 
@@ -816,7 +796,7 @@ extend EmitIR {
 
         self._cg->out()->spell(n->range, "static_assert(")
         self.emit(n->condition)
-        var text = AttrFacts::string_text(_message_literal(n->message))
+        var text = AttrFacts::string_text(message_literal(n->message))
         if text.size() > 0 {
             self._cg->out()->spell(
                 n->range,
@@ -833,16 +813,18 @@ extend EmitIR {
     /// one, the text is a C literal of the location and the statement as
     /// written, which already carries the literal. Any other message is a
     /// `string` known only at run time, so the failing branch evaluates it,
-    /// once, and joins it to the location and the condition as written in a
-    /// stack buffer of the runtime's limit. That branch is a cold, noinline
-    /// lambda: the buffer is in its frame, not the caller's, and the message
-    /// is never evaluated while the condition holds.
+    /// once, and the runtime joins it to the location and the condition as
+    /// written (LowerTargets::assert_fail). That branch is a cold, noinline
+    /// lambda: the message's temporaries are in its frame, not the caller's,
+    /// and the message is never evaluated while the condition holds. A second
+    /// lambda takes the message as its argument, so the temporaries it points
+    /// into are there when its text is read.
     priv fn _assert(self, n: *RuntimeAssertStmt) {
-        var *sm  = self._cg->ctx->sm
-        var at   = f"kairo: assertion failed at {sm->program_location(n->range.start)}: "
-        var exit = LowerTargets::crash_exit(self._cg->opts.crash_handler)
-        if n->message == &null || _message_literal(n->message) != &null {
-            var lit = Speller::c_string(at + sm->get_text(n->range))
+        var *sm = self._cg->ctx->sm
+        var at  = f"kairo: assertion failed at {sm->program_location(n->range.start)}: "
+        if n->message == &null || message_literal(n->message) != &null {
+            var exit = LowerTargets::crash_exit(self._cg->opts.crash_handler)
+            var lit  = Speller::c_string(at + sm->get_text(n->range))
             self._cg->out()->spell(n->range, "if (!(")
             self.emit(n->condition)
             self._cg->out()->spell(
@@ -857,8 +839,6 @@ extend EmitIR {
             at + "assert " + sm->get_text(n->condition->range),
         )
 
-        var z   = LowerTargets::cxx_size_t()
-        var cap = f"{ASSERT_TEXT_MAX}"
         var tw = self._cg->tu != &null
             && !is_null_addr(unwrap!(self._cg->tu)->global_scope)
             && unwrap!(self._cg->tu)->global_scope->well_known()->two_word()
@@ -866,25 +846,15 @@ extend EmitIR {
         self.emit(n->condition)
         self._cg->out()->spell(
             n->range,
-            ")) [&]() __attribute__((cold, noinline)) noexcept { const auto& __kairo_am = (",
+            ")) [&]() __attribute__((cold, noinline)) noexcept { [](const auto& __kairo_am) noexcept { ",
         )
 
-        self.emit(unwrap!(n->message))
-        var sd   = LangMembers::string_data(tw)
-        var sl   = LangMembers::string_size(tw)
-        var body = "); "
-        body += "const unsigned char* __kairo_ad = reinterpret_cast<const unsigned char*>(__kairo_am." + sd + "()); "
-        body += z.copy() + " __kairo_ak = __kairo_am." + sl + "(); "
-        body += "unsigned char __kairo_ab[" + cap + "]; "
-        body += z.copy() + " __kairo_an = sizeof(" + lit + ") - 1; "
-        body += "if (__kairo_an > " + cap + ") { __kairo_an = " + cap + "; } "
-        body += "__builtin_memcpy(__kairo_ab, " + lit + ", __kairo_an); "
-        body += "if (__kairo_ak > 0 && __kairo_an + 2 < " + cap + ") { "
-        body += "__kairo_ab[__kairo_an++] = 58; __kairo_ab[__kairo_an++] = 32; "
-        body += "if (__kairo_ak > " + cap + " - __kairo_an) { __kairo_ak = " + cap + " - __kairo_an; } "
-        body += "__builtin_memcpy(__kairo_ab + __kairo_an, __kairo_ad, __kairo_ak); __kairo_an += __kairo_ak; } "
-        body += "::" + exit + "(__kairo_ab, __kairo_an, " + f"{ABORT_EXIT_CODE}" + "); }();"
+        var sd = LangMembers::string_data(tw)
+        var sl = LangMembers::string_size(tw)
+        var body = "::" + LowerTargets::assert_fail() + "(reinterpret_cast<const unsigned char*>(" + lit + "), sizeof(" + lit + ") - 1, reinterpret_cast<const unsigned char*>(__kairo_am." + sd + "()), __kairo_am." + sl + "()); }("
         self._cg->out()->spell(n->range, body)
+        self.emit(unwrap!(n->message))
+        self._cg->out()->spell(n->range, "); }();")
     }
 
     /// The weight written on one branch of `n`, as a BranchHint: the `if`'s

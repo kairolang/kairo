@@ -64,6 +64,8 @@ ffi "c++" import "Native/Types.hh"
 ffi "c++" import "Native/ClangScope.hh"
 ffi "c++" import "clang/AST/ASTContext.h"
 ffi "c++" import "clang/AST/ASTConsumer.h"
+ffi "c++" import "clang/AST/DeclFriend.h"
+ffi "c++" import "clang/AST/DeclTemplate.h"
 ffi "c++" import "clang/Basic/Diagnostic.h"
 ffi "c++" import "clang/Basic/DiagnosticOptions.h"
 ffi "c++" import "clang/Basic/FileEntry.h"
@@ -116,6 +118,10 @@ import Location::SourceRange::SourceRange
 import Native::Shims::{
     header_set_late_uses,
     header_set_revivals,
+}
+import Resolution::SearchRoot::{
+    join_import_segments,
+    read_module_pin_in,
 }
 import Support::FileIO::Path::Path
 import Support::NullAddr::unset_ptr
@@ -185,6 +191,7 @@ pub struct HeaderFile {
 pub struct IncludeEdge {
     pub var from_path: string ///< "" for the injected main (a direct import).
     pub var to_path:   string
+    pub var spelled:   string ///< a direct import's name as the include writes it, else "".
     pub var c_linkage: bool   = false ///< a direct import written `ffi "c"`: phase B re-wraps it in extern "C".
 }
 
@@ -758,8 +765,9 @@ pub class HeaderSet {
     }
 
     /// A set released early (HeaderSetCache::release_all before codegen)
-    /// that something still asks for its AST: counted, and reported
-    /// once at exit (HeaderSetCache::report_late_uses), never silent.
+    /// that something still asks for its AST: counted, and reported once
+    /// after code generation (FrontendAction::run). A read through a kept
+    /// clang_decl does not come here.
     priv static fn _note_late(released: bool) {
         if released {
             header_set_late_uses()->fetch_add(1)
@@ -847,6 +855,118 @@ pub class HeaderSet {
         return false
     }
 
+    /// Do these headers open the namespace `path`, outermost segment first?
+    /// clang's lookup answers, so an inline namespace around it is seen
+    /// through, as when `namespace m {` reopens `v::m`. What it holds is not
+    /// asked. PRE: no stand-in is spelled yet: TypeExport opens the namespaces
+    /// of Kairo's own modules in this AST. True when there is no AST to ask.
+    pub fn opens_namespace(self, const path: [string]) -> bool {
+        if !self._ready() || !self._ci->hasASTContext() {
+            return true
+        }
+
+        var slock = kairo::std::LockGuard(self._sema_mu)
+        return HeaderSet::_opens(
+            unsafe (self._ci->getASTContext().getTranslationUnitDecl() as unsafe *clang::DeclContext),
+            path,
+            0,
+        )
+    }
+
+    /// opens_namespace for the segments of `path` from `at` on, in `dc`.
+    priv static fn _opens(dc: unsafe *clang::DeclContext, const path: [string], at: usize) -> bool {
+        if at == path.size() {
+            return true
+        }
+
+        var *a = &dc->getParentASTContext()
+        var res = dc->lookup(
+            clang::DeclarationName(unsafe &a->Idents.get(kairo::sref(path[at]))),
+        )
+
+        for r in res {
+            var unsafe *ns = llvm::dyn_cast<clang::NamespaceDecl>(r)
+            if ns != &null
+                && HeaderSet::_opens(
+                    unsafe (ns as unsafe *clang::DeclContext),
+                    path,
+                    at + 1,
+                ) {
+                return true
+            }
+        }
+
+        return false
+    }
+
+    /// Do these headers declare, anywhere, a function that takes over an
+    /// operator C++ defines for every class: a free unary `&` or a comma? One
+    /// in a namespace and a friend only its class shows count: a using
+    /// directive or a type the operand's is made of brings it in. True when
+    /// there is no AST to ask.
+    pub fn overloads_class_operator(self) -> bool {
+        if !self._ready() || !self._ci->hasASTContext() {
+            return true
+        }
+
+        var slock = kairo::std::LockGuard(self._sema_mu)
+        return HeaderSet::_overloads(
+            unsafe (self._ci->getASTContext().getTranslationUnitDecl() as unsafe *clang::DeclContext),
+        )
+    }
+
+    /// overloads_class_operator for what `dc` declares.
+    priv static fn _overloads(dc: unsafe *clang::DeclContext) -> bool {
+        for d in dc->decls() {
+            var kind = d->getKind()
+            if kind == clang::Decl::Namespace
+                || kind == clang::Decl::LinkageSpec
+                || kind == clang::Decl::Export
+                || llvm::isa<clang::RecordDecl>(d) {
+                if HeaderSet::_overloads(llvm::cast<clang::DeclContext>(d)) {
+                    return true
+                }
+
+                continue
+            }
+
+            if kind == clang::Decl::ClassTemplate {
+                var unsafe *ct = llvm::cast<clang::ClassTemplateDecl>(d)
+                if HeaderSet::_overloads(ct->getTemplatedDecl()) {
+                    return true
+                }
+
+                continue
+            }
+
+            // the template's function too
+            var unsafe *f = d->getAsFunction()
+            if kind == clang::Decl::Friend {
+                var unsafe *fr = llvm::cast<clang::FriendDecl>(d)->getFriendDecl()
+                if fr == &null {
+                    continue // a friend class
+                }
+
+                f = fr->getAsFunction()
+            }
+
+            if f == &null {
+                continue
+            }
+
+            // a method's one parameter is the right side of a binary `&`
+            var oo = f->getOverloadedOperator()
+            if oo == clang::OO_Comma
+                || oo == clang::OO_Amp
+                    && f->getNumParams() == 1
+                    && !llvm::isa<clang::CXXMethodDecl>(f) {
+                return true
+            }
+        }
+
+        return false
+    }
+
     /// The header declaration `cd`, imported through this line-level list,
     /// is a global name the compile line's parse of the list (`base`) does
     /// not declare: only the line's level has it (SC471E). False without a
@@ -880,8 +1000,9 @@ pub class HeaderSet {
         return f"{HeaderSet::vfs_root()}/pch/{self.id}.h"
     }
 
-    /// the `#include` line phase B's wrapper replays for the import
-    /// spelled `spelled`, or "" when phase A found no such header.
+    /// the text that enters again the header the direct import `e`
+    /// named, inside extern "C" for a C one: for phase B, and for a C++
+    /// TU that includes a .k (IncludeEmitter).
     ///
     /// By name, through the search path, unless phase A found it
     /// beside the importing .k (the quoted dir only phase A
@@ -891,55 +1012,34 @@ pub class HeaderSet {
     /// `#include_next` starts over from the first one and finds
     /// itself. libc++'s <math.h> is exactly that wrapper, and then
     /// the C library's math.h (FP_NAN and the rest) never arrives.
-    fn replay_include(self, const spelled: string) -> string {
-        for *e in self.includes {
-            if e->from_path.size() != 0 {
-                continue
-            }
-
-            if !self._spelling_matches(spelled, e->to_path) {
-                continue
-            }
-
-            var dir = self.import_dir.copy()
-            var local = dir.size() > 0
-                && e->to_path.size() > dir.size() + 1
-                && e->to_path.starts_with(dir)
-            if local {
-                var sep = e->to_path.data()[dir.size()]
-                local = sep == ('/' as u8) || sep == ('\\' as u8)
-            }
-
-            if local {
-                return "#include \"" + e->to_path + "\""
-            }
-
-            return "#include <" + spelled + ">"
+    pub fn replay_include(self, e: *const IncludeEdge) -> string {
+        var dir = self.import_dir.copy()
+        var local = dir.size() > 0
+            && e->to_path.size() > dir.size() + 1
+            && e->to_path.starts_with(dir)
+        if local {
+            var sep = e->to_path.data()[dir.size()]
+            local = sep == ('/' as u8) || sep == ('\\' as u8)
         }
 
-        return ""
+        var line = if (local) => ("#include \"" + e->to_path + "\"")
+                   else => "#include <" + e->spelled + ">"
+        if e->c_linkage {
+            return "extern \"C\" {\n" + line + "\n}"
+        }
+
+        return line
     }
 
-    /// Phase B's replay of this set's imports, one `#include` per line in the
-    /// order phase A wrote them, the C ones inside extern "C". Without the FP
-    /// pragmas: whoever wraps the text puts them around it once.
+    /// Phase B's replay of this set's direct imports (replay_include), in the
+    /// order phase A entered them. Without the FP pragmas: whoever wraps the
+    /// text puts them around it once.
     pub fn replay_lines(self) -> string {
         var w = ""
-        for var e: usize = 0; e < self.headers.size(); ++e {
-            var line = self.replay_include(self.headers[e])
-            if line.size() == 0 {
-                continue
-            }
-
-            var c = e < self.c_linkage.size() && self.c_linkage[e] != 0
-            if c {
-                w += "extern \"C\" {\n"
-            }
-
-            w += line
-            w += "\n"
-            if c {
-                w += "}\n"
+        for *e in self.includes {
+            if e->from_path.size() == 0 {
+                w += self.replay_include(e)
+                w += "\n"
             }
         }
 
@@ -1472,8 +1572,8 @@ pub class HeaderSet {
         var fp_close: [string]
         be->header_fp_pragmas(&fp_open, &fp_close)
         for *l in fp_open {
-            self._main.push_str(*l)
-            self._main.push_str("\n")
+            self._main.push_string(*l)
+            self._main.push_string("\n")
             self._main_locs.push(SourceRange::invalid())
             self._main_header.push(u32::MAX)
         }
@@ -1495,40 +1595,40 @@ pub class HeaderSet {
             last_i  = i as u32
             var guarded = self.is_guarded(i)
             if guarded {
-                self._main.push_str("#if ")
-                self._main.push_str(self.guards[i])
-                self._main.push_str("\n")
+                self._main.push_string("#if ")
+                self._main.push_string(self.guards[i])
+                self._main.push_string("\n")
                 self._main_locs.push(at)
                 self._main_header.push(i as u32)
             }
 
             if c {
-                self._main.push_str("extern \"C\" {\n")
+                self._main.push_string("extern \"C\" {\n")
                 self._main_locs.push(SourceRange::invalid())
                 self._main_header.push(i as u32)
             }
 
-            self._main.push_str("#include \"")
-            self._main.push_str(self.headers[i])
-            self._main.push_str("\"\n")
+            self._main.push_string("#include \"")
+            self._main.push_string(self.headers[i])
+            self._main.push_string("\"\n")
             self._main_locs.push(at)
             self._main_header.push(i as u32)
             if c {
-                self._main.push_str("}\n")
+                self._main.push_string("}\n")
                 self._main_locs.push(SourceRange::invalid())
                 self._main_header.push(i as u32)
             }
 
             if guarded {
-                self._main.push_str("#endif\n")
+                self._main.push_string("#endif\n")
                 self._main_locs.push(SourceRange::invalid())
                 self._main_header.push(i as u32)
             }
         }
 
         for *l in fp_close {
-            self._main.push_str(*l)
-            self._main.push_str("\n")
+            self._main.push_string(*l)
+            self._main.push_string("\n")
             self._main_locs.push(last_at)
             self._main_header.push(last_i)
         }
@@ -1864,10 +1964,16 @@ pub class HeaderSet {
                     b.first(hit->site.import_at)
                 }
 
-                // `self::stem` is only right for a file beside the importer.
+                // `self::stem` is only right for a file beside the importer
+                // that pins no path of its own.
                 var how = "a Kairo file is imported with `import`, not `ffi import`"
                 if Path::parent_of(named).is_empty() {
-                    how += f"; this one is `import self::{Path::stem_of(named)}`"
+                    var pin = read_module_pin_in(sm, hit->real.copy())
+                    var path = if (pin.is_empty()) => ("self::" + Path::stem_of(
+                                   named,
+                               ))
+                               else => join_import_segments(pin)
+                    how += f"; this one is `import {path}`"
                 }
 
                 b.note(DiagCode(DiagID::R070N), how)
@@ -1910,7 +2016,7 @@ pub class HeaderSet {
 
             b.note(
                 DiagCode(DiagID::R070N),
-                "the header has to declare what it uses itself; C++ reaches Kairo declarations through kcc, where a C++ source file can #include a .k file, or through the headers `kairo --emit-headers <dir>` writes",
+                "the header has to declare what it uses itself; C++ reaches Kairo declarations through kcc, where a C++ source file can #include a .k file",
             )
 
             b.emit()
@@ -2095,12 +2201,12 @@ override fn HeaderSetPPCallbacks::InclusionDirective(
     }
 
     if e.from_path.size() == 0 {
-        e.c_linkage = self._set->is_c_header(
-            string(
-                unsafe ((file_name.data() as unsafe *const u8) as *const u8),
-                file_name.size(),
-            ),
+        e.spelled = string(
+            unsafe ((file_name.data() as unsafe *const u8) as *const u8),
+            file_name.size(),
         )
+
+        e.c_linkage = self._set->is_c_header(e.spelled)
     }
 
     self._set->includes.push(e)

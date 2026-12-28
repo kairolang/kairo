@@ -421,6 +421,11 @@ eval if defined!(__linux__) {
         return r(c::os::sys1(n(NR_CHDIR), p(path)))
     }
 
+    /// EBADF for an O_PATH handle, which a libc's `fchmod` may take by way of /proc.
+    pub inline fn fchmod(fd: i32, mode: u32) unsafe -> isize {
+        return r(c::os::sys2(n(NR_FCHMOD), fd, mode as i32))
+    }
+
     pub inline fn fchdir(fd: i32) unsafe -> isize {
         return r(c::os::sys1(n(NR_FCHDIR), fd))
     }

@@ -37,7 +37,6 @@ import AST::DeclFacts::{
     decl_name_tok,
     decl_own_members,
     decl_requires_clause,
-    for_each_unwrapped_decl,
 }
 import AST::Mixin::Annotation::VisibilityKind
 import AST::Node::Base::{
@@ -95,7 +94,7 @@ import Protocol::*
 import Sema::Resolve::AccessCheck::AccessCheck
 import Sema::Resolve::MemberLookup::{
     MemberLookup,
-    extension_visible,
+    extension_gate_holds,
 }
 import Sema::Resolve::NameLookup::NameLookup
 import Sema::SemaContext::{
@@ -836,51 +835,6 @@ extend IndexWalker {
         }
     }
 
-    /// The conditional `extend` blocks of `dc` (file `fid`), with its
-    /// modules', that exist in this file (MemberLookup's
-    /// extension_visible: the file rule and the block's gate).
-    fn gates_of_(self, dc: *DeclContext?, fid: u32, depth: u32) {
-        if (dc == &null) || (depth > 8) {
-            return
-        }
-
-        for var i: usize = 0; i < dc->dc_decls.size(); ++i {
-            var *d = *dc->dc_decls.get(i)
-            if is_null_addr(d) {
-                continue
-            }
-
-            for_each_unwrapped_decl(
-                d,
-                fn (x: *Decl) { self.gate_decl_(x, fid, depth) },
-            )
-        }
-    }
-
-    fn gate_decl_(self, d: *Decl, fid: u32, depth: u32) {
-        if isa<Declarations::ModuleDecl>(d) {
-            self.gates_of_(cast<Declarations::ModuleDecl>(d), fid, depth + 1)
-
-            return
-        }
-
-        if !isa<Declarations::ExtensionDecl>(d) {
-            return
-        }
-
-        var *e = cast<Declarations::ExtensionDecl>(d)
-        if (e->gate == &null) || (!extension_visible(unwrap!(self.sc), e, fid)) {
-            return
-        }
-
-        var efid: u32 = 0
-        var eoff: i64 = -1
-        if self.ext_key_(e, &efid, &eoff) {
-            self.gate_paths.push(self.sm->get_filename(efid))
-            self.gate_offs.push(eoff)
-        }
-    }
-
     /// What a scope row says of `d` (Snapshot.k, ScopeFact): the same for
     /// every file that imports it.
     fn scope_fact_(self, d: *Decl) -> ScopeFact {
@@ -1035,18 +989,23 @@ extend IndexWalker {
             self.sees.push(paths[(keys[i] & 0xFFFF) as usize].copy())
         }
 
-        // The conditional blocks that exist here, in the order of the
-        // files above (all_fids), each file's in declaration order.
-        for var i: usize = 0; i < fids.size(); ++i {
-            var *ctx? = unwrap!(self.sc)->g->get_context(fids[i])
-            if (ctx == &null)
-                || (ctx->tu == &null)
-                || unwrap!(ctx->tu)->is_foreign
-                || unwrap!(ctx->tu)->no_extensions {
+        // The conditional blocks that exist here, in the graph's file order,
+        // each file's in declaration order. seen_extensions reads each
+        // file's list of `extend` blocks, not its declarations.
+        var blocks: [*Declarations::ExtensionDecl]
+        MemberLookup(unwrap!(self.sc)).seen_extensions(&blocks)
+        for var i: usize = 0; i < blocks.size(); ++i {
+            var *e = blocks[i]
+            if (e->gate == &null) || (!extension_gate_holds(unwrap!(self.sc), e)) {
                 continue
             }
 
-            self.gates_of_(unwrap!(ctx->tu), fids[i], 0)
+            var efid: u32 = 0
+            var eoff: i64 = -1
+            if self.ext_key_(e, &efid, &eoff) {
+                self.gate_paths.push(self.sm->get_filename(efid))
+                self.gate_offs.push(eoff)
+            }
         }
     }
 

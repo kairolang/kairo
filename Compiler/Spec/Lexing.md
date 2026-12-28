@@ -1,25 +1,15 @@
 # Lexing and preprocessing
 
-Document identifier: KS-LEX-0001
-
-Issue: 1.0-w01
-
-Date: 2026-12-23
-
-Quality state: draft
-
-Visibility: public
-
-Applicability: kairo 0.3.5 to 0.3.5, all targets
-
-Supersedes: none
-
-Author: D. Kartik,
-
-Kind: language
-
-Page code: LEXER
-
+Document identifier: KS-LEX-0001  
+Issue: 1.0-w01  
+Date: 2026-12-23  
+Quality state: draft  
+Visibility: public  
+Applicability: kairo 0.3.5 to 0.3.5, all targets  
+Supersedes: none  
+Author: D. Kartik,  
+Kind: language  
+Page code: LEXER  
 Status: partly implemented (kairo 0.3.5).
 
 ## 2 Scope
@@ -32,7 +22,7 @@ The lexer produces tokens. The preprocessor takes them one at a time, records im
 
 KS-TLC-0009 1.0-w01 3.2 specifies where these steps are in a compilation. KS-SYN-0001 specifies what the parser does with the tokens.
 
-The language reference defines what identifiers, literals and macros mean. This page specifies how the compiler recognises them.
+The language reference defines what identifiers, literals and macros mean. This page specifies how the compiler recognizes them.
 
 ## 3 Requirements
 

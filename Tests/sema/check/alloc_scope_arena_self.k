@@ -59,7 +59,7 @@ class Log {
         @allocator(Other) {
             self.items.push(3)
             self.items[0] = 4
-            self.text.push_str("more")
+            self.text.push_string("more")
         }
     }
 
@@ -94,6 +94,6 @@ fn main() {}
 // CHECK: alloc_scope_arena_self.k:61:13: error [SC368E]: '[i32]' owns memory, and 'op []=', which is not 'const', writes an element of a part of 'self' inside an allocator scope that 'self' outlives; a block allocated there comes from the scope's allocator, which may reuse its memory once the scope closes
 // CHECK: alloc_scope_arena_self.k:58:20: note [SC368N]: 'self' is declared here, outside the allocator scope
 // CHECK: alloc_scope_arena_self.k:59:9: note [SC368N]: the allocator scope opens here
-// CHECK: alloc_scope_arena_self.k:62:13: error [SC368E]: 'string' owns memory, and 'push_str', which is not 'const', is called on a part of 'self' inside an allocator scope that 'self' outlives; a block allocated there comes from the scope's allocator, which may reuse its memory once the scope closes
+// CHECK: alloc_scope_arena_self.k:62:13: error [SC368E]: 'string' owns memory, and 'push_string', which is not 'const', is called on a part of 'self' inside an allocator scope that 'self' outlives; a block allocated there comes from the scope's allocator, which may reuse its memory once the scope closes
 // CHECK: alloc_scope_arena_self.k:58:20: note [SC368N]: 'self' is declared here, outside the allocator scope
 // CHECK: alloc_scope_arena_self.k:59:9: note [SC368N]: the allocator scope opens here

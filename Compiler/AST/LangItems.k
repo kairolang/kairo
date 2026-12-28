@@ -61,6 +61,7 @@ import API::LinkABI::{
     alloc_set_macro_legacy_name,
     alloc_set_macro_name,
     call_conv_word,
+    oom_set_macro_name,
 }
 import AST::Node::Base::Decl
 import AST::Node::CanonicalNodes::BuiltinKind
@@ -216,6 +217,16 @@ pub enum WellKnownType derives u8 {
     /// bound only when it meets `Step<T>`, and the loop over it is the
     /// interface's `==` and `++` (IterLowering::_step).
     Step,
+    /// `enum MemoryOrder` (base/intrinsics.k): what a method of an atomic
+    /// takes, so `.Relaxed` names its variant there (CallTyping).
+    MemoryOrder,
+    /// `class <T, D> Atomic` (base/atomics.k): declares the methods an
+    /// `atomic T` has (TypeUtil::atomic_view). No value has this type.
+    Atomic,
+    /// `interface Repr` and `interface ToString` (string.k): what an
+    /// f-string hole asks a record for, in that order (FormatRule::conversion).
+    Repr,
+    ToString,
 
     COUNT, ///< keep last.
 }
@@ -356,8 +367,16 @@ pub fn to_string(k: WellKnownType) -> string {
             return "copy"
         } case WellKnownType::UnsafeTag {
             return "__builtin_unsafe_t"
+        } case WellKnownType::MemoryOrder {
+            return "MemoryOrder"
+        } case WellKnownType::Atomic {
+            return "Atomic"
         } case WellKnownType::Step {
             return "Step"
+        } case WellKnownType::Repr {
+            return "Repr"
+        } case WellKnownType::ToString {
+            return "ToString"
         } case WellKnownType::COUNT {
             return "<count>"
         }
@@ -602,11 +621,13 @@ pub class LangMembers {
         return "clear"
     }
 
-    /// `fn repr(self) -> string` on a USER type: the one method the compiler
-    /// calls by name on a type it did not declare, an f-string hole's
-    /// conversion (LiteralTyping::_string_conv, preferred over `op as`).
-    pub static fn repr() -> string {
-        return "repr"
+    /// `fn <S> fmt_elements_(const self) -> string` on a container of the
+    /// builtin library: what an f-string hole prints for one that has no
+    /// `repr()` and no `op as` string (OperatorFacts::is_elements_text).
+    /// `S` stands for nothing: a method's own parameter, so that only a
+    /// call builds the text.
+    pub static fn elements_text() -> string {
+        return "fmt_elements_"
     }
 }
 
@@ -1270,14 +1291,20 @@ pub class LangAttrs {
         return "implicit"
     }
 
-    /// `@no_unwind` / `@unwind` on a function: StmtTyping::_stamp_no_unwind
-    /// reads both and rejects the pair.
+    /// `@unwind` / `@unwind(never)` on a function or a function type, and
+    /// `@no_unwind`, the older spelling of `@unwind(never)` on a function:
+    /// StmtTyping::_stamp_no_unwind reads them and rejects both at once.
     pub static fn no_unwind() -> string {
         return "no_unwind"
     }
 
     pub static fn unwind() -> string {
         return "unwind"
+    }
+
+    /// The word of `@unwind(never)`.
+    pub static fn unwind_never() -> string {
+        return "never"
     }
 
     /// `@inout x: T` / `@move x: T`: a parameter's passing mode
@@ -1994,9 +2021,12 @@ pub class LangAttrs {
 
     /// The bare words, space separated, that an attribute not in
     /// `takes_arguments` accepts as its one argument; "" when it accepts
-    /// none. A defined word is one row here: `@unwind(never)` is
-    /// `if word == LangAttrs::unwind() { return "never" }`.
+    /// none. A defined word is one row here.
     pub static fn arg_words(const word: string) -> string {
+        if word == LangAttrs::unwind() {
+            return LangAttrs::unwind_never()
+        }
+
         return ""
     }
 
@@ -2184,11 +2214,11 @@ pub class LangAttrs {
         }
 
         if word == LangAttrs::no_unwind() {
-            return "Keep the function `noexcept`, even under `-funwind`"
+            return "The older spelling of `@unwind(never)`"
         }
 
         if word == LangAttrs::unwind() {
-            return "Let a C++ exception pass through this function"
+            return "Let a C++ exception pass through; `@unwind(never)` says none leaves, even under `-funwind`"
         }
 
         if word == LangAttrs::must_use() {
@@ -3143,6 +3173,31 @@ pub enum PreambleHelper derives u8 {
     /// parameter: C++ answers it per instance (LowerTargets::nullable_probe).
     /// Spelled as that requires-expression, not as a call.
     IsNullable,
+    /// `__kairo_atomic_load<o>(p)`: the value of the atomic place at `p`.
+    /// This one and all to AtomicFetchMin are an atomic place's
+    /// (AtomicLowering); is_atomic_helper reads the order. `o` is the memory
+    /// order, SeqCst where the argument is left out.
+    AtomicLoad,
+    /// `__kairo_atomic_store<o>(p, v)`: writes `v` and yields it
+    AtomicStore,
+    /// `__kairo_atomic_exchange<o>(p, v)`: writes `v` and yields the value it
+    /// replaced
+    AtomicExchange,
+    /// `__kairo_atomic_cas<o>(p, e, v)`: writes `v` if the place holds `*e`,
+    /// else sets `*e` to the value found; yields whether it wrote. `o` is
+    /// LowerTargets::atomic_orders
+    AtomicCas,
+    /// AtomicCas that may fail although the values are equal: a loop's
+    AtomicCasWeak,
+    /// `__kairo_atomic_fetch_add<o>(p, v)`: one update, yields the value before
+    /// it; of a pointer, `v` is a count of elements
+    AtomicFetchAdd,
+    AtomicFetchSub,
+    AtomicFetchAnd,
+    AtomicFetchOr,
+    AtomicFetchXor,
+    AtomicFetchMax,
+    AtomicFetchMin,
     /// `__kairo_rta_len(e)`: an extent as written, checked and as a usize.
     /// This one and all below are a runtime array's (RuntimeArrayLowering);
     /// is_runtime_array_helper reads the order.
@@ -3179,7 +3234,7 @@ pub enum PreambleHelper derives u8 {
     RtaCount,
     /// `__kairo_rta_size(a)`: the bytes its elements take, every row's
     RtaSize,
-    /// `__kairo_rta_bytes(n, size)`: `n * size`, overflow-checked
+    /// `kairo_rt_array_bytes(n, size)`: `n * size`, overflow-checked
     RtaBytes,
     /// `__kairo_rta_checked(a)`: `a` with a `[i]` that checks `i` against
     /// its length; `a` is evaluated once
@@ -3188,6 +3243,21 @@ pub enum PreambleHelper derives u8 {
     /// length its parameter needs, else the program crashes with `text`
     /// between the two
     RtaArg,
+    /// `__kairo_rta_ffi_arg<T>(a, need, text)`: the view of `a`, after
+    /// `RtaArg` on its length
+    RtaFfiArg,
+    /// `__kairo_rta_ffi_data(v)`: the data pointer of view `v`, what an
+    /// `ffi "c"` function takes for it
+    RtaFfiData,
+    /// `__kairo_rta_ffi_view(d, n)`: the view of `n` elements at `d`, the
+    /// parameter as the body of an `ffi "c"` function reads it
+    RtaFfiView,
+}
+
+/// `h`'s text is the atomic block (Helpers::_atomic_block).
+pub fn is_atomic_helper(h: PreambleHelper) -> bool {
+    return (h as u8) >= (PreambleHelper::AtomicLoad as u8)
+        && (h as u8) <= (PreambleHelper::AtomicFetchMin as u8)
 }
 
 /// `h`'s text is the runtime-array block (Interop::_rta_helpers).
@@ -3363,6 +3433,11 @@ pub class LowerTargets {
     /// bare `Self` is spelled inside the witness (Compiler/Spec/Witnesses.md#the-c-shape).
     pub static fn witness_self() -> string {
         return "__kairo_Self"
+    }
+
+    /// The one member of a refused row's witness (ConformanceRow::refused).
+    pub static fn witness_refused() -> string {
+        return "__kairo_refused"
     }
 
     /// The extent parameter of the primary's array partial specializations.
@@ -3917,6 +3992,17 @@ pub class LowerTargets {
         return "__kairo_tmp"
     }
 
+    /// `template <class T> constexpr T const& __kairo_ro(T const& t)`: `t` as
+    /// a lvalue no `T&` binds, whatever its type is spelled
+    /// (EmitIR::_rival_open).
+    pub static fn read_only() -> string {
+        return "__kairo_ro"
+    }
+
+    pub static fn read_only_guard() -> string {
+        return "__KAIRO_RO"
+    }
+
     /// `__kairo_later{<closure>}`: a value its taker evaluates, by calling
     /// the closure once where the value is kept
     /// (UnaryOperatorExpr::deferred, a zero-sized field's default).
@@ -3936,13 +4022,21 @@ pub class LowerTargets {
         return "__kairo_fits"
     }
 
-    /// `<cap>() -> T { return `, the head of a closure whose call builds its
-    /// value in place, closed by `; }`. noexcept unless -funwind, as every
-    /// Kairo function is. always_inline: inlined late, the closure keeps
-    /// its result in memory.
-    pub static fn value_closure(const cap: string, unwind: bool, const ty: string) -> string {
+    /// `<cap>(<params>) -> T { `, the head of a closure whose call builds
+    /// its value in place. noexcept unless -funwind, as every Kairo function
+    /// is. always_inline: inlined late, the closure keeps its result in
+    /// memory.
+    pub static fn closure_head(const cap:    string,
+                               const params: string,
+                               unwind:       bool,
+                               const ty:     string) -> string {
         var nx = if (unwind) => ("") else => "noexcept "
-        return cap.copy() + "() " + LowerTargets::attr_always_inline() + nx + "-> " + ty + " { return "
+        return cap.copy() + "(" + params + ") " + LowerTargets::attr_always_inline() + nx + "-> " + ty + " { "
+    }
+
+    /// `<cap>() -> T { return `, closed by `; }`.
+    pub static fn value_closure(const cap: string, unwind: bool, const ty: string) -> string {
+        return LowerTargets::closure_head(cap, "", unwind, ty) + "return "
     }
 
     /// `template <class T> struct __kairo_nd { using type = T; }`: `typename
@@ -4023,16 +4117,20 @@ pub class LowerTargets {
     /// the instance knows (CallExpr::fmt_dyn). It picks the FmtBuf put the
     /// value's C++ type has, in LiteralTyping's order: a builtin's own row,
     /// a number class's own put (fmt_self_mark), a string, a pointer's
-    /// address, a plain enum's discriminant, then a record's `repr()`, its
-    /// `op as` string, its address. An instance whose value is none of these
+    /// address, then a record's or an enum's `repr()`, its `op as` string, a
+    /// container's elements (fmt_elements), a plain enum's variant name
+    /// (fmt_enum), else `E(number)`, a struct's fields, a record's address,
+    /// after the variant's name for an ADT. An instance whose value is none of these
     /// fails there (static_assert), and so does one whose `repr()` or `op as`
     /// wants a mutable `self` on a const value, as the concrete hole is
-    /// SC063E. An address print names the instance's type (fmt_addr), else
+    /// SC162E. An address print names the instance's type (fmt_addr), else
     /// `name`. Its two-argument overload,
     /// `decltype(auto) __kairo_fmt_put(T&&, S*)`, holds such a value at its
     /// hole's turn: a copy of a non-record or a number class, a string by
-    /// reference, a record's `repr()` or `op as` string (`S` names the
-    /// string type), else the record itself by reference.
+    /// reference, a record's or an enum's `repr()` or `op as` string (`S` names the
+    /// string type), else the record itself by reference. Each has an
+    /// overload with an `int` more, for a hole with `?`: it asks for the
+    /// repr form, so the rows of an `op as` are left out.
     pub static fn fmt_dyn() -> string {
         return "__kairo_fmt_put"
     }
@@ -4055,6 +4153,23 @@ pub class LowerTargets {
         return "__kairo_fmt_fp"
     }
 
+    /// `template <class R> bool __kairo_fmt_enum(E v, R& r)`, beside every
+    /// plain enum E, and `bool __kairo_fmt_enum(R& r) const`, a member of
+    /// every ADT (InterfaceEmitter::_enum_names): hands `r`, a
+    /// fmt_enum_name, the name of the variant `v` holds, and is false when
+    /// no variant has its value, with the enum's own name alone. fmt_dyn finds the first by ADL. A template,
+    /// so an enum no hole prints leaves no text in the program.
+    pub static fn fmt_enum() -> string {
+        return "__kairo_fmt_enum"
+    }
+
+    /// `struct __kairo_fmt_nm`, what fmt_enum fills: the enum's text `t`,
+    /// whose first `k` bytes are `E::` (0 for an ADT, whose name an address
+    /// print has), and the `n` bytes of the variant's name from `o`.
+    pub static fn fmt_enum_name() -> string {
+        return "__kairo_fmt_nm"
+    }
+
     /// `template <class C, class R, class P, class Q> P
     /// __kairo_fmt_arg(R (C::*)(P, Q))`, declared only: fmt_dyn's rows for
     /// a type the target may lack read a FmtBuf put's value type through it
@@ -4071,6 +4186,18 @@ pub class LowerTargets {
     /// `__is_same` and keeps the record rows.
     pub static fn fmt_self_mark() -> string {
         return "__kairo_fmt_self"
+    }
+
+    /// `template <class S> S __kairo_fmt_elements() const`, `S` the string
+    /// type, a public member of each container that calls its
+    /// LangMembers::elements_text, which is `prot`: fmt_dyn's row for a
+    /// container or a class derived from one. A template, so a container
+    /// no hole prints builds no text of its elements. Written
+    /// only where OperatorFacts::is_elements_text holds, so a program's
+    /// method of the library's name is never called. FormatRule::prints_elements
+    /// asks the same of a concrete hole.
+    pub static fn fmt_elements() -> string {
+        return "__kairo_fmt_elements"
     }
 
     /// `template <class T, class R, int K> struct __kairo_fmt_conv`: an
@@ -4095,7 +4222,8 @@ pub class LowerTargets {
     }
 
     /// `template <class U, class B> void __kairo_fmt_addr(B&, addr, name,
-    /// len, spec)`: fmt_dyn's address print of a value of C++ type U, named
+    /// len, spec, variant)`: fmt_dyn's address print of a value of C++ type
+    /// U, `E::V @ 0x...` with a fmt_enum_name `variant`, named
     /// by the one fmt_name declaration for U when there is exactly one,
     /// else by the body's `name`. Two Kairo types that are one C++ type
     /// (`usize` and `u64` where the target folds them) make two, and then
@@ -4125,6 +4253,11 @@ pub class LowerTargets {
         return "__kairo_fmt_str"
     }
 
+    /// A header's guard of one declaration of fmt_name.
+    pub static fn fmt_name_guard(key: u64) -> string {
+        return "__KAIRO_FN_" + hex64(key)
+    }
+
     /// Its include guard in a header (one C++ TU may include several).
     pub static fn fmt_dyn_guard() -> string {
         return "__KAIRO_FMT_DYN"
@@ -4148,10 +4281,12 @@ pub class LowerTargets {
         return "__kairo_ix"
     }
 
-    /// Its cold path: writes "index I is out of bounds for length N", the
-    /// library's own message for a container, and crashes through rt_crash.
+    /// Its cold path, `kairo_rt_index_fail(i, neg, n)` (Lib/rt/check_fail.c):
+    /// says "index I is out of bounds for length N", the library's own message
+    /// for a container, and ends the program. `i` is the index converted to
+    /// usize, `neg` whether it was below zero.
     pub static fn index_fail() -> string {
-        return "__kairo_ix_fail"
+        return "kairo_rt_index_fail"
     }
 
     /// The header guard around index_check and index_fail.
@@ -4178,10 +4313,22 @@ pub class LowerTargets {
         return "__kairo_rta_total"
     }
 
-    /// `__kairo_rta_bytes(len, size)`: `len * size`, crashing when the
-    /// product overflows.
+    /// `kairo_rt_array_bytes(len, size)` (Lib/rt/check_fail.c): `len * size`,
+    /// crashing when the product overflows.
     pub static fn rta_bytes() -> string {
-        return "__kairo_rta_bytes"
+        return "kairo_rt_array_bytes"
+    }
+
+    /// `kairo_rt_array_fail(t0, x, neg, t1, y, t2)` (Lib/rt/check_fail.c): ends
+    /// the program with "<t0>[-]<x><t1><y><t2>", y only when t1 is not empty.
+    pub static fn array_fail() -> string {
+        return "kairo_rt_array_fail"
+    }
+
+    /// `kairo_rt_assert_fail(at, at_len, msg, msg_len)` (Lib/rt/check_fail.c):
+    /// a failed `assert` whose message is known only at run time.
+    pub static fn assert_fail() -> string {
+        return "kairo_rt_assert_fail"
     }
 
     /// A runtime array as a parameter or any other non-owning position:
@@ -4299,6 +4446,31 @@ pub class LowerTargets {
         return "__KAIRO_MAY_ALIAS"
     }
 
+    /// `::__kairo_atomic<T>`: the place of an `atomic T`, aligned to its size.
+    /// It has no converting read, no assignment and no copy, so a read or a
+    /// write no helper makes is a C++ error and never a plain access.
+    pub static fn atomic_type() -> string {
+        return "__kairo_atomic"
+    }
+
+    /// `::__kairo_atomic_values(p).v`: the value of the atomic place `p`, or of
+    /// an array of them, each loaded once.
+    pub static fn atomic_values() -> string {
+        return "__kairo_atomic_values"
+    }
+
+    /// The header guard around atomic_type and its helpers.
+    pub static fn atomic_guard() -> string {
+        return "__KAIRO_ATOMIC"
+    }
+
+    /// The order argument of PreambleHelper::AtomicCas and AtomicCasWeak: a
+    /// helper call carries one template argument, so the two orders of a
+    /// compare-exchange (MemoryOrder values, each under 8) share it.
+    pub static fn atomic_orders(success: u64, failure: u64) -> u64 {
+        return success | (failure << 3)
+    }
+
     /// `::__kairo_nn(p)`: p, told to the optimizer as non-null
     /// (-fnonnull-safe-pointers). Optimized, `__builtin_assume(p != nullptr)`;
     /// unoptimized, a null traps where it is read, as a checked `@assume`
@@ -4342,12 +4514,6 @@ pub class LowerTargets {
     /// `::__kairo_pa<T>`: T's alignment, or 1 where T is not is_known.
     pub static fn param_align() -> string {
         return "__kairo_pa"
-    }
-
-    /// The runtime's crash entry with a message (Lib/rt/crash.h): writes it
-    /// and aborts.
-    pub static fn rt_crash() -> string {
-        return "kairo_rt_crash"
     }
 
     /// The runtime's division-by-zero crash (Lib/rt/crash.c), declared by the
@@ -4404,6 +4570,36 @@ pub class LowerTargets {
 
     pub static fn reserved_prefix() -> string {
         return LowerTargets::reserved_stem() + "_"
+    }
+
+    /// `name` is a local minted (LowerSynth::fresh) to hold one operand ahead
+    /// of the node that takes it, which alone reads it: one bound in the order
+    /// written, a value PanicLowering computes ahead of a construction, a map
+    /// literal's key and a temporary held to the end of its statement.
+    /// A parameter ScopedParamLowering moved into a local is none: the body
+    /// reads that one.
+    pub static fn holds_operand(const name: string) -> bool {
+        var p = LowerTargets::reserved_prefix()
+        if !name.starts_with(p) {
+            return false
+        }
+
+        var end = name.size()
+        while end > p.size()
+            && name.data()[end - 1] >= ('0' as u8)
+            && name.data()[end - 1] <= ('9' as u8) {
+            end -= 1
+        }
+
+        var hint = name[p.size()..end].copy()
+        return hint == "ord"
+            || hint == "carg"
+            || hint == "arg"
+            || hint == "pre"
+            || hint == "v"
+            || hint == "key"
+            || hint == "held"
+            || hint == "arm"
     }
 
     /// The include guard around a tuple record's definition (writer:
@@ -4491,6 +4687,14 @@ pub class LowerTargets {
         return name.starts_with("__kairo_default_")
     }
 
+    /// `__kairo_length_<fn>_<param>`: the length runtime-array parameter
+    /// `param` of `ffi "c"` function `fn` has, as a function of the
+    /// parameters its extent names (ParamDecl::length_fn, writer:
+    /// RuntimeArrayLowering).
+    pub static fn length_fn(const fn_name: string, const param: string) -> string {
+        return "__kairo_length_" + fn_name + "_" + param
+    }
+
     /// # `where` dispatch (writer: WhereDispatchLowering)
 
     /// `__kairo_where_<fn>_<k>`: the body of the k-th member, in source
@@ -4539,6 +4743,11 @@ pub class LowerTargets {
     /// above has `_`, so no field's name makes the two collide.
     pub static fn field_init_elem_thunk(const field: string, i: usize) -> string {
         return f"__kairo_init{i}_" + field
+    }
+
+    /// `name` is a field_init_thunk's or a field_init_elem_thunk's.
+    pub static fn is_field_init_thunk(const name: string) -> bool {
+        return name.starts_with("__kairo_init")
     }
 
     /// # Local declarations (writer: Speller::leaf)
@@ -4810,6 +5019,10 @@ pub class LowerTargets {
         return f"__kairo_m{n}_p{i}"
     }
 
+    pub static fn match_kept(n: usize, i: usize) -> string {
+        return f"__kairo_m{n}_v{i}"
+    }
+
     pub static fn match_end(n: usize) -> string {
         return f"__kairo_m{n}_end"
     }
@@ -4870,6 +5083,7 @@ pub class LowerTargets {
             || n == LowerTargets::niche_test()
             || n == LowerTargets::niche_byte()
             || n == LowerTargets::niche_byte_of()
+            || n == LowerTargets::fmt_enum()
     }
 
     /// The payload member of variant `v`, and its type below. A variant
@@ -4992,6 +5206,11 @@ pub class LowerTargets {
 
     pub static fn nullable_value() -> string {
         return "__value"
+    }
+
+    /// What `a = e` of a `T?` and a temporary `T` calls, so `e` moves once.
+    pub static fn nullable_assign_temp() -> string {
+        return "__kairo_assign_temp"
     }
 
     pub static fn null_constant() -> string {
@@ -5277,6 +5496,19 @@ pub class LowerTargets {
         return "__kairo_urf"
     }
 
+    /// The storage of the temporaries of a block that outlive it
+    /// (StmtExpr::outlives), as one C++ temporary: `__kairo_uo<A, B>` holds
+    /// a `__kairo_urf<A>` in `s`, empty at first, and the rest in `r`. Its
+    /// destructor ends what was built, the last one first.
+    pub static fn union_local_outer() -> string {
+        return "__kairo_uo"
+    }
+
+    /// The parameter that temporary is bound to.
+    pub static fn union_local_outer_param() -> string {
+        return "__k_o"
+    }
+
     /// Storage for a namespace-scope variable whose initializer is built
     /// field by field: `__kairo_ug<T>`, a union whose constructor runs the
     /// variable's build thunk on its member and whose destructor ends it,
@@ -5336,6 +5568,152 @@ pub class LowerTargets {
     /// The index pack such a field's elements are unpacked by.
     pub static fn memberwise_index() -> string {
         return "__kairo_ms"
+    }
+
+    /// `__kairo_named{__kairo_fields<3, 0>{}, x, y}`: values for slots 3 and 0
+    /// of a memberwise constructor, held by reference. A generic body names
+    /// each slot by its field (memberwise_at) and gives this as the one
+    /// value, so the class that serves the instance decides where it goes.
+    pub static fn memberwise_named() -> string {
+        return "__kairo_named"
+    }
+
+    /// The slots of such a list, in the order its values are written.
+    pub static fn memberwise_fields() -> string {
+        return "__kairo_fields"
+    }
+
+    /// `__kairo_named_slot<K, D>(&named)`: the value the list has for slot K, a D
+    /// when it has none.
+    pub static fn memberwise_slot() -> string {
+        return "__kairo_named_slot"
+    }
+
+    /// `__kairo_named_table{f}`: one value for the slots of an array field, all of
+    /// them numbers its type holds in every class that serves: `f(p, i)` is number
+    /// `i` in the type `p` points to.
+    pub static fn memberwise_table() -> string {
+        return "__kairo_named_table"
+    }
+
+    /// `__kairo_named_each<V, N>{{...}}`: the N values of an array field as one
+    /// value, each a V.
+    pub static fn memberwise_each() -> string {
+        return "__kairo_named_each"
+    }
+
+    /// `__kairo_named_elem<B, K, D>(&named, i)`: memberwise_slot for slot K = B + i
+    /// of an array field whose slots start at B, where one of the two above may
+    /// stand for all of them.
+    pub static fn memberwise_elem() -> string {
+        return "__kairo_named_elem"
+    }
+
+    /// The pack of the indices of such a field's slots.
+    pub static fn memberwise_seq() -> string {
+        return "__kairo_named_seq"
+    }
+
+    /// The parameter that names function K of the braces it is written in, one that
+    /// gives an element used in several places.
+    pub static fn repeat_fn(k: u32) -> string {
+        return f"__kairo_rep{k}"
+    }
+
+    /// One value of the list, its slot in its type.
+    pub static fn memberwise_value() -> string {
+        return "__kairo_named_value"
+    }
+
+    /// Slot K of a list as one part of the aggregate it builds, a D:
+    /// `static_cast<typename P::type>(P::of(&named))` is the value itself,
+    /// built where the part is.
+    pub static fn memberwise_part() -> string {
+        return "__kairo_named_part"
+    }
+
+    /// `__kairo_named_as<M...>(x)`: a number whose marks M say what it is made
+    /// of: an untyped literal by its value (memberwise_int, memberwise_frac),
+    /// an arm of an `if` or `match` by its type. A field takes it where
+    /// it takes each of them. A memberwise_const is a number whose constants are
+    /// not worked out yet.
+    pub static fn memberwise_as() -> string {
+        return "__kairo_named_as"
+    }
+
+    /// The mark of an integer literal: `<negative, high, low>`, its magnitude.
+    pub static fn memberwise_int() -> string {
+        return "__kairo_named_int"
+    }
+
+    /// The mark of a float literal: the bytes of the smallest float whose
+    /// range has it (3 for bf16, which has f32's range), and which floats wider
+    /// than f64 have a text of it: 1 `long double`, 2 `__float128`, 3 both.
+    pub static fn memberwise_frac() -> string {
+        return "__kairo_named_frac"
+    }
+
+    /// The mark of an operator in a constant: `<true, C>` one only integers
+    /// have, C a shift's count, which the type's width is above, `<false, 0>` a
+    /// minus sign, which an unsigned type does not have, `<false, C>` a divisor
+    /// with C zero low bits, which is 0 in an integer no wider than that. Any
+    /// number type has the operators of `<false, 1>`. A type that has not
+    /// the operator takes the number of the constant's own type.
+    pub static fn memberwise_only() -> string {
+        return "__kairo_named_only"
+    }
+
+    /// `__kairo_named_const{p, f}`: a constant, or a value that is one of several:
+    /// `f` gives constant `p.i` in the type it is asked for. `p` is a
+    /// memberwise_choice, or a `__kairo_later` of one.
+    pub static fn memberwise_const() -> string {
+        return "__kairo_named_const"
+    }
+
+    /// `__kairo_named_choice<J>{i, v}`: constant `i` of a memberwise_const, or for
+    /// 0 the value `v` of J, the type of the record's own field.
+    pub static fn memberwise_choice() -> string {
+        return "__kairo_named_choice"
+    }
+
+    /// `__kairo_named_frac_at<T>(d, f, l, s, n, q)`: a fraction as a T, from its
+    /// text as a `double`, a `float` or a `long double`, from its `n` digits `s`
+    /// for an f256 or f512, and as a `__float128` where the target has one.
+    pub static fn memberwise_frac_at() -> string {
+        return "__kairo_named_frac_at"
+    }
+
+    /// `__kairo_named_op<T, K>(a, b)`: an operator on two values of the integer
+    /// type T, modulo its width. K: `+ - * / % & | ^`, then unary `-` and `~`
+    /// of `a`, then `<< >>`.
+    pub static fn memberwise_op() -> string {
+        return "__kairo_named_op"
+    }
+
+    /// `__kairo_named_when<T, K>::type`: T, once the instance decides K.
+    pub static fn memberwise_at_choice() -> string {
+        return "__kairo_named_when"
+    }
+
+    /// `__kairo_named_to<D>(x)`: `x` for a field of type D, an error where a
+    /// number could lose its value there. An unmarked `x` is forwarded, a
+    /// marked one is a `__kairo_later` of the field's own number.
+    pub static fn memberwise_to() -> string {
+        return "__kairo_named_to"
+    }
+
+    /// The enum of memberwise_at's enumerators. Every class with named slots
+    /// declares one, an empty one too: it hides its base's, so a field the
+    /// class does not have is an error and never the base's slot.
+    pub static fn memberwise_own() -> string {
+        return "__kairo_own"
+    }
+
+    /// The enumerator that is the first slot of field `leaf`, an array of
+    /// `shape` (Speller::slot_shape). The shape is in the name, so values
+    /// written for another one do not reach it.
+    pub static fn memberwise_at(const leaf: string, const shape: string) -> string {
+        return "__kairo_at" + shape + "_" + leaf
     }
 
     /// The functor that gives one element of slot `k`, or its default.
@@ -5557,31 +5935,39 @@ pub class LowerTargets {
         return "__kairo_psites_end"
     }
 
-    /// The bounds are per link unit, so each link unit puts its table on
-    /// one process-wide chain when it is loaded and takes it off when it is
-    /// unloaded; site() and what() walk the chain, which is how a C++ host
-    /// finds the sites of a Kairo shared library. The head has default
-    /// visibility (the dynamic linker binds every link unit to one copy),
-    /// the node is hidden (one per link unit). Its layout is shared by
-    /// every link unit in the process: never reorder it.
+    /// The bounds are per link unit, so each link unit registers its table
+    /// with the runtime (Lib/rt/panic_sites.c) when it is loaded and
+    /// unregisters it when it is unloaded; site() and what() ask the runtime,
+    /// which is how a C++ host finds the sites of a Kairo shared library. The
+    /// table is hidden, one per link unit, and its layout is the runtime's
+    /// kairo_rt_site_table.
     pub static fn panic_site_range_type() -> string {
         return "__kairo_panic_site_range"
     }
 
-    pub static fn panic_site_ranges() -> string {
-        return "__kairo_panic_site_ranges"
-    }
-
+    /// Not `__kairo_panic_site_own`: objects of older compilers define that
+    /// one, with states of its own that the runtime would misread.
     pub static fn panic_site_own_range() -> string {
-        return "__kairo_panic_site_own"
+        return "__kairo_panic_site_table"
     }
 
-    pub static fn panic_sites_link() -> string {
-        return "__kairo_panic_sites_link"
+    pub static fn rt_sites_register() -> string {
+        return "kairo_rt_sites_register"
     }
 
-    pub static fn panic_sites_unlink() -> string {
-        return "__kairo_panic_sites_unlink"
+    pub static fn rt_sites_unregister() -> string {
+        return "kairo_rt_sites_unregister"
+    }
+
+    /// `(own, id, out) -> bool`: `*out` is left alone when no site has the id.
+    pub static fn rt_sites_find() -> string {
+        return "kairo_rt_sites_find"
+    }
+
+    /// `(own, id, out, cap) -> usize`: the length of the whole text, of which
+    /// at most `cap` bytes are written, with no terminator.
+    pub static fn rt_sites_text() -> string {
+        return "kairo_rt_sites_text"
     }
 
     pub static fn panic_sites_ctor() -> string {
@@ -5667,7 +6053,7 @@ pub class LowerTargets {
     }
 
     pub static fn panic_api_build() -> string {
-        return "__kairo_build"
+        return "__kairo_compose"
     }
 
     pub static fn panic_api_drop() -> string {
@@ -5783,6 +6169,30 @@ pub class LowerTargets {
                 return LowerTargets::zst_step()
             } case PreambleHelper::IsNullable {
                 return "__kairo_is_nullable"
+            } case PreambleHelper::AtomicLoad {
+                return LowerTargets::atomic_type() + "_load"
+            } case PreambleHelper::AtomicStore {
+                return LowerTargets::atomic_type() + "_store"
+            } case PreambleHelper::AtomicExchange {
+                return LowerTargets::atomic_type() + "_exchange"
+            } case PreambleHelper::AtomicCas {
+                return LowerTargets::atomic_type() + "_cas"
+            } case PreambleHelper::AtomicCasWeak {
+                return LowerTargets::atomic_type() + "_cas_weak"
+            } case PreambleHelper::AtomicFetchAdd {
+                return LowerTargets::atomic_type() + "_fetch_add"
+            } case PreambleHelper::AtomicFetchSub {
+                return LowerTargets::atomic_type() + "_fetch_sub"
+            } case PreambleHelper::AtomicFetchAnd {
+                return LowerTargets::atomic_type() + "_fetch_and"
+            } case PreambleHelper::AtomicFetchOr {
+                return LowerTargets::atomic_type() + "_fetch_or"
+            } case PreambleHelper::AtomicFetchXor {
+                return LowerTargets::atomic_type() + "_fetch_xor"
+            } case PreambleHelper::AtomicFetchMax {
+                return LowerTargets::atomic_type() + "_fetch_max"
+            } case PreambleHelper::AtomicFetchMin {
+                return LowerTargets::atomic_type() + "_fetch_min"
             } case PreambleHelper::RtaLen {
                 return LowerTargets::rta_len()
             } case PreambleHelper::RtaTotal {
@@ -5821,6 +6231,12 @@ pub class LowerTargets {
                 return "__kairo_rta_checked"
             } case PreambleHelper::RtaArg {
                 return LowerTargets::rta_arg_check()
+            } case PreambleHelper::RtaFfiArg {
+                return "__kairo_rta_ffi_arg"
+            } case PreambleHelper::RtaFfiData {
+                return "__kairo_rta_ffi_data"
+            } case PreambleHelper::RtaFfiView {
+                return "__kairo_rta_ffi_view"
             }
         }
     }
@@ -5932,6 +6348,11 @@ pub class LowerTargets {
         return "__KAIRO_LATER"
     }
 
+    /// The include guard around the named values (memberwise_named).
+    pub static fn named_guard() -> string {
+        return "__KAIRO_NAMED"
+    }
+
     pub static fn array_record_guard() -> string {
         return "__KAIRO_ARR_HELPERS"
     }
@@ -5948,13 +6369,14 @@ pub class LowerTargets {
         return "__kairo_raw_fn"
     }
 
-    /// `__kairo_raw_call(f)`: the raw function pointer `f` as the noexcept
-    /// pointer an optimized build calls it through (EmitIR::_raw_call_open).
+    /// `__kairo_raw_call(f)`: the raw function pointer `f` with the other
+    /// exception specification, `noexcept` or none, for the calls that go
+    /// through that one (EmitIR::_raw_call_open).
     pub static fn raw_call() -> string {
         return "__kairo_raw_call"
     }
 
-    /// The trait raw_call reads the noexcept function type from.
+    /// The trait raw_call reads the other function type from.
     pub static fn raw_call_type() -> string {
         return "__kairo_raw_nx"
     }
@@ -6245,6 +6667,86 @@ pub class LowerTargets {
         return "__kairo_export"
     }
 
+    /// The namespace, inside a carried `ffi "c"` function's own, that its C
+    /// symbol is declared in (Speller::c_carried).
+    pub static fn c_ns() -> string {
+        return "__kairo_c"
+    }
+
+    /// `::__kairo_chva<T, E, N>` and `::__kairo_cagg<T>`: the plain structs
+    /// that stand for a record T in a signature C shares (Speller::c_carrier).
+    pub static fn c_floats() -> string {
+        return "__kairo_chva"
+    }
+
+    pub static fn c_bytes() -> string {
+        return "__kairo_cagg"
+    }
+
+    /// The same answer where only an instance of a template knows the record:
+    /// `::__kairo_cr<T>` is the type a C signature names for a result T, and
+    /// `::__kairo_cp<T, P>` for a by-value parameter T that every other
+    /// signature spells P. Both read `__kairo_ct<T>`: a specialization for
+    /// T (Speller::c_trait_spec), else what T's own body says (c_mark), else
+    /// T and P.
+    pub static fn c_trait() -> string {
+        return "__kairo_ct"
+    }
+
+    pub static fn c_result_trait() -> string {
+        return "__kairo_cr"
+    }
+
+    pub static fn c_param_trait() -> string {
+        return "__kairo_cp"
+    }
+
+    /// The member type, `void(T*, E*...)`, by which a record T says that C
+    /// passes the struct of its fields unlike C++ passes T: E are the floats
+    /// it is made of, or what they are made from, and there is none where it
+    /// has another member (Speller::c_mark). It names T, since a derived
+    /// record inherits it.
+    pub static fn c_mark() -> string {
+        return "__kairo_cm"
+    }
+
+    pub static fn c_trait_guard(key: u64) -> string {
+        return "__KAIRO_CT_" + hex64(key)
+    }
+
+    /// `::__kairo_ccast<To>(v)`: a record as its carrier and back, byte for
+    /// byte, and the local a forwarder holds a result in to convert it.
+    pub static fn c_cast() -> string {
+        return "__kairo_ccast"
+    }
+
+    pub static fn c_result() -> string {
+        return "__kairo_r"
+    }
+
+    /// `::__kairo_cfn<K, C>`: a raw pointer C calls by the signature C and
+    /// Kairo by K (Speller::c_fn). `at<F>()` points to the C function that
+    /// calls the Kairo function `F`, one per function, so its address is the
+    /// same wherever it is taken, and to `F` itself where K and C turn out to
+    /// be one signature; `of(l)` the pointer to one that calls the
+    /// captureless lambda `l`. Built from such a pointer, the value is called
+    /// by K.
+    pub static fn c_fn() -> string {
+        return "__kairo_cfn"
+    }
+
+    pub static fn c_fn_at() -> string {
+        return "at"
+    }
+
+    pub static fn c_fn_of() -> string {
+        return "of"
+    }
+
+    pub static fn c_pass_guard() -> string {
+        return "__KAIRO_C_PASS"
+    }
+
     /// The attributes of an `@export` definition, with a trailing space:
     /// `used` keeps it in an object nothing calls, default visibility makes
     /// it visible outside a shared object, and on wasm `export_name` puts it
@@ -6499,13 +7001,25 @@ pub class LowerTargets {
         return "kairo_" + LangAttrs::handler_word(k) + "_handler"
     }
 
+    /// The function an emitted header defines, for nothing to call, when its
+    /// library has a `@handler(crash)`. The object of a C++ file that includes
+    /// the header has the symbol, and so tells the link whose handler the
+    /// checks in it end in (CompilerInstance::_checks_end_in_library).
+    pub static fn library_handler_mark() -> string {
+        return "kairo_rt_library_handler"
+    }
+
+    pub static fn library_handler_guard() -> string {
+        return "__KAIRO_LIBRARY_HANDLER"
+    }
+
     /// Defined for every Kairo file of a program that has handler `k`
     /// (PreprocessorOptions::handlers_set says how that is known); the
     /// builtin library tests it with `defined!` and calls handler_symbol.
     pub static fn handler_set_macro(k: HandlerKind) -> string {
         match k {
             case HandlerKind::Oom {
-                return "__KAIRO_OOM_HANDLER_SET__"
+                return oom_set_macro_name()
             } case HandlerKind::Crash {
                 return "__KAIRO_CRASH_HANDLER_SET__"
             } case HandlerKind::Signal {
@@ -6520,6 +7034,22 @@ pub class LowerTargets {
     /// a used byte array beside the conventions record, in the same section.
     pub static fn abi_alloc_note_symbol() -> string {
         return "__kairo_abi_alloc"
+    }
+
+    /// The ABI note's number record, in the same section.
+    pub static fn abi_number_symbol() -> string {
+        return "__kairo_abi_number"
+    }
+
+    /// The number record of an emitted header (EmitIR::abi_header_number) and the
+    /// macro that lets it in once. `id` is the record's number and facts: a C++
+    /// file may include headers of two runs, and a .k beside them.
+    pub static fn abi_header_symbol(const id: string) -> string {
+        return "__kairo_abi_header_" + id
+    }
+
+    pub static fn abi_header_guard(const id: string) -> string {
+        return "__KAIRO_ABI_HEADER_" + id
     }
 
     /// Locals and parameters the emitter mints inside one construct; none
@@ -6660,18 +7190,6 @@ pub class LowerTargets {
 
     pub static fn clang_atomic_sub_fetch() -> string {
         return "__atomic_sub_fetch"
-    }
-
-    pub static fn clang_atomic_load_n() -> string {
-        return "__atomic_load_n"
-    }
-
-    pub static fn clang_atomic_store_n() -> string {
-        return "__atomic_store_n"
-    }
-
-    pub static fn clang_atomic_cas_n() -> string {
-        return "__atomic_compare_exchange_n"
     }
 
     /// `__type_pack_element<K, T...>`: the K-th type of a pack, clang's

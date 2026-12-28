@@ -138,6 +138,10 @@ pub class UEFIArgs {
                 argv.push(f"/map:{o->map_file}")
             }
 
+            // the PE timestamps are a hash of the image, not the wall clock,
+            // so identical inputs link to identical bytes
+            argv.push("/Brepro")
+
             // compiler-rt's f128 comparison gives each pair of results one
             // function and names the others as aliases of it, which its
             // sources leave out of UEFI objects.
@@ -232,9 +236,7 @@ pub class UEFIArgs {
         }
 
         if o->tls_bounds {
-            for *w in ImageScript::tls_bounds() {
-                argv.push(w->copy())
-            }
+            ELFArgs::tls_bounds(&job, &argv, &msgs)
         }
 
         for const *f in o->ld_flags {
@@ -262,23 +264,27 @@ pub class UEFIArgs {
         )
 
         for const *spec in job.opts->link_libs {
-            var name  = spec->copy()
-            var colon = LinkText::find(name, ":", 0)
-            if colon < name.size() {
-                name = LinkText::slice(name, colon + 1, name.size())
-            }
-
-            if LinkText::contains(name, "/") || LinkText::ends_with(name.copy(), ".a") {
-                argv.push(name)
-            } else if elf {
-                argv.push(f"-l{name}")
-            } else {
-                argv.push(f"lib{name}.a")
-            }
+            UEFIArgs::user_lib(*spec, elf, &argv)
         }
 
         if !tc.builtins.is_empty() {
             argv.push(tc.builtins.copy())
+        }
+    }
+
+    pub static fn user_lib(const spec: string, elf: bool, @inout argv: [string]) {
+        var name  = spec.copy()
+        var colon = LinkText::kind_end(name)
+        if colon < name.size() {
+            name = LinkText::slice(name, colon + 1, name.size())
+        }
+
+        if LinkText::contains(name, "/") || LinkText::ends_with(name.copy(), ".a") {
+            argv.push(name)
+        } else if elf {
+            argv.push(f"-l{name}")
+        } else {
+            argv.push(f"lib{name}.a")
         }
     }
 }

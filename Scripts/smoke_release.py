@@ -165,7 +165,7 @@ def main() -> int:
 
     def run(cmd, **kw):
         cmd = [str(c) for c in cmd]
-        if cmd[0] in ("kairo", "kcc", "ksys", "llvm-ar", "llvm-ranlib"):
+        if cmd[0] in ("kairo", "kcc", "ksys", "ktextract", "llvm-ar", "llvm-ranlib"):
             cmd = emu + [str(tree / "bin" / f"{cmd[0]}{exe}")] + cmd[1:]
         elif cmd[0].startswith("./"):
             cmd = emu + [str(sc / cmd[0][2:])] + cmd[1:]
@@ -173,6 +173,15 @@ def main() -> int:
             return subprocess.run(cmd, cwd=sc, env=env, capture_output=True, text=True, timeout=a.timeout, **kw)
         except (OSError, subprocess.TimeoutExpired) as e:
             return subprocess.CompletedProcess(cmd, 127, "", f"{cmd[0]}: {e}")
+
+    def ktextract_version():
+        # releases before 0.3.5 ship no ktextract, and their archives are smoked all the same
+        older = bool(ver) and tuple(map(int, re.findall(r"\d+", ver)[:3])) < (0, 3, 5)
+        if older and not (tree / "bin" / f"ktextract{exe}").is_file():
+            skip("ktextract --version", "the tree has no bin/ktextract")
+            return
+        r = run(["ktextract", "--version"])
+        case("ktextract --version", r.returncode == 0 and (not ver or r.stdout.strip() == f"ktextract-{ver}"), r)
 
     def build_run(name, build, prog, want):
         r = run(build)
@@ -195,7 +204,7 @@ def main() -> int:
     else:
         skip("header check", "no --triple and the directory name names none")
     if a.no_run:
-        for n in ("kairo --version", "kairo hello", "kcc C++ hello", "ksys validate"):
+        for n in ("kairo --version", "ktextract --version", "kairo hello", "kcc C++ hello", "ksys validate"):
             skip(n, "--no-run: the header check is this host's whole smoke")
         return 1 if failed else 0
 
@@ -203,6 +212,7 @@ def main() -> int:
         r = run(["kairo", "--version"])
         named_ok = not ver or any(l.strip().endswith(f"kairo-{ver}") for l in r.stdout.splitlines())
         case("kairo --version" + (f" names kairo-{ver}" if ver else ""), r.returncode == 0 and named_ok, r)
+        ktextract_version()
         build_run("kairo hello (io::println, f-string)", ["kairo", "hello.k", "-o", f"hello{exe}"], "hello", HELLO_OUT)
         build_run("kairo import sys::env", ["kairo", "sysenv.k", "-o", f"sysenv{exe}"], "sysenv", "sys ok")
         case(f"lib/sys holds the sys modules ({len(sys_mods)})", len(sys_mods) > 0, str(tree / "lib" / "sys"))
@@ -232,6 +242,7 @@ def main() -> int:
         m = re.search(r"```\w*\n//> " + re.escape(name) + r"\n(.*?)```", readme, re.S)
         (sc / name).write_text(m.group(1))
 
+    ktextract_version()
     build_run("1 kairo hello", ["kairo", "hello.k", "-o", "hello"], "hello", HELLO_OUT)
     build_run("1b kairo import sys::env", ["kairo", "sysenv.k", "-o", "sysenv"], "sysenv", "sys ok")
     case(f"1c lib/sys holds the sys modules ({len(sys_mods)})", len(sys_mods) > 0, str(tree / "lib" / "sys"))

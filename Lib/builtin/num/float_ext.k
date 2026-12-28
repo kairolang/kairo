@@ -362,6 +362,16 @@ extend f64 {
     /// Correctly rounded: `__builtin_sqrt`, and where x87 is the only float
     /// unit, whose fsqrt rounds to 64 bits first, the lane form's integer routine.
     /// A NaN result is the one the hardware or libm gives.
+    ///
+    /// \example
+    /// ```kairo
+    /// import std::io::println
+    ///
+    /// fn main() {
+    ///     var x = 2.0
+    ///     println(f"{x.sqrt()} {(9.0).sqrt()}")   // 1.4142135623730951 3
+    /// }
+    /// ```
     pub inline fn sqrt(const self) -> f64 {
         eval if (defined!(__x86_64__) || defined!(__i386__)) && !defined!(__SSE2__) {
             return __builtin_simd_sqrt(

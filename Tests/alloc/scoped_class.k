@@ -51,7 +51,7 @@ class Log {
     pub var index: {i32: i32}
 
     fn Log(self) {
-        self.text.push_str(
+        self.text.push_string(
             "built in the arena, long enough to leave the small buffer ..........",
         )
     }
@@ -59,7 +59,7 @@ class Log {
     fn add(self, n: i32) {
         self.items.push(n)
         self.index.insert(n, n * 2)
-        self.text.push_str(
+        self.text.push_string(
             "added ................................................................",
         )
     }
@@ -73,13 +73,13 @@ class Log {
 
     static fn outside() -> usize {
         var s = "a static method allocates from the global allocator ..................."
-        s.push_str("!")
+        s.push_string("!")
         return cur
     }
 
     fn op finally(self) {
         seen_in_dtor = cur
-        self.text.push_str(
+        self.text.push_string(
             "the destructor's body allocates in the arena too ......................",
         )
     }

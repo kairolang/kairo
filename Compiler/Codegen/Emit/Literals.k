@@ -24,13 +24,20 @@ import AST::ASTSupport::{
     FrozenList,
     create_empty_frozen_list,
 }
+import AST::AttrFacts::AttrFacts
 import AST::Context::InstantiationRegistry::InstanceEntry
 import AST::DeclFacts::{
     decl_bases,
     decl_fields,
     decl_pattern,
     decl_stored_fields,
-    record_keeps_unset,
+}
+import AST::ExprFacts::{
+    field_choice,
+    given_value,
+    if_of_lvalues,
+    stmt_expr_value,
+    value_arms_of,
 }
 import AST::Kind::TypeKind::TypeKind
 import AST::LangItems::LowerTargets
@@ -46,6 +53,8 @@ import AST::Node::CanonicalNodes::{
     RecordType,
     builtin_info,
     canon_unqual,
+    float_precision,
+    float_widens_exactly,
 }
 import AST::Node::Casting::{
     cast,
@@ -55,7 +64,6 @@ import AST::Node::Casting::{
     isa_and_present,
 }
 import AST::Node::Declarations::{
-    AdtCtorForm,
     EnumDecl,
     FieldDecl,
     FieldFold,
@@ -63,20 +71,31 @@ import AST::Node::Declarations::{
 }
 import AST::Node::Expressions::{
     AnonInitializerExpr,
+    BinaryOperatorExpr,
+    IfExpr,
     InitField,
     InitListExpr,
+    ListLiteralExpr,
     NamedInitializerExpr,
     ParenExpr,
+    StmtExpr,
     UnaryOperatorExpr,
     VariantInitExpr,
+    in_braces,
     raw_ordered,
+    serves_unset,
+    values_apart,
 }
 import AST::Node::PrimaryExpressions::{
+    ChainExpr,
     FloatingLiteralExpr,
     IntegerLiteralExpr,
     StringLiteralExpr,
 }
+import AST::Node::Statements::ExpressionStmt
 import AST::Node::Types::{
+    CXXLValueRefType,
+    CXXRValueRefType,
     FixedArrayType,
     GenericParamType,
     NullableType,
@@ -95,7 +114,12 @@ import AST::ZeroSized::{
 }
 import Codegen::Emit::Convert
 import Codegen::Emit::Decls
-import Codegen::Emit::EmitIR::EmitIR
+import Codegen::Emit::EmitIR::{
+    EmitIR,
+    RepeatedElement,
+}
+import Codegen::Emit::Exprs
+import Codegen::Emit::Forms
 import Codegen::Emit::Lanes
 import Codegen::Spell::Spell::Speller
 import Lexer::Immediate::Immediate
@@ -105,17 +129,32 @@ import Native::Shims::{
     f32_literal_exact,
     f8_literal_bits,
 }
+import Sema::Check::FieldNumber::FieldNumber
 import Sema::Foreign::MacroConst::CTypes::{
     CIntType,
     CRank,
 }
+import Sema::Lower::LowerSynth::LowerSynth
 import Sema::Type::Conversion::{
     LiteralRound,
+    literal_fits_float,
     round_literal_at,
+}
+import Sema::Type::OverloadResolution::{
+    ArgInfo,
+    LitKind,
+    literal_result_of,
+    literal_shape_of,
+    number_leaves,
+    number_operator,
 }
 import Support::Escape::c_string_literal
 import Support::NullAddr::is_null_addr
 import Token::TokenKind::TokenKind
+
+/// The bit of EmitIR::_field_kinds past those of the number types: a class holds
+/// one of them. A table of such is no constant, and `[x; N]` makes N objects.
+eval CLASS_KIND: u64 = 1 << 63
 
 extend EmitIR {
     /// What reaches here is the BYTE literal StringLowering or FStringLowering
@@ -337,7 +376,12 @@ extend EmitIR {
             || suffixed
             || d->value_lo >> 63 != 0
             || !self._int_bytes_are_cxx(d) {
-            var cxx_v = self._int_text(&null, 0, d->value_lo, false)
+            // `0xF000_0000` keeps its base: it is an `unsigned`, a decimal
+            // of that size a `long`, and an overload set tells them apart.
+            var cxx_v = if (!suffixed
+                            && d->base != 10
+                            && d->value_lo >> 31 == 1) => (f"{d->value_lo:#x}")
+                        else => self._int_text(&null, 0, d->value_lo, false)
             self._cg->out()->create_int(t.range, &cxx_v)
             return
         }
@@ -542,11 +586,12 @@ extend EmitIR {
     }
 
     /// `-L` for an integer literal L that is suffixed, cxx_exact or 2^63 or
-    /// more: the negated value itself, exactly typed, instead of a negation
-    /// C++ does in its own type. `-128i8` negated after the cast is the int
-    /// 128, and initializing an i8 with it is a constant-conversion warning;
-    /// the i64 and i128 minimums overflow outright. Null when `n` is not
-    /// that.
+    /// more, or a `0xF0000000`, an `unsigned` to C++: the negated value
+    /// itself, exactly typed, instead of a negation C++ does in its own type.
+    /// `-128i8` negated after the cast is the int 128, and initializing an i8
+    /// with it is a constant-conversion warning; the i64 and i128 minimums
+    /// overflow outright; `-0xF0000000` wraps to 268435456. Null when `n` is
+    /// not that.
     prot fn _negated_int_lit(self, n: *UnaryOperatorExpr) -> *IntegerLiteralExpr? {
         if !n->is_prefix() || n->op_token.kind != TokenKind::OpMinus {
             return &null
@@ -583,7 +628,8 @@ extend EmitIR {
             || lit->foreign != u32::MAX
             || lit->is_big()
             || lit->get_value_hi() != 0
-            || lit->get_value_lo() >> 63 != 0 {
+            || lit->get_value_lo() >> 63 != 0
+            || (lit->imm->base != 10 && lit->get_value_lo() >> 31 == 1) {
             return lit
         }
 
@@ -915,8 +961,14 @@ extend EmitIR {
     /// Everywhere else it is the array PRVALUE `::__kairo_array<T, N>{ a, b }`,
     /// alive until the end of the full-expression. Valid C++17; GCC rejects the
     /// decay of one ("taking address of temporary array"), clang does not, and
-    /// bodies only ever go through clang.
-    prot fn _init_list(self, n: *InitListExpr, bare: bool) {
+    /// bodies only ever go through clang. `own` is the type the numbers of an
+    /// array field of a dependent record have at the instance (_own_number), and
+    /// `typed` what X typed for `n`.
+    prot fn _init_list(self,
+                       n:         *InitListExpr,
+                       bare:      bool,
+                       const own: string = "",
+                       typed:     *Expr? = null) {
         if self._lane_init_list(n) {
             return
         }
@@ -967,25 +1019,555 @@ extend EmitIR {
         var zst  = zst_verdict(elem) == ZstVerdict::Yes
         var late = zst && self._elements_deferred(n)
 
-        // `[x; N]` spells `x` N times: each element is built from it anew
-        for var i: usize = 0; i < n->length(); ++i {
+        // `[x; N]` spells `x` N times: each element is built from it anew. A plain
+        // number is spelled once for all, which C++ knows as an extension only:
+        // a C++ unit's own flags may refuse it.
+        var once = own.size() > 0
+            && !self._cg->for_cxx
+            && n->repeat
+            && n->repeat_n > 1
+            && self._plain_leaves(n, typed)
+        if once {
+            self._cg->out()->spell(n->range, f"[0 ... {n->repeat_n - 1}] = ")
+        }
+
+        for var i: usize = 0; i < (if (once) => (1) else => n->length()); ++i {
             if i > 0 {
                 self._cg->out()->spell(n->range, ",")
             }
 
-            var *el = n->elements[if (n->repeat) => (0 as usize) else => i]
+            var from = if (n->repeat) => (0 as usize) else => i
+            var *el  = n->elements[from]
+            var *w?  = self._typed_element(typed, n, from)
             if isa<InitListExpr>(el) {
                 if late {
                     self._deferred_value(el, elem)
                 } else {
-                    self._init_list(cast<InitListExpr>(el), !zst)
+                    self._init_list(cast<InitListExpr>(el), !zst, own, w)
                 }
+
+                continue
+            }
+
+            var call = self._repeat_call(el)
+            if call.size() > 0 {
+                self._cg->out()->spell(el->range, call)
             } else {
-                self._value(el, elem)
+                self._element(el, w, elem, own)
             }
         }
 
         self._cg->out()->spell(n->range, "}")
+    }
+
+    /// The element `el`, not a list, of an array literal in place: a number of
+    /// type `own` in braces on a dependent record (_own_number).
+    priv fn _element(self, el: *Expr, typed: *Expr?, want: *Type?, const own: string) {
+        if own.size() == 0
+            || field_choice(el) != &null
+            || !isa_and_present<BuiltinType>(canon_unqual(el->type_)) {
+            self._value(el, want)
+            return
+        }
+
+        var small = self._small_whole(if (typed != &null) => (typed) else => el)
+        if small.size() > 0 {
+            self._cg->out()->spell(
+                el->range,
+                "static_cast<" + own + ">(" + small + ")",
+            )
+        } else {
+            self._own_number(el->range, el, typed, want, &null, own)
+        }
+    }
+
+    /// Every leaf of the array literal `n` is a number that is spelled plainly
+    /// (_plain_number), and no class is made from it. `typed` is what X typed for `n`.
+    priv fn _plain_leaves(self, n: *InitListExpr, typed: *Expr?) -> bool {
+        if (self._field_kinds & CLASS_KIND) != 0 {
+            return false
+        }
+
+        for var i: usize = 0; i < n->elements.size(); ++i {
+            var *el  = n->elements[i]
+            var *w?  = self._typed_element(typed, n, i)
+            var *il? = dyn_cast<InitListExpr>(el)
+            var ok = if (il != &null) => (self._plain_leaves(unwrap!(il), w))
+                     else => self._plain_number(el, w, "").size() > 0
+            if !ok {
+                return false
+            }
+        }
+
+        return n->length() > 0
+    }
+
+    /// The text of the constant `e` that a cast to `own` makes the right number in
+    /// each type the field being written has (_field_kinds); "" for anything else, a
+    /// number that one of them does not hold too: _own_number's closure refuses it
+    /// there. A table has thousands, and each closure is a class of its own to clang.
+    priv fn _plain_number(self, e: *Expr, typed: *Expr?, const own: string) -> string {
+        var *x? = given_value(if (typed != &null) => (typed) else => e, true)
+        if self._field_kinds == 0
+            || !isa_and_present<BuiltinType>(canon_unqual(e->type_))
+            || field_choice(e) != &null {
+            return ""
+        }
+
+        var kinds: [BuiltinKind]
+        for var k: u32 = 0; k < ((BuiltinKind::COUNT as u8) as u32); ++k {
+            if ((self._field_kinds >> k) & 1) != 0 {
+                kinds.push((k as u8) as BuiltinKind)
+            }
+        }
+
+        return FieldNumber::in_each(self._cg->ctx, x, kinds, own)
+    }
+
+    /// The number `e`, whose type is its own, goes into each type the field being
+    /// written has as it is: a cast to the field's type is the conversion.
+    priv fn _fits_as_is(self, e: *Expr, typed: *Expr?) -> bool {
+        var *b?  = dyn_cast_if_present<BuiltinType>(canon_unqual(e->type_))
+        var *u?  = dyn_cast<UnaryOperatorExpr>(e)
+        var seen = 0 as usize
+        if self._field_kinds == 0
+            || b == &null
+            || typed == &null
+            || u != &null && u->deferred
+            || self._number_marks(typed, &seen).size() > 0
+            || seen > 0 {
+            return false
+        }
+
+        var *from = builtin_info(self._spell.size_fold(b->builtin))
+        for var k: u32 = 0; k < ((BuiltinKind::COUNT as u8) as u32); ++k {
+            if ((self._field_kinds >> k) & 1) == 0 {
+                continue
+            }
+
+            var *to = builtin_info((k as u8) as BuiltinKind)
+            var ok = if (from->is_float()) => (from == to
+                         || float_widens_exactly(&from->fp, &to->fp))
+                     else => from->is_integer()
+                         && from->bits > 0
+                         && (if (to->is_float()) => (from->bits <= float_precision(
+                                 &to->fp,
+                             ))
+                             else => from->is_signed() == to->is_signed() && from->bits <= to->bits
+                                 || to->is_signed() && from->bits < to->bits)
+            if !ok {
+                return false
+            }
+        }
+
+        return true
+    }
+
+    /// The number types that field `name`, or the elements of it, an array, have in
+    /// the declarations that serve an instance of record type `t`, a bit each, and
+    /// CLASS_KIND where a class holds one: an f8, a `T?`. 0 where one is no number,
+    /// an f256 or f512, or known per instance only.
+    priv fn _kinds_of(self, t: *Type?, const name: string) -> u64 {
+        var ds         = Speller::serving(t, self._cg->instances)
+        var kinds: u64 = 0
+        for var i: usize = 0; i < ds.size(); ++i {
+            var one: u64 = 0
+            var fs       = decl_stored_fields(ds[i])
+            for var j: usize = 0; j < fs.size(); ++j {
+                if is_null_addr(fs[j]) || self._spell.leaf(fs[j]) != name || fs[j]->type_ == &null {
+                    continue
+                }
+
+                var *leaf? = EmitIR::_leaf_type(unwrap!(fs[j]->type_)->canonical)
+                var k      = Speller::held_number(self._cg->ctx, leaf)
+                if k != BuiltinKind::COUNT {
+                    var number = Speller::number_slot(leaf, leaf)
+                    one = (1 as u64) << ((k as u8) as u32) | (if (number) => (0) else => CLASS_KIND)
+                }
+            }
+
+            if one == 0 {
+                return 0
+            }
+
+            kinds |= one
+        }
+
+        return kinds
+    }
+
+    /// The type of the elements of array type `t`, however deep, or `t` itself.
+    priv static fn _leaf_type(t: *Type?) -> *Type? {
+        var *c? = canon_unqual(t)
+        while isa_and_present<FixedArrayType>(c) {
+            c = canon_unqual(cast<FixedArrayType>(unwrap!(c))->element)
+        }
+
+        return c
+    }
+
+    /// The call of the function element `el` is written as (_with_repeats), "" for
+    /// one that stands where it is wanted.
+    priv fn _repeat_call(self, el: *Expr) -> string {
+        for var i: usize = self._rep_elems.size(); i > 0; --i {
+            if self._rep_elems[i - 1] == el {
+                return LowerTargets::repeat_fn(self._rep_names[i - 1]) + "()"
+            }
+        }
+
+        return ""
+    }
+
+    /// _repeated for each of `fields` of the braces `e` of type `ty`: what
+    /// _with_repeats writes once. `ask` as in _init.
+    priv fn _repeats(self,
+                     e:        *Expr,
+                     fields:   FrozenList<InitField>,
+                     lfields:  FrozenList<*FieldDecl>,
+                     const ty: string,
+                     ask:      bool,
+                     out:      *[RepeatedElement]) {
+        var held = self._field_kinds
+        for var i: usize = 0; i < lfields.size(); ++i {
+            var *fd = lfields[i]
+            var *f? = if (!is_null_addr(fd)) => (self._named_field(
+                          fields,
+                          self._spell.leaf(fd),
+                      ))
+                      else => &null
+            if f == &null || fd->type_ == &null {
+                continue
+            }
+
+            self._field_kinds = self._kinds_of(e->type_, self._spell.leaf(fd))
+            if ask && self._tabled(f->value, f->typed, unwrap!(fd->type_)->canonical) {
+                continue
+            }
+
+            self._repeated(
+                f->value,
+                f->typed,
+                unwrap!(fd->type_)->canonical,
+                false,
+                if (ask) => ("") else => self._elements_type(fd, ty),
+                ask && self._read_first(fields, lfields, fd),
+                out,
+            )
+        }
+
+        self._field_kinds = held
+    }
+
+    /// The type field `fd`, or each element of it, an array, has in record type
+    /// `ty`, as C++ reads it off the class that serves.
+    priv fn _elements_type(self, fd: *FieldDecl, const ty: string) -> string {
+        return "__remove_cv(__remove_all_extents(decltype(" + Speller::_member_type(
+            ty,
+            false,
+            self._spell.leaf(fd),
+            "",
+        ) + ")))"
+    }
+
+    /// Array literal `v`, the value of a field of type `t`, is a number spelled
+    /// plainly in each of its places: _asked hands the class one table for it.
+    priv fn _tabled(self, v: *Expr?, typed: *Expr?, t: *Type?) -> bool {
+        var *il? = dyn_cast_if_present<InitListExpr>(v)
+        return il != &null && EmitIR::_filled(il, t) && self._plain_leaves(unwrap!(il), typed)
+    }
+
+    /// `v` gives each leaf of array type `t` a value.
+    priv static fn _filled(v: *Expr?, t: *Type?) -> bool {
+        var *a?  = dyn_cast_if_present<FixedArrayType>(canon_unqual(t))
+        var *il? = dyn_cast_if_present<InitListExpr>(v)
+        if a == &null || il == &null {
+            return a == &null && il == &null
+        }
+
+        var ok = il->length() as u64 == a->size_bits as u64
+            && zst_verdict(a->element) != ZstVerdict::Yes
+        for var i: usize = 0; ok && i < il->elements.size(); ++i {
+            ok = EmitIR::_filled(il->elements[i], a->element)
+        }
+
+        return ok
+    }
+
+    /// The call of the function (_repeat_call) that gives every leaf of `v`, the
+    /// value of an array field of type `t`; "" where they are not all one element.
+    priv fn _repeat_all(self, v: *Expr?, t: *Type?) -> string {
+        var *x? = v
+        while isa_and_present<InitListExpr>(x) && cast<InitListExpr>(unwrap!(x))->elements.size() == 1 {
+            x = cast<InitListExpr>(unwrap!(x))->elements[0]
+        }
+
+        return if (x == &null || x == v || !EmitIR::_filled(v, t)) => ("")
+               else => self._repeat_call(unwrap!(x))
+    }
+
+    /// `f` gives array field `fd` of the braces `e` one value for all of its slots.
+    priv fn _one_value(self, e: *Expr, f: *InitField, fd: *FieldDecl) -> bool {
+        var *t?  = if (fd->type_ != &null) => (unwrap!(fd->type_)->canonical) else => &null
+        var held = self._field_kinds
+        self._field_kinds = self._kinds_of(e->type_, self._spell.leaf(fd))
+        var ok = self._repeat_all(f->value, t).size() > 0 || self._tabled(f->value, f->typed, t)
+        self._field_kinds = held
+        return ok
+    }
+
+    /// The one value _asked gives for all the slots of field `fd`, an array: a table
+    /// of plain numbers (LowerTargets::memberwise_table), or as many calls of one
+    /// function (LowerTargets::memberwise_each). For _one_value alone.
+    priv fn _whole_field(self, e: *Expr, f: *InitField, fd: *FieldDecl) {
+        var *t?  = if (fd->type_ != &null) => (unwrap!(fd->type_)->canonical) else => &null
+        var *s   = self._cg->out()
+        var n    = Speller::memberwise_slots(fd)
+        var call = self._repeat_all(f->value, t)
+        if call.size() > 0 {
+            s->spell(
+                f->range,
+                ", ::" + LowerTargets::memberwise_each() + "<decltype(" + call + f"), {n}>" + "{{",
+            )
+
+            for var i: u64 = 0; i < n; ++i {
+                s->spell(f->range, (if (i == 0) => ("") else => ", ") + call)
+            }
+
+            s->spell(f->range, "}}")
+            return
+        }
+
+        var held = self._field_kinds
+        self._field_kinds = self._kinds_of(e->type_, self._spell.leaf(fd))
+        if self._tabled(f->value, f->typed, t) {
+            s->spell(
+                f->range,
+                ", ::" + LowerTargets::memberwise_table() + "{[]([[maybe_unused]] auto* __kp, [[maybe_unused]] " + LowerTargets::cxx_size_t() + " __ki) { using __kt = __remove_pointer(decltype(__kp)); static constexpr __kt __kv[] = {",
+            )
+
+            var *il = cast<InitListExpr>(unwrap!(f->value))
+            var one = EmitIR::_one_leaf(il)
+            self._table_leaves(il, f->typed, one)
+            s->spell(
+                f->range,
+                "}; return __kv[" + (if (one) => ("0") else => "__ki") + "]; }}",
+            )
+
+            self._field_kinds = held
+            return
+        }
+
+        self._field_kinds = held
+        self._ice(
+            f->range,
+            "EmitIR: an array field given as one value is no table and no repeat; _one_value decides it",
+        )
+    }
+
+    /// The array literal `il` has one leaf, in each of its places.
+    priv static fn _one_leaf(il: *InitListExpr) -> bool {
+        var x: *Expr = il
+        while isa<InitListExpr>(x) && cast<InitListExpr>(x)->elements.size() == 1 {
+            x = cast<InitListExpr>(x)->elements[0]
+        }
+
+        return !isa<InitListExpr>(x)
+    }
+
+    /// The leaves of `il` (_tabled) in a table's braces, row-major; with `one`
+    /// only the first.
+    priv fn _table_leaves(self, il: *InitListExpr, typed: *Expr?, one: bool) {
+        for var i: usize = 0; i < (if (one) => (1) else => il->length()); ++i {
+            var from  = if (il->repeat) => (0 as usize) else => i
+            var *x    = il->elements[from]
+            var *w?   = self._typed_element(typed, il, from)
+            var *sub? = dyn_cast<InitListExpr>(x)
+            if i > 0 {
+                self._cg->out()->spell(x->range, ", ")
+            }
+
+            if sub != &null {
+                self._table_leaves(unwrap!(sub), w, one)
+            } else {
+                self._cg->out()->spell(
+                    x->range,
+                    "static_cast<__kt>(" + self._plain_number(x, w, "__kt") + ")",
+                )
+            }
+        }
+    }
+
+    /// Adds the elements of `v`, the value of a field of type `t` or a part of
+    /// one, that are under a `[x; N]` and that nothing else writes once. The rest
+    /// as RepeatedElement's.
+    priv fn _repeated(self,
+                      v:         *Expr?,
+                      typed:     *Expr?,
+                      t:         *Type?,
+                      inside:    bool,
+                      const own: string,
+                      copy:      bool,
+                      out:       *[RepeatedElement]) {
+        var *a?  = dyn_cast_if_present<FixedArrayType>(canon_unqual(t))
+        var *il? = dyn_cast_if_present<InitListExpr>(v)
+        if il == &null {
+            // a place the class reads itself is no evaluation, and has no copy
+            var *p?  = self._strip(v)
+            var read = own.size() == 0 && !copy && p != &null && p->is_lvalue()
+            if inside && v != &null && !read {
+                out->push(
+                    RepeatedElement {
+                        el: unwrap!(v),
+                        typed: typed,
+                        want: t,
+                        own: own.copy(),
+                        copy: copy
+                    },
+                )
+            }
+
+            return
+        }
+
+        // a zero-sized element is built by its array's class, at its address
+        if a == &null
+            || zst_verdict(a->element) == ZstVerdict::Yes
+            || own.size() > 0 && self._plain_leaves(unwrap!(il), typed) {
+            return
+        }
+
+        for var i: usize = 0; i < il->elements.size() && i < il->length(); ++i {
+            self._repeated(
+                il->elements[i],
+                self._typed_element(typed, unwrap!(il), i),
+                a->element,
+                inside || il->repeat && il->repeat_n > 1,
+                own,
+                copy,
+                out,
+            )
+        }
+    }
+
+    /// `body`, the braces `e` of type `ty`, with each of `reps` a function that its
+    /// N elements call: as many evaluations as elements, each where its element
+    /// stands, and one text.
+    ///
+    ///   [&](auto&& __kairo_rep0) -> T { return T{.k = {__kairo_rep0(), __kairo_rep0()}}; }([&]() -> E { return x; })
+    ///
+    /// The braces are in a closure too, for its parameter to name the function:
+    /// Expressions::values_apart says that no value of theirs minds.
+    priv fn _with_repeats(self,
+                          e:          *Expr,
+                          const reps: [RepeatedElement],
+                          const ty:   string,
+                          body:       fn()) {
+        var *s    = self._cg->out()
+        var first = self._rep_elems.size()
+        var ps    = ""
+        for var i: usize = 0; i < reps.size(); ++i {
+            ps += (if (i == 0) => ("")
+                   else => ", ") + "[[maybe_unused]] auto&& " + LowerTargets::repeat_fn(
+                self._rep_next,
+            )
+
+            self._rep_elems.push(reps[i].el)
+            self._rep_names.push(self._rep_next)
+            self._rep_next += 1
+        }
+
+        s->spell(
+            e->range,
+            LowerTargets::closure_head(
+                if (self._ns_init) => ("[]") else => "[&]",
+                ps,
+                self._cg->opts.unwind,
+                ty,
+            ) + "return ",
+        )
+
+        var saved_ns = self._ns_init
+        self._ns_init = false
+        body()
+        self._ns_init = saved_ns
+        while self._rep_elems.size() > first {
+            self._rep_elems.pop()
+            self._rep_names.pop()
+        }
+
+        s->spell(e->range, "; }(")
+        for var i: usize = 0; i < reps.size(); ++i {
+            var *el   = reps[i].el
+            var asked = reps[i].own.size() == 0
+            s->spell(
+                el->range,
+                (if (i == 0) => ("") else => ", ") + self._value_closure(
+                    if (asked) => ("auto") else => reps[i].own.copy(),
+                ),
+            )
+
+            self._ns_init = false
+            if asked {
+                self._slot_value(
+                    el,
+                    reps[i].typed,
+                    reps[i].want,
+                    &null,
+                    true,
+                    reps[i].copy,
+                )
+            } else {
+                self._element(el, reps[i].typed, reps[i].want, reps[i].own)
+            }
+
+            self._ns_init = saved_ns
+            s->spell(el->range, "; }")
+        }
+
+        s->spell(e->range, ")")
+    }
+
+    /// The digits of `e`, a literal that is a whole number from 0 to 127, or for
+    /// one with a point from 0 to 9; "" for anything else. No number type is out of
+    /// range for it, and in one too narrow to hold it (17 in `f8e4m3`) the cast
+    /// rounds it once, as the literal is, so an element is spelled without
+    /// _own_number's closure: a table of zeros has thousands. What cannot take it,
+    /// a `bool` or an integer for `0.0`, Sema refuses at the use (SC028E).
+    priv fn _small_whole(self, e: *Expr?) -> string {
+        var *x? = given_value(e, true)
+        var a   = ArgInfo()
+        if x == &null
+            || isa<UnaryOperatorExpr>(x)
+            || !literal_shape_of(self._cg->ctx, unwrap!(x), &a) {
+            return ""
+        }
+
+        if a.lit == LitKind::Int {
+            return if (!a.lit_big && a.lit_hi == 0 && a.lit_lo <= 127) => f"{a.lit_lo}" else => ""
+        }
+
+        var n = a.lit_text.size()
+        if a.lit != LitKind::Float || n < 3 {
+            return ""
+        }
+
+        var s = a.lit_text.data()
+        for var i: usize = 2; i < n; ++i {
+            if s[i] != ('0' as u8) {
+                return ""
+            }
+        }
+
+        var d = s[0] as i32 - ('0' as i32)
+        return if (s[1] == ('.' as u8) && d >= 0 && d <= 9) => f"{d}" else => ""
+    }
+
+    /// What X typed for element `i` of the array literal `il`, for which it
+    /// typed `typed`; null when that has no elements of its own.
+    priv fn _typed_element(self, typed: *Expr?, il: *InitListExpr, i: usize) -> *Expr? {
+        var *ll? = dyn_cast_if_present<ListLiteralExpr>(self._strip(typed))
+        return if (ll != &null && ll->elements.size() == il->elements.size()) => (ll->elements[i])
+               else => &null
     }
 
     /// Every value of the literal `n`, and of the literals in it, is
@@ -1035,7 +1617,7 @@ extend EmitIR {
             if it == self._rt_row.end() {
                 self._ice(
                     e->range,
-                    "EmitIR: an initializer built in the order written reached a prvalue position; only a local's declaration and a borrowed temporary build one (_union_local_decl, _raw_temps)",
+                    "EmitIR: an initializer built in the order written reached a prvalue position; only a local's declaration, held storage and a borrowed temporary build one (_union_local_decl, _remake, _raw_temps)",
                 )
             }
 
@@ -1056,44 +1638,111 @@ extend EmitIR {
             self._ice(e->range, "EmitIR: initializer of a non-record type")
         }
 
-        var *layout? = Speller::layout_of(
-            cast<RecordType>(unwrap!(c))->decl,
+        var *layout? = Speller::checked_layout(
+            cast<RecordType>(unwrap!(c)),
             self._cg->instances,
         )
 
-        // a record that leaves a field unset is no aggregate either: its
-        // C++ class declares the reserved constructor (_unset_ctors)
-        var keeps_unset = record_keeps_unset(layout)
-        if self._spell.declares_ctor(layout) || keeps_unset {
-            if !keeps_unset && !isa_and_present<StructDecl>(layout) {
-                self._ice(
-                    e->range,
-                    "EmitIR: initializer on a class with a constructor; InitCheck refuses it (SC088E)",
-                )
-            }
-
-            self._memberwise(e, fields, unwrap!(layout))
-            return
+        // Where the class differs per instance the values are handed to a
+        // closure that asks it, unless one of them has to be built in braces.
+        var ask = Speller::braces_ask(e->type_, self._cg->instances) && !in_braces(e)
+        var called = Speller::braces_call(layout)
+        if !called && self._spell.declares_ctor(layout) {
+            self._ice(
+                e->range,
+                "EmitIR: initializer on a class with a constructor; InitCheck refuses it (SC088E)",
+            )
         }
 
         // The order the class declares its members in, which is the order
         // the record stores them: C++ designated initializers may not
         // reorder.
         var lfields = decl_stored_fields(layout)
-        // A specialization that serves some instances keeps a field unset:
-        // that class has no aggregate form, so it builds through its
-        // reserved ctor and takes the written fields in written order.
-        var ty  = self._spell._type(e->type_)
-        var dep = Speller::dependent_unset(e->type_, self._cg->instances)
-        if dep {
+        for var i: usize = 0; i < fields.size(); ++i {
+            var fname = self._spell.tok_name(
+                fields.get(i)->name,
+                self._owning_fid(),
+            )
+
+            var found = false
+            for var fi: usize = 0; !found && fi < lfields.size(); ++fi {
+                found = !is_null_addr(lfields[fi]) && self._spell.leaf(lfields[fi]) == fname
+            }
+
+            // both forms below walk the record's fields, so this value would
+            // be dropped without a word
+            if !found {
+                self._ice(
+                    fields.get(i)->range,
+                    "EmitIR: an initializer names a field its record does not declare; ControlTyping checks every one",
+                )
+            }
+        }
+
+        var ty = self._spell._type(e->type_)
+        var several = Speller::serving(e->type_, self._cg->instances).size() > 1
+        var reps: [RepeatedElement]
+        if several && values_apart(e) {
+            self._repeats(e, fields, lfields, ty, ask, &reps)
+        }
+
+        if reps.size() > 0 {
+            self._with_repeats(
+                e,
+                reps,
+                ty.copy(),
+                fn () {
+                    if ask {
+                        self._asked(e, fields, unwrap!(layout), ty)
+                    } else {
+                        self._aggregate(e, fields, lfields, ty, true)
+                    }
+                },
+            )
+
+            return
+        }
+
+        if ask {
+            self._asked(e, fields, unwrap!(layout), ty)
+            return
+        }
+
+        if called {
+            self._memberwise(e, fields, unwrap!(layout), ty)
+            return
+        }
+
+        self._aggregate(e, fields, lfields, ty, several)
+    }
+
+    /// _init in the braces of an aggregate. `lfields` are the stored fields of the
+    /// declaration `e` was checked against, one of `several` that serve or the
+    /// only one.
+    priv fn _aggregate(self,
+                       e:        *Expr,
+                       fields:   FrozenList<InitField>,
+                       lfields:  FrozenList<*FieldDecl>,
+                       const ty: string,
+                       several:  bool) {
+        // The class of an instance that keeps a field unset is no aggregate: it
+        // builds through its reserved constructor and takes each value in the
+        // order written, in a closure of its own: a value that is a block defines
+        // its labels in both forms.
+        var both = serves_unset(e)
+        if both {
             var r = LowerTargets::raw_flags_var() + "r"
-            var u = "typename " + ty.copy() + "::" + LowerTargets::unset_ctor_tag() + "{}"
-            var b = "[&]() -> " + ty.copy() + " { if constexpr (" + self._spell.has_unset_ctor(
+            var u = Speller::_member_type(
                 ty,
-            ) + ") { "
+                true,
+                LowerTargets::unset_ctor_tag(),
+                "",
+            ) + "{}"
             self._cg->out()->spell(
                 e->range,
-                b + ty.copy() + " " + r.copy() + "(" + u + "); ",
+                "[&]() -> " + ty.copy() + " { if constexpr (" + self._spell.has_unset_ctor(
+                    ty,
+                ) + ") { return [&]() -> " + ty.copy() + " { " + ty.copy() + " " + r.copy() + "(" + u + "); ",
             )
 
             for var i: usize = 0; i < fields.size(); ++i {
@@ -1106,7 +1755,7 @@ extend EmitIR {
                             r.copy() + "." + fname + " = ",
                         )
 
-                        self._field_init(f, lfields[fi])
+                        self._brace_value(e, f, lfields[fi], ty)
                         self._cg->out()->spell(f->range, "; ")
                     }
                 }
@@ -1114,11 +1763,12 @@ extend EmitIR {
 
             self._cg->out()->spell(
                 e->range,
-                "return " + r + "; } else { return ",
+                "return " + r + "; }(); } else { return ",
             )
         }
 
-        self._cg->out()->spell(e->range, ty + "{")
+        self._cg->out()->spell(e->range, ty.copy() + "{")
+        var *c?   = canon_unqual(e->type_)
         var first = true
         for var fi: usize = 0; fi < lfields.size(); ++fi {
             var *fd = lfields[fi]
@@ -1152,17 +1802,193 @@ extend EmitIR {
 
                 first = false
                 self._cg->out()->spell(f->range, "." + fname + " =")
-                self._field_init(f, fd)
+                if in_braces(e) || several {
+                    self._brace_value(e, f, fd, ty)
+                } else {
+                    self._field_init(f, fd)
+                }
             }
         }
 
-        self._cg->out()->spell(e->range, if (dep) => ("}; } }()") else => "}")
+        self._cg->out()->spell(e->range, if (both) => ("}; } }()") else => "}")
+    }
+
+    /// _field_init for `e`, braces on a dependent record type `ty`. The field may have
+    /// another type at the instance than `fd` (_own_number), and so may the
+    /// elements of an array.
+    priv fn _brace_value(self, e: *Expr, f: *InitField, fd: *FieldDecl, const ty: string) {
+        var *p?   = self._strip(f->value)
+        var kinds = self._field_kinds
+        self._field_kinds = self._kinds_of(e->type_, self._spell.leaf(fd))
+        if p != &null && isa_and_present<BuiltinType>(canon_unqual(p->type_)) {
+            self._own_number(
+                f->range,
+                unwrap!(p),
+                f->typed,
+                fd->type_,
+                fd,
+                self._elements_type(fd, ty),
+            )
+        } else {
+            self._field_init(f, fd, self._elements_type(fd, ty))
+        }
+
+        self._field_kinds = kinds
+    }
+
+    /// The number `e` for a part of type `own` at the instance: it goes in only
+    /// where that type holds it (LowerTargets::memberwise_to). `typed`, `want`
+    /// and `fd` as in _slot_value.
+    priv fn _own_number(self,
+                        at:        SourceRange,
+                        e:         *Expr,
+                        typed:     *Expr?,
+                        want:      *Type?,
+                        fd:        *FieldDecl?,
+                        const own: string) {
+        if field_choice(e) != &null {
+            var *u? = dyn_cast<UnaryOperatorExpr>(e)
+            self.emit(if (u != &null && u->deferred) => (u->operand) else => e)
+            return
+        }
+
+        var plain = self._plain_number(e, typed, own)
+        if plain.size() > 0 {
+            self._cg->out()->spell(
+                e->range,
+                "static_cast<" + own + ">(" + plain + ")",
+            )
+
+            return
+        }
+
+        // C++ works a type narrower than int out as an int: cast back first
+        if self._fits_as_is(e, typed) {
+            self._cg->out()->spell(
+                e->range,
+                "static_cast<" + own + ">(static_cast<" + self._spell._type(
+                    canon_unqual(e->type_),
+                ) + ">(",
+            )
+
+            self._value(e, e->type_)
+            self._cg->out()->spell(e->range, "))")
+            return
+        }
+
+        self._cg->out()->spell(
+            at,
+            "static_cast<" + own + ">(::" + LowerTargets::later_now() + "(::" + LowerTargets::memberwise_to() + "<" + own + ">(",
+        )
+
+        self._slot_value(e, typed, want, fd, true, false)
+        self._cg->out()->spell(at, ")))")
+    }
+
+    /// The type the value `n` of a field (IfExpr::field_of) has at the instance.
+    priv fn _choice_type(self, n: *IfExpr) -> string {
+        return self._elements_type(
+            cast<FieldDecl>(unwrap!(n->field)),
+            self._spell._type(n->field_of),
+        )
+    }
+
+    /// The value `n` of a field in the type the field has at the instance
+    /// (IfExpr::field_of), a value of that type.
+    ///
+    ///   ({ K __kf; if constexpr (__is_same(decltype(__kf), float)) { __kf = f<float>(x); } else { __kf = f<int>(x); } __kf; })
+    ///
+    /// `if constexpr`: the arm of another type may call what cannot be
+    /// instantiated, so what it names is spelled over the type chosen by
+    /// (Speller::arm_of): `f<typename ::__kairo_named_when<float, K>::type>(x)`.
+    /// A class need not be made and then assigned, so where one
+    /// serves (IfExpr::in_class) a closure returns the value instead.
+    /// No arm makes a temporary whose destructor is seen to run: it would end
+    /// with the arm (IfExpr::open).
+    prot fn _field_choice(self, n: *IfExpr) {
+        var *fd   = cast<FieldDecl>(unwrap!(n->field))
+        var own   = self._choice_type(n)
+        var *s    = self._cg->out()
+        var kinds = self._field_kinds
+        var ns    = self._ns_init
+        self._field_kinds = self._kinds_of(n->field_of, self._spell.leaf(fd))
+        var is_  = own.copy()
+        var give = "return "
+        if n->in_class {
+            s->spell(
+                n->range,
+                LowerTargets::closure_head(
+                    if (ns) => ("[]") else => "[&]",
+                    "",
+                    self._cg->opts.unwind,
+                    own,
+                ),
+            )
+
+            self._ns_init = false
+        } else {
+            self._form_open(n->range)
+            s->spell(n->range, own + " __kf; ")
+            is_  = "decltype(__kf)"
+            give = "__kf = "
+        }
+
+        var outer = self._spell.arm_of.copy()
+        self._spell.arm_of = is_.copy()
+        var plain: string = ""
+        for var i: usize = 0; i < n->open.size(); ++i {
+            plain += " && __is_trivially_destructible(" + self._spell._type(
+                n->open[i],
+            ) + ")"
+        }
+
+        for var i: usize = 0; i < n->numbers.size(); ++i {
+            var *arm = n->arm(i)
+            s->spell(
+                arm->range,
+                "if constexpr (__is_same(" + is_ + ", " + self._spell._type(
+                    n->numbers[i],
+                ) + ")" + plain + ") { " + give + "static_cast<" + is_ + ">(",
+            )
+
+            self._value(arm, n->numbers[i])
+            s->spell(arm->range, "); } else ")
+        }
+
+        self._spell.arm_of = outer
+        var *e = n->else_expr
+        s->spell(e->range, "{ " + give)
+        if isa_and_present<BuiltinType>(canon_unqual(e->type_)) {
+            var whole: *FieldDecl? = fd
+            var want               = fd->type_
+            if isa_and_present<FixedArrayType>(canon_unqual(want)) {
+                whole = &null
+                want  = EmitIR::_leaf_type(want)
+            }
+
+            self._own_number(e->range, unwrap!(self._strip(e)), n->typed, want, whole, is_)
+        } else {
+            self._value(e, EmitIR::_leaf_type(fd->type_))
+        }
+
+        s->spell(e->range, "; } ")
+        self._field_kinds = kinds
+        if n->in_class {
+            self._ns_init = ns
+            s->spell(n->range, "}()")
+            return
+        }
+
+        self._form_value(n->range)
+        s->spell(n->range, "__kf;")
+        self._form_close(n->range)
     }
 
     /// The value written field `f` gives field `fd`. An array member takes
     /// bare braces, as a declarator does (_var_decl): C++ cannot initialize
-    /// one from the `__kairo_array<T, N>{...}` prvalue _value would spell.
-    priv fn _field_init(self, f: *InitField, fd: *FieldDecl) {
+    /// one from the `__kairo_array<T, N>{...}` prvalue _value would spell. `own`
+    /// as in _init_list.
+    priv fn _field_init(self, f: *InitField, fd: *FieldDecl, const own: string = "") {
         var fc: *Type? = null
         if fd->type_ != &null && unwrap!(fd->type_)->canonical != &null {
             fc = canon_unqual(unwrap!(fd->type_)->canonical)
@@ -1170,7 +1996,7 @@ extend EmitIR {
 
         var *il? = dyn_cast_if_present<InitListExpr>(f->value)
         if il != &null && fc != &null && fc->kind == TypeKind::FixedArrayType {
-            self._init_list(il, true)
+            self._init_list(il, true, own, f->typed)
         } else {
             self._field_value(f->value, fd->type_, fd)
         }
@@ -1403,8 +2229,8 @@ extend EmitIR {
             )
         }
 
-        var *layout? = Speller::layout_of(
-            cast<RecordType>(unwrap!(c))->decl,
+        var *layout? = Speller::checked_layout(
+            cast<RecordType>(unwrap!(c)),
             self._cg->instances,
         )
 
@@ -1750,7 +2576,7 @@ extend EmitIR {
         // The field constructor, braced: a braced list runs its clauses left
         // to right even when it calls a constructor, so the payload's order
         // is the lambda form's (SequenceLowering's contract).
-        if v->adt_ctor == AdtCtorForm::Fields || v->adt_ctor == AdtCtorForm::Both && n->field_ctor {
+        if !n->in_closure() {
             self._cg->out()->spell(n->range, t + "{" + tag)
             for var i: usize = 0; i < n->fields.size(); ++i {
                 self._cg->out()->spell(n->range, ",")
@@ -1871,19 +2697,27 @@ extend EmitIR {
 
     /// The value `v` of type `t` in that closure.
     priv fn _deferred_value(self, v: *Expr, t: *Type?) {
-        self._cg->out()->spell(
+        var *c? = field_choice(v)
+        self._in_later(
             v->range,
-            "::" + LowerTargets::later() + "{" + self._value_closure(
-                self._spell.value_decl(t, ""),
-            ),
+            if (c != &null) => (self._choice_type(unwrap!(c))) else => self._spell.value_decl(t, ""),
+            fn () { self._value(v, t) },
+        )
+    }
+
+    /// `body`, a value of the type spelled `ty`, in that closure.
+    priv fn _in_later(self, at: SourceRange, const ty: string, body: fn()) {
+        self._cg->out()->spell(
+            at,
+            "::" + LowerTargets::later() + "{" + self._value_closure(ty),
         )
 
         // the closure's body is a block scope, as a payload's is
         var saved_ns = self._ns_init
         self._ns_init = false
-        self._value(v, t)
+        body()
         self._ns_init = saved_ns
-        self._cg->out()->spell(v->range, "; }}")
+        self._cg->out()->spell(at, "; }}")
     }
 
     /// An array where a `[T; N]?` is wanted: `Null<__kairo_arr<T, N>>(a)`,
@@ -1922,9 +2756,17 @@ extend EmitIR {
     /// order: a written field's value, an array's leaves from its literal
     /// (a leaf the literal leaves out the zero tag), and the tag for a field
     /// the braces leave out, which takes its default there.
-    priv fn _memberwise(self, e: *Expr, fields: FrozenList<InitField>, layout: *Decl) {
-        var ty = self._spell._type(e->type_)
-        var mw = "typename " + ty.copy() + "::" + LowerTargets::memberwise_tag() + "{}"
+    priv fn _memberwise(self,
+                        e:        *Expr,
+                        fields:   FrozenList<InitField>,
+                        layout:   *Decl,
+                        const ty: string) {
+        var mw = Speller::_member_type(
+            ty,
+            true,
+            LowerTargets::memberwise_tag(),
+            "",
+        ) + "{}"
         self._cg->out()->spell(e->range, ty.copy() + "{" + mw.copy())
         var lfields = decl_stored_fields(layout)
         for var fi: usize = 0; fi < lfields.size(); ++fi {
@@ -1956,20 +2798,647 @@ extend EmitIR {
                 continue
             }
 
-            var *fc? = if (fd->type_ != &null && unwrap!(fd->type_)->canonical != &null) => (canon_unqual(
-                           unwrap!(fd->type_)->canonical,
-                       ))
-                       else => &null
-            if isa_and_present<FixedArrayType>(fc) {
-                self._memberwise_leaves(f->value, unwrap!(fc), ty, f->range)
-                continue
-            }
-
-            self._cg->out()->spell(f->range, ",")
-            self._field_value(f->value, fd->type_, fd)
+            self._slot_values(
+                unwrap!(f),
+                fd,
+                ty,
+                false,
+                self._read_first(fields, lfields, fd),
+            )
         }
 
         self._cg->out()->spell(e->range, "}")
+    }
+
+    /// Braces on a dependent type whose class differs per instance
+    /// (Speller::asked_head): the values the braces give, in the order this
+    /// declaration stores its fields, which every other agrees on for the
+    /// ones that have an order to keep (SequenceLowering).
+    priv fn _asked(self, e: *Expr, fields: FrozenList<InitField>, layout: *Decl, const ty: string) {
+        var lfields              = decl_stored_fields(layout)
+        var given:  [*FieldDecl]
+        var parts:  [string]
+        var whole:  [bool]
+        for var fi: usize = 0; fi < lfields.size(); ++fi {
+            var *fd = lfields[fi]
+            if Speller::memberwise_slots(fd) == 0 {
+                continue
+            }
+
+            var *f?     = self._named_field(fields, self._spell.leaf(fd))
+            var written = f != &null
+            var part = if (written) => ("") else => self._spell.unset_part(e->type_, fd)
+            if !written && part.size() == 0 {
+                continue
+            }
+
+            if written && Speller::param_array_field(fd) {
+                self._ice(
+                    e->range,
+                    "EmitIR: a value in generic braces for an array field sized by a value parameter, which only an aggregate's braces take; ZstLowering marks it",
+                )
+            }
+
+            given.push(fd)
+            parts.push(part)
+            whole.push(f != &null && self._one_value(e, unwrap!(f), fd))
+        }
+
+        // The head owns the bytes ahead of the values only: one of a value's own
+        // tokens would leave a warning there on another line.
+        var at = e->range
+        for var i: usize = 0; i < fields.size(); ++i {
+            var first = fields.get(i)->range.start
+            if first.raw() > at.start.raw() && first.raw() < at.end.raw() {
+                at = SourceRange::from_bounds(at.start, first)
+            }
+        }
+
+        self._cg->out()->spell(
+            at,
+            self._spell.asked_head(ty, given, parts, whole),
+        )
+
+        for var i: usize = 0; i < given.size(); ++i {
+            var *f? = self._named_field(fields, self._spell.leaf(given[i]))
+            if f == &null {
+                continue
+            }
+
+            if whole[i] {
+                self._whole_field(e, unwrap!(f), given[i])
+                continue
+            }
+
+            self._slot_values(
+                unwrap!(f),
+                given[i],
+                ty,
+                true,
+                self._read_first(fields, lfields, given[i]),
+            )
+        }
+
+        self._cg->out()->spell(e->range, "})")
+    }
+
+    /// A constructor reads a place it is given after all of its arguments have
+    /// run, so one that a later value may change is copied where it stands:
+    /// whether the value `fields` has for `fd` is one. The values run in the
+    /// order of `stored`, the record's fields; an array's elements too.
+    priv fn _read_first(self,
+                        fields: FrozenList<InitField>,
+                        stored: FrozenList<*FieldDecl>,
+                        fd:     *FieldDecl) -> bool {
+        var past = false
+        for var i: usize = 0; i < stored.size(); ++i {
+            var here = stored[i] == fd
+            var *f? = if (here || past) => (self._named_field(
+                          fields,
+                          self._spell.leaf(stored[i]),
+                      ))
+                      else => &null
+            if f != &null && EmitIR::_runs_here(f->value, here) {
+                return true
+            }
+
+            past = past || here
+        }
+
+        return false
+    }
+
+    /// The values `f` gives the slots of field `fd` of record `ty`, a comma
+    /// before each; with `copy` a place is read here, and not by the class.
+    /// `ask`: each instance has a class of its own to take them (_asked).
+    priv fn _slot_values(self,
+                         f:        *InitField,
+                         fd:       *FieldDecl,
+                         const ty: string,
+                         ask:      bool,
+                         copy:     bool) {
+        var *fc? = if (fd->type_ != &null && unwrap!(fd->type_)->canonical != &null) => (canon_unqual(
+                       unwrap!(fd->type_)->canonical,
+                   ))
+                   else => &null
+        if isa_and_present<FixedArrayType>(fc) {
+            self._memberwise_leaves(
+                f->value,
+                f->typed,
+                unwrap!(fc),
+                ty,
+                f->range,
+                ask,
+                copy,
+            )
+
+            return
+        }
+
+        self._cg->out()->spell(f->range, ",")
+        var refs = isa_and_present<CXXLValueRefType>(fc) || isa_and_present<CXXRValueRefType>(fc)
+        self._slot_value(f->value, f->typed, fd->type_, fd, ask, copy && !refs)
+    }
+
+    /// One slot's value `e`, for a field or an element of type `want`; `fd` the
+    /// field when it is not an array's. `typed` is what X typed for it
+    /// (InitField::typed), `ask` and `copy` are _slot_values'.
+    priv fn _slot_value(self,
+                        e:     *Expr?,
+                        typed: *Expr?,
+                        want:  *Type?,
+                        fd:    *FieldDecl?,
+                        ask:   bool,
+                        copy:  bool) {
+        var *p? = self._strip(e)
+        if field_choice(p) != &null {
+            self.emit(unwrap!(p))
+            return
+        }
+
+        // a field's type is as written, and the tests below ask what kind it is
+        var *to? = if (want != &null && unwrap!(want)->canonical != &null) => (unwrap!(want)->canonical)
+                   else => want
+        var num = p != &null
+            && (ask || isa<UnaryOperatorExpr>(p) && cast<UnaryOperatorExpr>(p)->deferred)
+            && Speller::number_slot(p->type_, to)
+        var count = 0 as usize
+        var marks = if (ask && num) => (self._number_marks(
+                        if (typed != &null) => (typed) else => p,
+                        &count,
+                    ))
+                    else => ""
+        if count > 0 && self._constant_slot(unwrap!(p), marks, count) {
+            return
+        }
+
+        if marks.size() > 0 {
+            self._cg->out()->spell(
+                unwrap!(p)->range,
+                "::" + LowerTargets::memberwise_as() + "<" + marks.copy() + ">(",
+            )
+        }
+
+        // C++ works a type narrower than int out as an int, which is not the
+        // field's own type: cast back. A deferred value is returned as its type.
+        if self._unreferable(p)
+            || copy && self._read_as_is(p, to)
+            || ask
+                && num
+                && !unwrap!(p)->is_lvalue()
+                && !(isa<UnaryOperatorExpr>(p) && cast<UnaryOperatorExpr>(p)->deferred) {
+            self._copied_out(unwrap!(p))
+        } else if num {
+            self._value(p, unwrap!(p)->type_)
+        } else if fd != &null {
+            self._field_value(e, to, fd)
+        } else {
+            self._value(e, to)
+        }
+
+        if marks.size() > 0 {
+            self._cg->out()->spell(unwrap!(p)->range, ")")
+        }
+    }
+
+    /// The number `e`, made of `marks` (_number_marks), whose untyped constants
+    /// stand alone or in an arm of an `if` or a `match` or at the end of a
+    /// block, for whichever declaration serves the instance: which constant it
+    /// is now, and each constant worked out in the type of the field that takes
+    /// it, as in braces on a concrete type. In the type of this declaration's
+    /// field it would be rounded or wrapped for another. False, with nothing
+    /// written, where fewer than `count` constants are in reach: a `try` stores
+    /// the value of its arm, and a value run ahead of the braces has a name.
+    priv fn _constant_slot(self, e: *Expr, const marks: string, count: usize) -> bool {
+        var *u?           = dyn_cast<UnaryOperatorExpr>(e)
+        var later         = u != &null && u->deferred
+        var *v            = if (later) => (unwrap!(u)->operand) else => e
+        var ways: [*Expr]
+        self._ways(v, &ways)
+        if ways.size() < count {
+            return false
+        }
+
+        var *s     = self._cg->out()
+        var own    = self._spell._type(Speller::strip_ref(e->type_))
+        var *held? = self._way_type
+        var next   = self._way_next
+        self._way_type = e->type_
+        self._way_next = 0
+        s->spell(
+            e->range,
+            "::" + LowerTargets::memberwise_as() + "<" + marks + ">(::" + LowerTargets::memberwise_const() + "{",
+        )
+
+        if later {
+            self._in_later(
+                e->range,
+                self._way_text(),
+                fn () { self._choice(v) },
+            )
+        } else {
+            self._choice(v)
+        }
+
+        self._way_type = held
+        self._way_next = next
+        s->spell(
+            e->range,
+            ", []([[maybe_unused]] auto* __kp, [[maybe_unused]] int __ki) { using __kt = __remove_pointer(decltype(__kp)); ",
+        )
+
+        for var i: usize = 0; i < ways.size(); ++i {
+            var said = ""
+            var flt  = ""
+            var int_ = ""
+            self._constant(ways[i], &said, &flt, &int_)
+            if i + 1 < ways.size() {
+                s->spell(e->range, f"if (__ki == {i + 1}) ")
+            }
+
+            // a type without the operators of the constant gets the number of this one
+            var less = ""
+            if flt.size() == 0 {
+                less = " || !__is_integral(__kt)"
+            }
+
+            if EmitIR::_only(false) in said {
+                less += " || (__is_integral(__kt) && !__is_signed(__kt))"
+            }
+
+            s->spell(
+                e->range,
+                "{ if constexpr (__is_same(__kt, " + own + ")" + less + ") { return static_cast<__kt>(static_cast<" + own + ">(",
+            )
+
+            self._value(ways[i], e->type_)
+            s->spell(
+                e->range,
+                ")); } else if constexpr (!__is_integral(__kt)) { return " + EmitIR::_or_zero(
+                    flt,
+                ) + "; } else { return " + EmitIR::_or_zero(int_) + "; } } ",
+            )
+        }
+
+        s->spell(e->range, "}})")
+        return true
+    }
+
+    /// The text `v` as a `__kt` of _constant_slot, 0 for none: a type a mark
+    /// refuses.
+    priv static fn _or_zero(const v: string) -> string {
+        return "static_cast<__kt>(" + (if (v.size() == 0) => ("0") else => v.copy()) + ")"
+    }
+
+    /// The untyped constants `e` can come to, in the order of its arms, into
+    /// `ways`.
+    priv fn _ways(self, e: *Expr?, ways: *[*Expr]) {
+        var *x?            = given_value(e, false)
+        var arms: [*Expr?]
+        if isa_and_present<IfExpr>(x) && value_arms_of(unwrap!(x), &arms) {
+            for var i: usize = 0; i < arms.size(); ++i {
+                self._ways(arms[i], ways)
+            }
+
+            return
+        }
+
+        var said = ""
+        var flt  = ""
+        var int_ = ""
+        if self._constant(x, &said, &flt, &int_) {
+            ways->push(unwrap!(x))
+        }
+    }
+
+    /// Adds the mark `m`, "" for none, to the list `marks`.
+    priv static fn _mark(marks: *string, const m: string) {
+        if marks->size() > 0 && m.size() > 0 {
+            *marks += ", "
+        }
+
+        *marks += m
+    }
+
+    /// `e` as the memberwise_choice of _constant_slot, its constants counted in
+    /// the order of _ways. An arm that is none is a value of the type _way_type,
+    /// and read here.
+    priv fn _choice(self, e: *Expr?) {
+        var *s  = self._cg->out()
+        var *x? = given_value(e, true)
+        var at  = unwrap!(e)->range
+        if isa_and_present<IfExpr>(x) {
+            var *n = cast<IfExpr>(unwrap!(x))
+            s->spell(at, "(")
+            self.emit(n->condition)
+            s->spell(at, " ? ")
+            self._choice(n->then_expr)
+            for var i: usize = 0; i < n->else_ifs.size(); ++i {
+                s->spell(at, " : ")
+                self.emit(n->else_ifs.get(i)->condition)
+                s->spell(at, " ? ")
+                self._choice(n->else_ifs.get(i)->body)
+            }
+
+            s->spell(at, " : ")
+            self._choice(n->else_expr)
+            s->spell(at, ")")
+            return
+        }
+
+        if isa_and_present<StmtExpr>(x) {
+            var ways: [*Expr]
+            self._ways(x, &ways)
+            if ways.size() > 0 {
+                var *se    = cast<StmtExpr>(unwrap!(x))
+                var *tail? = self._way_tail
+                self._way_tail = stmt_expr_value(se, true)
+                self._stmt_expr(se)
+                self._way_tail = tail
+                return
+            }
+        }
+
+        var said = ""
+        var flt  = ""
+        var int_ = ""
+        var open = self._way_text() + "{"
+        if self._constant(x, &said, &flt, &int_) {
+            var n = self._way_next + 1
+            self._way_next = n
+            s->spell(at, open + f"{n}, " + "{}}")
+            return
+        }
+
+        s->spell(
+            at,
+            open + "0, static_cast<" + self._spell._type(
+                Speller::strip_ref(self._way_type),
+            ) + ">(",
+        )
+
+        self._if_arm(e, self._way_type)
+        s->spell(at, ")}")
+    }
+
+    /// The memberwise_choice of a number of type _way_type.
+    prot fn _way_text(self) -> string {
+        return "::" + LowerTargets::memberwise_choice() + "<" + self._spell._type(
+            Speller::strip_ref(self._way_type),
+        ) + ">"
+    }
+
+    /// The value statement `s` of a block, read: a constant of _constant_slot,
+    /// or its value.
+    prot fn _block_value(self, s: *ExpressionStmt) {
+        if s == self._way_tail {
+            self._choice(s->expr)
+        } else {
+            self.emit(s->expr)
+        }
+    }
+
+    /// `e` is an untyped literal or arithmetic over such literals alone. Adds
+    /// what it is made of to `marks` (LowerTargets::memberwise_as) and gives its
+    /// text in the type `__kt` of _constant_slot: `flt` for a float, with C++'s
+    /// own operators, and `int_` for an integer; "" where a mark refuses such
+    /// a type.
+    priv fn _constant(self, e: *Expr?, marks: *string, flt: *string, int_: *string) -> bool {
+        var *x? = given_value(e, true)
+        if x == &null {
+            return false
+        }
+
+        var a = ArgInfo()
+        if literal_shape_of(self._cg->ctx, unwrap!(x), &a) {
+            // the shape of a negated fraction does not say so
+            a.lit_neg = isa<UnaryOperatorExpr>(x)
+            return self._literal(&a, marks, flt, int_)
+        }
+
+        var *u? = dyn_cast_if_present<UnaryOperatorExpr>(x)
+        if u != &null {
+            var flip = u->op_token.kind == TokenKind::OpTilde
+            if u->resolved_op != &null
+                || !flip && u->op_token.kind != TokenKind::OpMinus
+                || !self._constant(u->operand, marks, flt, int_) {
+                return false
+            }
+
+            EmitIR::_mark(marks, EmitIR::_only(flip))
+            *flt = if (flip || flt->size() == 0) => ("") else => "(-" + *flt + ")"
+            *int_ = EmitIR::_op(if (flip) => 9 else => 8, *int_, *int_)
+            return true
+        }
+
+        var *b? = dyn_cast_if_present<BinaryOperatorExpr>(x)
+        if b == &null || b->resolved_op != &null {
+            return false
+        }
+
+        var op_ = number_operator(b->op_token.kind)
+        var rf  = ""
+        var ri  = ""
+        if op_ < 0
+            || op_ > 9 && !literal_result_of(b->rhs, &a)
+            || !self._constant(b->lhs, marks, flt, int_)
+            || !self._constant(b->rhs, marks, &rf, &ri) {
+            return false
+        }
+
+        // a divisor wraps to 0 in an integer no wider than its zero low bits
+        if (op_ == 3 || op_ == 4) && ri.size() > 0 {
+            var *by = unwrap!(given_value(b->rhs, true))
+            var d   = ArgInfo()
+            var one = literal_shape_of(self._cg->ctx, by, &d)
+            var some = (one || literal_result_of(by, &d)) && (d.lit_lo != 0 || d.lit_hi != 0)
+            if !some {
+                EmitIR::_mark(
+                    marks,
+                    "::" + LowerTargets::memberwise_frac() + "<2, 3>",
+                )
+
+                ri = ""
+            } else if !one {
+                var low: u64 = 0
+                while ((d.lit_lo >> low) & 1) == 0 {
+                    ++low
+                }
+
+                EmitIR::_mark(
+                    marks,
+                    if (low > 0) => (EmitIR::_only(false, low)) else => "",
+                )
+            }
+        }
+
+        if op_ > 3 {
+            EmitIR::_mark(marks, EmitIR::_only(true, a.lit_lo))
+        }
+
+        *flt = if (op_ > 3 || flt->size() == 0 || rf.size() == 0) => ("")
+               else => "(" + *flt + (     if (op_ == 0) => (" + ")
+                                     else if (op_ == 1) => " - "
+                                     else if (op_ == 2) => " * "
+                                     else => " / ") + rf + ")"
+        *int_ = EmitIR::_op(op_, *int_, ri)
+        return true
+    }
+
+    /// Integer texts `a` and `b` under operator `k`; "" where one is none.
+    priv static fn _op(k: i32, const a: string, const b: string) -> string {
+        return if (a.size() == 0 || b.size() == 0) => ("")
+               else => "::" + LowerTargets::memberwise_op() + f"<__kt, {k}>(" + a + ", " + b + ")"
+    }
+
+    /// The memberwise_only mark `<integers, count>`.
+    priv static fn _only(integers: bool, count: u64 = 0) -> string {
+        return "::" + LowerTargets::memberwise_only() + f"<{integers}, {count}>"
+    }
+
+    /// _constant for the literal `a`. One with no digits (a limit, `f32::MAX`)
+    /// has a type and is none.
+    priv fn _literal(self, a: *ArgInfo, marks: *string, flt: *string, int_: *string) -> bool {
+        var zero = a->lit_lo == 0 && a->lit_hi == 0
+        if a->lit == LitKind::Int && !a->lit_big && a->lit_hi >> 63 == 0 {
+            var neg = if (a->lit_neg && !zero) => ("true") else => "false"
+            EmitIR::_mark(
+                marks,
+                "::" + LowerTargets::memberwise_int() + "<" + neg + f", {a->lit_hi}ull, {a->lit_lo}ull>",
+            )
+
+            var v = self._int_text(&null, a->lit_hi, a->lit_lo, a->lit_neg)
+            if a->lit_hi != 0 || a->lit_lo >> 63 != 0 {
+                v = "static_cast<" + builtin_info(BuiltinKind::I128)->cxx.copy() + ">(" + v + ")"
+            }
+
+            *int_ = "static_cast<__kt>(" + v + ")"
+            // -0 is a float's negative zero, which no integer is
+            *flt = if (a->lit_neg && zero) => ("(-static_cast<__kt>(0))") else => int_->copy()
+            return true
+        }
+
+        if a->lit != LitKind::Int && a->lit != LitKind::Float || a->lit_text.size() == 0 {
+            return false
+        }
+
+        // the text a type cannot hold is 0 there: too small, or refused
+        var size = 16
+        if literal_fits_float(a->lit_text, BuiltinKind::F16, false) {
+            size = 2
+        } else if literal_fits_float(a->lit_text, BuiltinKind::BF16, false) {
+            size = 3
+        } else if literal_fits_float(a->lit_text, BuiltinKind::F32, false) {
+            size = 4
+        } else if literal_fits_float(a->lit_text, BuiltinKind::F64, false) {
+            size = 8
+        }
+
+        var quad = self._cg->ctx->target_has_f128()
+        var wide = (if (size < 16) => 1 else => 0) + (if (quad) => 2 else => 0)
+        EmitIR::_mark(
+            marks,
+            "::" + LowerTargets::memberwise_frac() + f"<{size}, {wide}>",
+        )
+
+        var d = EmitIR::_float_text(a->lit_text, BuiltinKind::F64)
+        *flt = "::" + LowerTargets::memberwise_frac_at() + "<__kt>(" + d + ", " + EmitIR::_float_text(
+            a->lit_text,
+            BuiltinKind::F32,
+        ) + "f, " + d + f"L, \"{a->lit_text}\", {a->lit_text.size()}"
+        // the last is what a `long double` gets where that is its type
+        *flt += ", " + (if (quad) => (EmitIR::_float_text(
+                            a->lit_text,
+                            BuiltinKind::F128,
+                        ) + "Q")
+                        else => d + "L")
+
+        *flt += ")"
+        if a->lit_neg {
+            *flt = "(-" + *flt + ")"
+        }
+
+        *int_ = ""
+        return true
+    }
+
+    /// Number text `digits` for a literal of `k`, 0 where it is out of the range
+    /// of `k`.
+    priv static fn _float_text(const digits: string, k: BuiltinKind) -> string {
+        return if (round_literal_at(digits, k) == LiteralRound::Finite) => (digits.copy())
+               else => "0.0"
+    }
+
+    /// What number `e` is made of (LowerTargets::memberwise_as): the literals of a
+    /// constant, for an `if`, `match` or `try` those of its arms and the type of an
+    /// arm with none, and for any other operator _operator_marks. "" for any other
+    /// number: its type says it all. Adds the number of its constants to `count`.
+    priv fn _number_marks(self, e: *Expr?, count: *usize) -> string {
+        var *x? = given_value(e, false)
+        if isa_and_present<StmtExpr>(x) && cast<StmtExpr>(unwrap!(x))->tried != &null {
+            x = cast<StmtExpr>(unwrap!(x))->tried
+        }
+
+        if x == &null {
+            return ""
+        }
+
+        var said = ""
+        var flt  = ""
+        var int_ = ""
+        if self._constant(x, &said, &flt, &int_) {
+            *count += 1
+            return said
+        }
+
+        var leaves: [*Expr]
+        if number_leaves(self._cg->ctx, x, &leaves) {
+            return self._operator_marks(unwrap!(x), &leaves)
+        }
+
+        var arms: [*Expr?]
+        if !value_arms_of(unwrap!(x), &arms) {
+            return ""
+        }
+
+        for var i: usize = 0; i < arms.size(); ++i {
+            var *arm? = arms[i]
+            var m     = self._number_marks(arm, count)
+            // a block arm, and one that leaves, gives no value
+            if m.size() == 0 && arm != &null && Speller::number_slot(arm->type_, arm->type_) {
+                m = self._spell._type(arm->type_)
+            }
+
+            EmitIR::_mark(&said, m)
+        }
+
+        return said
+    }
+
+    /// The marks of the operator `x` that is no constant, those of `leaves`
+    /// (number_leaves): a field that takes each of them takes `x`, worked out in
+    /// the type it has. "" where a leaf has that type: it says it all.
+    priv fn _operator_marks(self, x: *Expr, leaves: *[*Expr]) -> string {
+        var *t?  = Speller::strip_ref(x->type_)
+        var said = EmitIR::_only(false, 1)
+        for var i: usize = 0; i < leaves->size(); ++i {
+            var *leaf = (*leaves)[i]
+            var a     = ArgInfo()
+            var flt   = ""
+            var int_  = ""
+            if literal_shape_of(self._cg->ctx, leaf, &a) {
+                self._constant(leaf, &said, &flt, &int_)
+            } else if Speller::strip_ref(leaf->type_) == t {
+                return ""
+            } else if Speller::number_slot(leaf->type_, leaf->type_) {
+                EmitIR::_mark(
+                    &said,
+                    self._spell._type(Speller::strip_ref(leaf->type_)),
+                )
+            }
+        }
+
+        return said
     }
 
     /// The entry of `fields`, an initializer's, for the field spelled
@@ -1984,10 +3453,112 @@ extend EmitIR {
         return &null
     }
 
+    /// No reference binds the place `e` safely, so the memberwise
+    /// constructor cannot read it: a bit-field, a lane, or a field a packed
+    /// record may hold unaligned.
+    priv fn _unreferable(self, e: *Expr?) -> bool {
+        if self._lane_place(e) != &null || self._bitfield_chain(e) != &null {
+            return true
+        }
+
+        // a class value is moved or copied by its own functions, which take
+        // a reference wherever it stands
+        var *c? = dyn_cast_if_present<ChainExpr>(e)
+        if c == &null || self._class_typed(c->type_) {
+            return false
+        }
+
+        for var i: usize = 0; i < c->steps.size(); ++i {
+            var *f? = dyn_cast_if_present<FieldDecl>(
+                c->steps.get(i)->resolved_decl,
+            )
+
+            if f != &null
+                && f->semantic_dc != &null
+                && AttrFacts::is_packed(unwrap!(f->semantic_dc)->owner_decl()) {
+                return true
+            }
+        }
+
+        return false
+    }
+
+    /// `t` is a class or a nullable, not a number, a pointer or a plain enum.
+    priv fn _class_typed(self, t: *Type?) -> bool {
+        var *c? = canon_unqual(t)
+        var *r? = dyn_cast_if_present<RecordType>(c)
+        if r == &null {
+            return isa_and_present<NullableType>(c)
+        }
+
+        var *en? = dyn_cast_if_present<EnumDecl>(decl_pattern(r->decl))
+        return en == &null || en->is_adt
+    }
+
+    /// The value in place `e`, a copy.
+    priv fn _copied_out(self, e: *Expr) {
+        self._cg->out()->spell(
+            e->range,
+            "static_cast<" + self._spell._type(e->type_) + ">(",
+        )
+
+        self._value(e, e->type_)
+        self._cg->out()->spell(e->range, ")")
+    }
+
+    /// `e` is a place, or an `if` that picks one, whose value a field of type
+    /// `want` takes with no conversion that would already read it (_value). A
+    /// moved place is not one: the field is moved from it, once every value a
+    /// move has to wait for has run (SequenceLowering::_bind_leaving).
+    priv fn _read_as_is(self, e: *Expr?, want: *Type?) -> bool {
+        if e == &null {
+            return false
+        }
+
+        // a number `o ?? i` gives has the inside of a nullable for an arm,
+        // which if_of_lvalues takes for no place; the copy of a value is free
+        var any_const = false
+        if !e->is_lvalue()
+            && !if_of_lvalues(e, e->type_, &any_const)
+            && (!isa<IfExpr>(e) || self._class_typed(e->type_)) {
+            return false
+        }
+
+        var *c? = canon_unqual(e->type_)
+        return c != &null && (c == canon_unqual(want) || isa<BuiltinType>(c) || isa<PointerType>(c))
+    }
+
+    /// `v`, a value of braces, has an effect where it is written: it is not
+    /// deferred to its field (ZstLowering). With `list` only an array
+    /// literal's elements count, which run after its first.
+    priv static fn _runs_here(v: *Expr?, list: bool) -> bool {
+        var *il? = dyn_cast_if_present<InitListExpr>(v)
+        if il != &null {
+            for var i: usize = 0; i < il->elements.size(); ++i {
+                if EmitIR::_runs_here(il->elements[i], false) {
+                    return true
+                }
+            }
+
+            return false
+        }
+
+        var *u? = dyn_cast_if_present<UnaryOperatorExpr>(v)
+        return !list && v != &null && !(u != &null && u->deferred) && !LowerSynth::pure(v)
+    }
+
     /// The leaves of array type `t` from `v`, its list literal, row-major,
     /// each after a comma (_memberwise); the zero tag for each leaf past
-    /// the literal's end. `[x; N]` is `x` in each of its N leaves.
-    priv fn _memberwise_leaves(self, v: *Expr?, t: *Type, const ty: string, at: SourceRange) {
+    /// the literal's end. `[x; N]` is `x` in each of its N leaves. `typed`,
+    /// `ask` and `copy` as in _slot_value.
+    priv fn _memberwise_leaves(self,
+                               v:        *Expr?,
+                               typed:    *Expr?,
+                               t:        *Type,
+                               const ty: string,
+                               at:       SourceRange,
+                               ask:      bool,
+                               copy:     bool) {
         var *a   = cast<FixedArrayType>(t)
         var *el? = canon_unqual(a->element)
         var *il? = dyn_cast_if_present<InitListExpr>(v)
@@ -2000,26 +3571,40 @@ extend EmitIR {
 
         for var i: u64 = 0; i < (a->size_bits as u64); ++i {
             var x: *Expr? = null
+            var w: *Expr? = null
             if il != &null && (i as usize) < il->length() {
-                x = il->elements[if (il->repeat) => (0 as usize) else => i as usize]
+                var from = if (il->repeat) => (0 as usize) else => i as usize
+                x = il->elements[from]
+                w = self._typed_element(typed, unwrap!(il), from)
             }
 
             if isa_and_present<FixedArrayType>(el) {
-                self._memberwise_leaves(x, unwrap!(el), ty, at)
+                self._memberwise_leaves(x, w, unwrap!(el), ty, at, ask, copy)
                 continue
             }
 
             if x == &null {
                 self._cg->out()->spell(
                     at,
-                    ", typename " + ty + "::" + LowerTargets::memberwise_zero() + "{}",
+                    ", " + Speller::_member_type(
+                        ty,
+                        true,
+                        LowerTargets::memberwise_zero(),
+                        "",
+                    ) + "{}",
                 )
 
                 continue
             }
 
             self._cg->out()->spell(at, ",")
-            self._value(x, a->element)
+            var call = self._repeat_call(unwrap!(x))
+            if call.size() > 0 {
+                self._cg->out()->spell(at, call)
+                continue
+            }
+
+            self._slot_value(x, w, a->element, &null, ask, copy)
         }
     }
 }

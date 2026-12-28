@@ -106,7 +106,7 @@ fn main() -> i32 {
 // RUN: %kairo %s -w -O2 -o %t.exe --cache-dir %t.d
 // RUN: %t.exe
 // RUN: { %kairo %s -w --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=IR
-// The temporary gets a local of its own in the f-string's block, ahead of
-// the reference to the string read through it.
-// IR: ::fstring_hole_temp_lifetime::Tok __kairo_arg{{[0-9]+}} = ::fstring_hole_temp_lifetime::make(
-// IR: auto && __kairo_arg{{[0-9]+}} ={{.*}}__kairo_arg{{[0-9]+}}.get_text()
+// The temporary gets storage of its own ahead of the statement, and the
+// reference to the string is read through that storage.
+// IR: ::__kairo_urf< ::fstring_hole_temp_lifetime::Tok> __k_s___kairo_arg{{[0-9]+}};
+// IR: auto && __kairo_arg{{[0-9]+}} ={{.*}}__k_s___kairo_arg{{[0-9]+}}.s.v.get_text()

@@ -110,10 +110,11 @@ pub const M_INLAY_HINT_REFRESH:        string = "workspace/inlayHint/refresh"
 pub const M_WORK_DONE_PROGRESS_CREATE: string = "window/workDoneProgress/create"
 pub const M_REGISTER_CAPABILITY:       string = "client/registerCapability"
 
-/// What the server asks every client to watch: the C and C++ sources (the
-/// clangd bridge reads their `#include "x.k"` lines) and the compilation
-/// database that lists them. Kairo files are the client's own configuration.
-pub const WATCH_REGISTRATION: string = "{\"registrations\":[{\"id\":\"kals-watch-cxx\",\"method\":\"workspace/didChangeWatchedFiles\",\"registerOptions\":{\"watchers\":[{\"globPattern\":\"**/*.{c,cc,cpp,cxx,h,hh,hpp,hxx}\"},{\"globPattern\":\"**/compile_commands.json\"}]}}]}"
+/// What the server asks every client to watch: Kairo files and the project
+/// file, which the server looks at itself every few seconds (DiskWatch.k) and
+/// so sees at once, the C and C++ sources (the clangd bridge reads their
+/// `#include "x.k"` lines) and the compilation database that lists them.
+pub const WATCH_REGISTRATION: string = "{\"registrations\":[{\"id\":\"kals-watch\",\"method\":\"workspace/didChangeWatchedFiles\",\"registerOptions\":{\"watchers\":[{\"globPattern\":\"**/*.k\"},{\"globPattern\":\"**/kairo_compile.json\"},{\"globPattern\":\"**/*.{c,cc,cpp,cxx,h,hh,hpp,hxx}\"},{\"globPattern\":\"**/compile_commands.json\"}]}}]}"
 pub const M_SHOW_MESSAGE: string = "window/showMessage"
 pub const M_LOG_MESSAGE:  string = "window/logMessage"
 
@@ -234,12 +235,13 @@ pub const K_LOCATION:        string = "location"
 pub const K_TARGET:          string = "target"
 
 // edits
-pub const K_NEW_TEXT:  string = "newText"
-pub const K_TEXT_EDIT: string = "textEdit"
-pub const K_EDIT:      string = "edit"
-pub const K_EDITS:     string = "edits"
-pub const K_CHANGES:   string = "changes"
-pub const K_NEW_NAME:  string = "newName"
+pub const K_NEW_TEXT:   string = "newText"
+pub const K_TEXT_EDIT:  string = "textEdit"
+pub const K_EDIT:       string = "edit"
+pub const K_EDITS:      string = "edits"
+pub const K_CHANGES:    string = "changes"
+pub const FILE_CHANGED: i64    = 2          ///< a watched file's FileChangeType: 1 made, 3 removed
+pub const K_NEW_NAME:   string = "newName"
 
 // symbols, hovers, completion, signature help
 pub const K_NAME:               string = "name"
@@ -271,6 +273,7 @@ pub const K_TOOLTIP:            string = "tooltip"
 // diagnostics, code actions, commands, progress
 pub const K_DIAGNOSTICS:         string = "diagnostics"
 pub const K_SEVERITY:            string = "severity"
+pub const SEVERITY_ERROR:        i64    = 1 ///< K_SEVERITY of an error (LSP DiagnosticSeverity)
 pub const K_SOURCE:              string = "source"
 pub const K_RELATED_INFORMATION: string = "relatedInformation"
 pub const K_TITLE:               string = "title"

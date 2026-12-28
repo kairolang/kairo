@@ -1,4 +1,4 @@
-// with_len and resize(n).
+// with_size and resize(n).
 
 import self::inputs::elems::*
 import std::io
@@ -22,9 +22,9 @@ fn CK(const v: [E], const want: [i64]) -> i64 {
 fn FN(const name: string) -> i32 {
     var bad: i64 = 0
     {
-        var z = Vector<E>::with_len(6)
+        var z = Vector<E>::with_size(6)
         bad += CK(z, [0, 0, 0, 0, 0, 0])
-        var z0 = Vector<E>::with_len(0)
+        var z0 = Vector<E>::with_size(0)
         if z0.size() != 0 {
             bad += 1
         }
@@ -59,7 +59,7 @@ fn strings() -> i32 {
             bad += 1
         }
 
-        var z = Vector<string>::with_len(3)
+        var z = Vector<string>::with_size(3)
         if z.size() != 3 || z[2].size() != 0 {
             bad += 1
         }

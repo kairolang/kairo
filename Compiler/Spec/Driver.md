@@ -1,25 +1,15 @@
 # Driver
 
-Document identifier: KS-TLC-0002
-
-Issue: 1.0-w01
-
-Date: 2026-12-23
-
-Quality state: draft
-
-Visibility: public
-
-Applicability: kairo 0.3.5 to 0.3.5, all targets
-
-Supersedes: none
-
-Author: D. Kartik,
-
-Kind: toolchain
-
-Page code: DRIVER
-
+Document identifier: KS-TLC-0002  
+Issue: 1.0-w01  
+Date: 2026-12-23  
+Quality state: draft  
+Visibility: public  
+Applicability: kairo 0.3.5 to 0.3.5, all targets  
+Supersedes: none  
+Author: D. Kartik,  
+Kind: toolchain  
+Page code: DRIVER  
 Status: partly implemented (kairo 0.3.5).
 
 ## 2 Scope
@@ -158,7 +148,7 @@ DRIVER-23 `--syntax-only` parses its inputs and none of their imports, and reads
 
 DRIVER-24 `--syntax-only` still preprocesses the files that the inputs import, so that imported macros expand.
 
-DRIVER-25 When a C or C++ input includes a Kairo file, the Kairo inputs are analysed in full, because the include needs them.
+DRIVER-25 When a C or C++ input includes a Kairo file, the Kairo inputs are analyzed in full, because the include needs them.
 
 #### 3.1.5 Outputs and the object directory
 
@@ -193,6 +183,8 @@ DRIVER-31 A build of headers alone writes their `.pch` files and stops.
 DRIVER-32 The default output of a link is `a.out`.
 
 DRIVER-33 Objects go to `--cache-dir` and are kept.
+
+A run writes them in a directory of its own there and moves them to their places under the lock `.kairo-objects.lock`. It holds the lock until its link has ended.
 
 DRIVER-34 Without `--cache-dir`, a run that links uses a temporary directory that is removed after the link. Under `--save-temps` it uses `<output>.kobj`.
 
@@ -245,7 +237,7 @@ d. `%LOCALAPPDATA%/kairo`.
 
 DRIVER-51 With no root, nothing is cached.
 
-DRIVER-52 `$KAIRO_OBJECT_STORE` names the directory of the object store on its own, and `--cache-dir` takes precedence over it. The library, runtime and link-time optimisation caches stay under the root.
+DRIVER-52 `$KAIRO_OBJECT_STORE` names the directory of the object store on its own, and `--cache-dir` takes precedence over it. The library, runtime and link-time optimization caches stay under the root.
 
 DRIVER-53 The object store under the root is shared by every project of the user, and by `kairo` and `kcc` of one compiler build. Another build never reads an object that this one stored.
 
@@ -261,7 +253,7 @@ DRIVER-58 `--no-cache` acts as no root and also skips the `--cache-dir` object c
 
 DRIVER-59 `KAIRO_NO_CACHE=1` in the environment of `kairo`, `kcc`, `kld` or `ksys` acts as DRIVER-58 states.
 
-#### 3.1.8 The heap behind `malloc` and `operator new`
+#### 3.1.8 The heap behind malloc and operator new
 
 DRIVER-60 `--heaplib=kairo|libc` (`-heaplib=` for `kcc`) picks the heap that serves C `malloc` and C++ `operator new`. Any other value is `U003E`.
 
@@ -334,7 +326,7 @@ DRIVER-75 A flag that changes a language rule applies to the user's files only. 
 
 DRIVER-76 The builtin and standard libraries compile in one fixed mode, whatever the user passes.
 
-DRIVER-77 `-fno-infer-purity` is the exception: it turns inference off in the libraries as well.
+DRIVER-77 The builtin, std, os and sys libraries infer purity in every build, also under `-fno-infer-purity`.
 
 #### 3.2.3 Code-generating words
 
@@ -350,19 +342,19 @@ c. `-fno-builtin*`, and `-ffreestanding`, which means `-fno-builtin`.
 
 d. `-mmcu`.
 
-#### 3.2.4 Optimisation levels
+#### 3.2.4 Optimization levels
 
 DRIVER-79 `-O0` to `-O3`, `-Os`, `-Oz` and `-Og` are the levels of clang, and `-O` and `-Og` are `-O1`.
 
-DRIVER-80 `-O3` links with thin link-time optimisation.
+DRIVER-80 `-O3` links with thin link-time optimization.
 
-DRIVER-81 `-O4` compiles as `-O3`. It links with full link-time optimisation and whole-program devirtualisation (see KS-TLC-0006 1.0-w01 3.2.6).
+DRIVER-81 `-O4` compiles as `-O3`. It links with full link-time optimization and whole-program devirtualization (see KS-TLC-0006 1.0-w01 3.2.6).
 
 DRIVER-82 `-O4` assumes that C++ inputs follow the rules of C++ for reusing the storage of a polymorphic object.
 
 DRIVER-83 An explicit `--lto=off|thin|full` wins over the level.
 
-DRIVER-84 `kcc` keeps the levels of clang: its `-O4` is `-O3`, and it does no link-time optimisation unless `-Xkairo --lto` asks.
+DRIVER-84 `kcc` keeps the levels of clang: its `-O4` is `-O3`, and it does no link-time optimization unless `-Xkairo --lto` asks.
 
 #### 3.2.5 Flags with no effect
 
@@ -426,7 +418,7 @@ DRIVER-96 `--progress=auto|always|never|lines` reports how far a run is, on the 
 
 TABLE 5. Progress
 
-| Value | Behaviour |
+| Value | Behavior |
 |---|---|
 | `auto` (the default) | as DRIVER-97 states |
 | `always` | the status line regardless of those checks |
@@ -502,7 +494,7 @@ DRIVER-117 The directory of the runtime follows the builtin root.
 
 DRIVER-118 A root that is still missing is `P008W`, and its note `P008N` names the flag to pass. `--help`, `--version` and the info queries do not print it.
 
-#### 3.3.4 Library layers and `--freestanding`
+#### 3.3.4 Library layers and --freestanding
 
 DRIVER-119 The libraries are layers, in the order builtin, os, sys, std. Each is built on the ones before it.
 
@@ -533,7 +525,7 @@ DRIVER-125 The bare build is the explicit set `--no-builtins --no-oslib --no-sys
 
 DRIVER-126 Without `--target`, the build compiles for the default target of the host (see KS-TLC-0010 1.0-w01 3.1).
 
-DRIVER-127 An explicit `--target` is canonicalised once:
+DRIVER-127 An explicit `--target` is canonicalized once:
 
 a. A glibc version in the triple (`-glibc2.28`, or `.2.28`) is taken off and used only to look up the sysroot.
 
@@ -637,7 +629,7 @@ TABLE 8. Classification
 | header | `.h`, `.hh`, `.hpp` and the other header types | precompiled to `<file>.pch`, never linked |
 | link input | as DRIVER-153 states | the link |
 | unsupported | as DRIVER-154 states | `U011E` |
-| unknown | no recognised extension and no `-x`, or `-` without `-x` | `U011E`, which names `-x` |
+| unknown | no recognized extension and no `-x`, or `-` without `-x` | `U011E`, which names `-x` |
 | bad language | an `-x` that names no language | `U011E` |
 
 DRIVER-152 The source class has C, C++, Objective-C, the intermediate representation of LLVM, preprocessed source, assembly (`.s`, `.S`) and the other sources that clang compiles.
@@ -652,7 +644,7 @@ DRIVER-169 `-x kairo -` reads the source of one module, `stdin`, from standard i
 
 #### 3.4.2 C and C++ inputs
 
-DRIVER-156 Clang compiles a C or C++ input for the target of the build, against the sysroot of the build and at its optimisation level. The objects of the input therefore match the Kairo objects of the same link.
+DRIVER-156 Clang compiles a C or C++ input for the target of the build, against the sysroot of the build and at its optimization level. The objects of the input therefore match the Kairo objects of the same link.
 
 DRIVER-157 The words of `--cxx-flags` reach only the compiles of C and C++ inputs.
 

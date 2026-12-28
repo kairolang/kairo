@@ -39,6 +39,7 @@ import AST::DeclFacts::{
     type_may_be_destructive,
 }
 import AST::ExprFacts::{
+    callee_binds_receiver,
     callee_expr_decl,
     subscript_of,
 }
@@ -82,6 +83,7 @@ import Sema::Check::Move::Args
 import Sema::Check::Move::Callees
 import Sema::Check::Move::Closures
 import Sema::Check::Move::Conds
+import Sema::Check::Move::Disarm
 import Sema::Check::Move::Frames::CallMarks
 import Sema::Check::Move::MoveCheck::MoveCheck
 import Sema::Check::Move::Panics
@@ -143,7 +145,7 @@ extend MoveCheck {
         var view: [*ParamDecl]
         if f != &null {
             // A constructor's `self` is the object being built, never an argument.
-            var bound_recv = is_ctor || f->is_method() && self._callee_binds_receiver(n->callee)
+            var bound_recv = is_ctor || f->is_method() && callee_binds_receiver(n->callee)
             for var i: usize = 0; i < f->params.size(); ++i {
                 var *p = f->params[i]
                 if is_null_addr(p) {
@@ -167,8 +169,13 @@ extend MoveCheck {
                 self._tu.strip_parens(n->callee),
             )
 
-            if ch != &null && self._callee_binds_receiver(n->callee) {
+            if ch != &null && callee_binds_receiver(n->callee) {
                 self._note_borrow(ch->base, &borrowed)
+                // Outside a `finally` the call is an error once the
+                // receiver moved.
+                if self._fin_depth > 0 && !ConversionHop::const_self(unwrap!(f)) {
+                    self._stored_after_move(self._place(ch->base).d)
+                }
             }
         }
 
@@ -466,7 +473,7 @@ extend MoveCheck {
         )
 
         if ch == &null
-            || !self._callee_binds_receiver(n->callee)
+            || !callee_binds_receiver(n->callee)
             || !LowerSynth::field_steps(unwrap!(ch), unwrap!(ch)->steps.size() - 1, false) {
             return &null
         }

@@ -21,6 +21,7 @@ import Diagnostic::Registry::DiagID
 import Location::SourceLocation::SourceLocation
 import Location::SourceRange::SourceRange
 import Memory::MappedFileBuffer::MappedFileBuffer
+import Support::Ascii::string_from_ref
 import Support::FileIO::Path::Path
 import Support::Limits::U32_MAX
 import std
@@ -88,7 +89,7 @@ pub class VirtualFileManager {
     /// Keyed on the spelling, so file_count() is the fid count. A second
     /// spelling of one file (a symlink, a symlinked directory on the way)
     /// finds its fid through _by_real instead.
-    priv var _by_path: llvm::StringMap<u32> ///< absolute path -> fid; probed with the path's bytes, never iterated
+    priv var _by_path: llvm::StringMap<u32> ///< absolute path -> fid; probed with the path's bytes, walked only for a set of paths (overlay_paths)
 
     /// real path -> fid, for a file first registered under a spelling with a
     /// symlink in it. Without it the entry `lib/builtin/module.k` (lib a
@@ -188,7 +189,7 @@ pub class VirtualFileManager {
         }
 
         /// converts segment info to human-readable string.
-        fn op as (self) -> string {
+        pub fn op as (const self) -> string {
             return f"Segment(fid: {self.fid}, path: {self.path.full_path()}, offset: {self.offset}, size: {self.size}, buffer: {self.buffer})"
         }
 
@@ -496,6 +497,22 @@ pub class VirtualFileManager {
     /// every path without resolving one, several system calls each.
     pub fn has_overlays(self) -> bool {
         return self._overlaid
+    }
+
+    /// Every path overlay_bytes may answer for, in no particular order.
+    pub fn overlay_paths(self) -> [string] {
+        var out: [string]
+        for *staged in self._staged {
+            out.push(string_from_ref(staged->getKey()))
+        }
+
+        for *bound in self._by_path {
+            if self.is_virtual(bound->second) {
+                out.push(string_from_ref(bound->getKey()))
+            }
+        }
+
+        return out
     }
 
     /// The bytes of an unsaved buffer standing for `path`: its caller-owned

@@ -22,7 +22,7 @@ import sys::poll::Completion
 
 fn say(const s: string) {
     var line = s.copy()
-    line.push_str("\n")
+    line.push_string("\n")
     try {
         handle::write(handle::stdout(), OsStr::of(line).bytes())
     } catch {
@@ -67,7 +67,7 @@ fn tcp() panic(NetError!) {
     say(f"client got {n}: {text(buf[0..n])}")
 
     // a bigger write than the socket takes at once comes back in pieces
-    var big = [u8]::with_len(20000)
+    var big = [u8]::with_size(20000)
     for var i: usize = 0; i < big.size(); ++i {
         big[i] = (i % 251) as u8
     }
@@ -75,7 +75,7 @@ fn tcp() panic(NetError!) {
     var sent: usize = 0
     var got: usize = 0
     var bad: usize = 0
-    var chunk = [u8]::with_len(4096)
+    var chunk = [u8]::with_size(4096)
     var view: [u8;] = chunk
     while got < big.size() {
         if sent < big.size() {

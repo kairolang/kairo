@@ -12,6 +12,7 @@ linux::sys::chdir(unsafe *const c_char) -> isize @neg
 linux::sys::close(i32) -> isize @eintr(done) @neg
 linux::sys::copy_file_range(i32, unsafe *i64, i32, unsafe *i64, usize, u32) -> isize @neg @probe(enosys) @since(4.5)
 linux::sys::faccessat(i32, unsafe *const c_char, i32) -> isize @neg
+linux::sys::fchmod(i32, u32) -> isize @neg
 linux::sys::fchmodat(i32, unsafe *const c_char, u32) -> isize @neg
 linux::sys::fdatasync(i32) -> isize @eintr(retry) @neg
 linux::sys::flock(i32, i32) -> isize @eintr(retry) @neg
@@ -54,6 +55,7 @@ posix::libc::dlclose(unsafe *void) -> i32 @ret
 posix::libc::dlopen(unsafe *const c_char, i32) -> unsafe *void @null
 posix::libc::dlsym(unsafe *void, unsafe *const c_char) -> unsafe *void @opt
 posix::libc::faccessat(i32, unsafe *const c_char, i32, i32) -> i32 @errno
+posix::libc::fchmod(i32, ModeT) -> i32 @errno
 posix::libc::fchmodat(i32, unsafe *const c_char, ModeT, i32) -> i32 @errno
 posix::libc::fcntl(i32, i32, i32) -> i32 @errno
 posix::libc::flock(i32, i32) -> i32 @eintr(retry) @errno

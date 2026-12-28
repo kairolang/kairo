@@ -18,6 +18,7 @@
 ///       Types.k             types, values, signatures, dependent names
 ///       Constraints.k       witnesses, requires clauses, asserts, heads
 ///       Records.k           specializations and record spellings
+///       CPass.k             how a record crosses a C call
 ///
 ///   \par Everything is derived, nothing is stored per use
 ///     A decl's namespace is its semantic DeclContext chain: `module X`
@@ -54,6 +55,7 @@ import AST::Node::Base::{
 import AST::Node::Declarations
 import Codegen::CodegenContext::CodegenContext
 import Codegen::CodegenICE::codegen_ice
+pub import Codegen::Spell::CPass
 pub import Codegen::Spell::Constraints
 pub import Codegen::Spell::Facts
 pub import Codegen::Spell::Operators
@@ -251,6 +253,9 @@ pub class Speller {
     /// element's, `__remove_cvref(decltype(x))` (pack_elem).
     pub var pe_gp:   [*Type]
     pub var pe_name: [string]
+    /// Each one's binding, null for `_`: `typeof x` names one loop's element
+    /// where two loops over one pack are open (_cmp_side).
+    pub var pe_var: [*Decl?]
     /// While InterfaceEmitter writes the payload structs of an ADT whose
     /// layout holds a `void` argument as an empty struct (EnumDecl::
     /// adt_void_unit, the Panic lang item): that enum, whose own non-pack
@@ -318,6 +323,11 @@ pub class Speller {
     /// While set, a type parameter's pointee is spelled as in the first
     /// form: for a name every form shares.
     pub var void_names_off: bool = false
+    /// While an arm of a field's choice is spelled (EmitIR::_field_choice): the
+    /// type the arms are chosen by. A generic's arguments are then spelled over it
+    /// (args_str), so what the arm names is each instance's to form: C++ checks an
+    /// arm that names no parameter where the body is defined, taken or not.
+    pub var arm_of: string = ""
 
     fn Speller(self) { }
 

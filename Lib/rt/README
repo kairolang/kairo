@@ -61,9 +61,9 @@ unique, and a subdirectory is NOT searched.
                        the linker script's __kairo_stack_floor,
                        __kairo_stack_set and the fit check's cold path
                        __kairo_stack_slow. No header: the compiler declares
-                       what a Kairo object calls, and the cold path calls the
-                       object's __kairo_rta_bytes. Compiled to nothing unless
-                       the driver passes __KAIRO_RTA_CAP__
+                       what a Kairo object calls, and the cold path calls
+                       check_fail.c's kairo_rt_array_bytes. Compiled to
+                       nothing unless the driver passes __KAIRO_RTA_CAP__
 
 Headers
 -------

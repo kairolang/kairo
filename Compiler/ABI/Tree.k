@@ -638,7 +638,7 @@ pub class Tree {
         var text = signed_hex(offset)
         if virtual_offset != null {
             text.push('v')
-            text.push_str(signed_hex(virtual_offset))
+            text.push_string(signed_hex(virtual_offset))
         }
 
         return self.intern(.Adjustment, 0, 0, text, [])
@@ -1160,6 +1160,6 @@ priv fn signed_hex(n: i64) -> string {
         magnitude = 0 - magnitude // the lowest i64 has no positive twin
     }
 
-    out.push_str(f"{magnitude:x}_")
+    out.push_string(f"{magnitude:x}_")
     return out
 }

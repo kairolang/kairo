@@ -20,7 +20,7 @@ import sys::poll::Completion
 
 fn say(const s: string) {
     var line = s.copy()
-    line.push_str("\n")
+    line.push_string("\n")
     try {
         handle::write(handle::stdout(), OsStr::of(line).bytes())
     } catch {
@@ -34,7 +34,7 @@ fn text(const b: [const u8;]) -> string {
 // the number after `key=` in the config text
 fn number(const cfg: string, const key: string) -> u16 {
     var want = key.copy()
-    want.push_str("=")
+    want.push_string("=")
     const bytes = cfg.bytes()
     const k = want.bytes()
     var at: usize = 0

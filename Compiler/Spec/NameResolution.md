@@ -1,25 +1,15 @@
 # Name resolution
 
-Document identifier: KS-SYN-0004
-
-Issue: 1.0-w01
-
-Date: 2026-12-23
-
-Quality state: draft
-
-Visibility: public
-
-Applicability: kairo 0.3.5 to 0.3.5, all targets
-
-Supersedes: none
-
-Author: D. Kartik,
-
-Kind: language
-
-Page code: NAMERES
-
+Document identifier: KS-SYN-0004  
+Issue: 1.0-w01  
+Date: 2026-12-23  
+Quality state: draft  
+Visibility: public  
+Applicability: kairo 0.3.5 to 0.3.5, all targets  
+Supersedes: none  
+Author: D. Kartik,  
+Kind: language  
+Page code: NAMERES  
 Status: partly implemented (kairo 0.3.5).
 
 ## 2 Scope
@@ -134,9 +124,9 @@ TABLE 2. Allocation attributes
 
 NAMERES-22 The two `@resize_in_place` forms return a `bool`.
 
-NAMERES-23 The call of a construction gives the storage. The object is built in that storage from the constructor arguments or the initialiser.
+NAMERES-23 The call of a construction gives the storage. The object is built in that storage from the constructor arguments or the initializer.
 
-NAMERES-24 The initialiser of an enum variant, as in `@create E::V { f: v }`, is a construction of `E`. The storage is that of the enum, and the result is a `*E`.
+NAMERES-24 The initializer of an enum variant, as in `@create E::V { f: v }`, is a construction of `E`. The storage is that of the enum, and the result is a `*E`.
 
 NAMERES-25 A variant path elsewhere in a type position is a value argument.
 
@@ -168,7 +158,7 @@ NAMERES-33 Where one function or block has more than one `@allocator` attribute,
 
 NAMERES-34 An expression-bodied function with a written return type is treated as the block it abbreviates. One without a written return type is `SC366E`.
 
-NAMERES-35 In a constructor, the allocator scope opens after the base initialisers.
+NAMERES-35 In a constructor, the allocator scope opens after the base initializers.
 
 NAMERES-36 On a class or a struct, the record holds an arena over `A`. The arena is constructed before the other fields and destroyed after them.
 
@@ -191,7 +181,7 @@ c. `SC116E` is a method of an `extend` of a record whose `A` is a generic parame
 
 RATIONALE: No method allocates outside the arena.
 
-#### 3.1.6 `eval if`
+#### 3.1.6 Conditional code with eval if
 
 NAMERES-42 An `eval if` whose condition folds is replaced by its taken branch, and the declarations of the other branches are discarded.
 
@@ -209,7 +199,7 @@ a. `sizeof` or `alignof`.
 
 b. A triviality fact.
 
-c. An `eval` constant whose initialiser reads one.
+c. An `eval` constant whose initializer reads one.
 
 
 NAMERES-47 Verification, name resolution and type resolution see every branch of a deferred `eval if` until it is decided.
@@ -222,7 +212,7 @@ NAMERES-49 In a function body, a condition that does not fold is left for the ba
 
 #### 3.1.7 Declared-query folding
 
-NAMERES-50 `__builtin_is_declared<P>()` is the one query whose operand can fail to resolve. It is recognised by its spelling, and answered before name resolution or type resolution meets the path.
+NAMERES-50 `__builtin_is_declared<P>()` is the one query whose operand can fail to resolve. It is recognized by its spelling, and answered before name resolution or type resolution meets the path.
 
 NAMERES-51 A function that is declared with the name `__builtin_is_declared` is `SC341E`.
 
@@ -354,7 +344,7 @@ NAMERES-91 A record that is only ever forward-declared is complete nowhere. Hold
 
 NAMERES-92 The generic parameters of a declaration and of its definition align by position, and a type pack aligns only with a type pack. The two declarations are one function up to the names of their parameters.
 
-NAMERES-93 Declaration validation leaves out specialisations. Type resolution links them, on their arguments.
+NAMERES-93 Declaration validation leaves out specializations. Type resolution links them, on their arguments.
 
 NAMERES-94 Type resolution merges the redeclarations of functions.
 
@@ -401,7 +391,7 @@ NAMERES-103 A name in scope that is both a module and a function names the modul
 
 EXAMPLE: The imports `import util` and `import other::util` can give one name both meanings. So can a module beside a C function of the same name.
 
-##### 3.3.3.3 The header of a type, and `Self`
+##### 3.3.3.3 The header of a type, and Self
 
 NAMERES-104 These are the header of a type:
 
@@ -428,7 +418,7 @@ NAMERES-107 In an expression, `Self` is bound to the declaration of the enclosin
 
 NAMERES-108 The redeclarations of one entity count as one declaration.
 
-NAMERES-109 Specialisations never compete for a name.
+NAMERES-109 Specializations never compete for a name.
 
 NAMERES-110 An overload set of distinct functions is bound as a whole, and call typing chooses from it.
 
@@ -442,7 +432,7 @@ b. The generic parameters of the enclosing function or type.
 
 c. Statement binders: `for`, `catch`, destructuring, `case var n` and context bindings.
 
-d. Each `var` of the body, which is declared after its initialiser.
+d. Each `var` of the body, which is declared after its initializer.
 
 e. Named declarations at statement scope, such as `fn inner`, `class Local` and `type X`.
 
@@ -483,7 +473,7 @@ NAMERES-126 A bare head that misses is `R020E`. Its note suggests `var n`.
 
 NAMERES-127 The alternatives of an arm, or of an `A | B` pattern, share their binders. The first alternative declares a binder, and a later binder of the same name denotes that declaration.
 
-##### 3.3.3.7 Names that the branches of a deferred `eval if` declare
+##### 3.3.3.7 Names that the branches of a deferred eval if declare
 
 NAMERES-128 More than one branch of a deferred `eval if` can declare one name. A use of that name is bound to all of those declarations until the `eval if` is decided, and then to the survivor.
 
@@ -495,7 +485,7 @@ a. The steps of a member chain.
 
 b. The head of a `.Variant` pattern, which is bound against the enum of the scrutinee.
 
-c. The field names of a named initialiser.
+c. The field names of a named initializer.
 
 d. The arguments of an attribute.
 
@@ -518,6 +508,8 @@ d. `R015E`, a name that a selective import does not find.
 
 e. `R011E`, an import path that resolves to no file.
 
+f. `R024E`, a static member that a primitive type does not have.
+
 
 NAMERES-132 The candidates of NAMERES-131 are these:
 
@@ -528,11 +520,13 @@ b. For a member access, the members of the receiver.
 c. For an import, the files beside the import path.
 
 
-NAMERES-133 A candidate is close enough in either of these cases:
+NAMERES-133 A candidate is close enough in any of these cases:
 
 a. It differs from the written name only in case or underscores.
 
 b. The number of edits between the two names is within the limit of NAMERES-134.
+
+c. It is the only visible name that the written name begins, and is at most 1.5 times as long.
 
 
 NAMERES-134 The limit on edits is a third of the length of the written name, and at least one edit.

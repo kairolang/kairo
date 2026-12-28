@@ -638,7 +638,7 @@ fn main() -> i32 {
     ]
 
     for var i: usize = 0; i < strs.size(); ++i {
-        rt.push(unwrap!(F256::from_str(strs[i])))
+        rt.push(unwrap!(F256::from_string(strs[i])))
     }
 
     var bad = 0

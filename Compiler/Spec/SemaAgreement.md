@@ -1,25 +1,15 @@
 # Sema agreement
 
-Document identifier: KS-TLC-0012
-
-Issue: 1.0-w01
-
-Date: 2026-12-22
-
-Quality state: draft
-
-Visibility: public
-
-Applicability: kairo 0.3.5 to 0.3.5, all targets
-
-Supersedes: none
-
-Author: D. Kartik,
-
-Kind: toolchain
-
-Page code: AGREE
-
+Document identifier: KS-TLC-0012  
+Issue: 1.0-w01  
+Date: 2026-12-22  
+Quality state: draft  
+Visibility: public  
+Applicability: kairo 0.3.5 to 0.3.5, all targets  
+Supersedes: none  
+Author: D. Kartik,  
+Kind: toolchain  
+Page code: AGREE  
 Status: implemented (kairo 0.3.5).
 
 ## 2 Scope
@@ -130,19 +120,19 @@ AGREE-20 A call bound to one of the functions that one macro invocation declares
 
 AGREE-21 The check reports a call that the backend bound to another function of the same macro invocation than the one that Kairo's Sema chose.
 
-#### 3.1.4 Specialisation, implicit conversions and candidates
+#### 3.1.4 Specialization, implicit conversions and candidates
 
-AGREE-22 The backend chooses which specialisation serves an instance.
+AGREE-22 The backend chooses which specialization serves an instance.
 
 KS-GEN-0002 1.0-w01 3.1 states how a generic is instantiated.
 
-AGREE-23 A callee that is an explicit specialisation of a function agrees with its primary template.
+AGREE-23 A callee that is an explicit specialization of a function agrees with its primary template.
 
 AGREE-24 Inside a generic instance, a callee counts as chosen per instance, and is not a disagreement, when it is one of these:
 
-a. A member of an explicit specialisation of a class.
+a. A member of an explicit specialization of a class.
 
-b. A member of an instance of a partial specialisation of a class.
+b. A member of an instance of a partial specialization of a class.
 
 
 AGREE-25 The check does not test the conversion that the backend applies to an argument against the conversion that Kairo chose.
@@ -151,7 +141,7 @@ AGREE-26 The check compares only the winner of overload resolution, and not how 
 
 ### 3.2 Diagnostic
 
-#### 3.2.1 The warning `I012W`
+#### 3.2.1 The warning I012W
 
 AGREE-27 The warning `I012W` is reported at the call.
 

@@ -5,11 +5,11 @@
 ///   string(lit, len, cp_len)          a string literal; the only 3-parameter constructor
 ///   op finally, the @move constructor
 ///   data(), size(), codepoints(), capacity()
-///   op +=, push_str                   f-strings and `+`
+///   op +=, push_string                f-strings and `+`
 ///
 /// What the rest of the builtin library may call (`prot`: this library only):
 ///   string::view_of_(p, n)            a view of n bytes of valid UTF-8, ASCII bit clear
-///   string::ascii_view_(p, n)         a view of n ASCII bytes; `out.push_str(string::ascii_view_(p, n))`
+///   string::ascii_view_(p, n)         a view of n ASCII bytes; `out.push_string(string::ascii_view_(p, n))`
 ///                                     appends them with no temporary, no count and no allocation
 ///                                     when `out` has room
 ///   s.push_ascii_(p, n)               the same append, spelled as one call
@@ -1699,17 +1699,23 @@ priv fn utf8_kind_(p: unsafe *const u8, n: usize, at: usize) -> Utf8ErrorKind {
 }
 
 /// Text to a value, in two forms that must accept the same texts:
-/// `from_str` returns null on bad input and says nothing else;
-/// `try_from_str` returns the value or raises a `ParseError` that says why
+/// `from_string` returns null on bad input and says nothing else;
+/// `try_from_string` returns the value or raises a `ParseError` that says why
 /// and where. `string::parse` calls the first, `string::try_parse` the
 /// second.
-pub interface FromStr {
-    static fn from_str(const s: string) -> Self?
-    static fn try_from_str(const s: string) panic(ParseError) -> Self
+pub interface FromString {
+    static fn from_string(const s: string) -> Self?
+    static fn try_from_string(const s: string) panic(ParseError) -> Self
 }
 
 pub interface ToString {
     fn op as (const self) -> string
+}
+
+/// The text an f-string prints for a value, `f"{v}"`: a type that meets it is
+/// printed through `repr`, ahead of its `op as` to string.
+pub interface Repr {
+    fn repr(const self) -> string
 }
 
 /// Formats into an existing string: no temporary, no allocation per value.
@@ -1903,7 +1909,7 @@ pub class string {
     }
 
     /// A view of `n` ASCII bytes at `p` (a formatted number in a stack buffer):
-    /// `out.push_str(string::ascii_view_(&buf[0], n))` appends them with no
+    /// `out.push_string(string::ascii_view_(&buf[0], n))` appends them with no
     /// temporary allocation and no count. Every byte below 0x80 is the caller's
     /// to vouch for.
     prot static inline fn ascii_view_(p: *const u8, n: usize) -> string {
@@ -1913,9 +1919,9 @@ pub class string {
         return s
     }
 
-    /// Appends the `n` ASCII bytes at `p`: `push_str(ascii_view_(p, n))`.
+    /// Appends the `n` ASCII bytes at `p`: `push_string(ascii_view_(p, n))`.
     prot inline fn push_ascii_(self, p: *const u8, n: usize) {
-        self.push_str(string::ascii_view_(p, n))
+        self.push_string(string::ascii_view_(p, n))
     }
 
     /// The bytes `push_block_` copies whatever the text's length is.
@@ -1943,7 +1949,7 @@ pub class string {
             }
         }
 
-        self.push_str(string::ascii_view_(p, n))
+        self.push_string(string::ascii_view_(p, n))
     }
 
     /// Takes over a block as a heap string. `bytes` is `HEAP_HEADER_` bytes
@@ -2430,7 +2436,7 @@ pub class string {
                                          else => 0) | ST_HEAP
     }
 
-    /// `push_str` when the inline path does not apply: the string is not
+    /// `push_string` when the inline path does not apply: the string is not
     /// owned, the bytes do not fit, or `s` is not known to be ASCII.
     priv inline fn append_slow_impl_(self, d: unsafe *const u8, ometa: usize) {
         self.append_raw_(d, ometa >> LEN_SHIFT, string::conts_of_(d, ometa))
@@ -2562,6 +2568,19 @@ pub class string {
         return self.data()
     }
 
+    /// The bytes as a C string. A literal or a heap string already ends in
+    /// NUL and is borrowed; a view is copied, and the copy lives as long as
+    /// the `CString`.
+    pub inline fn c_str(const self) -> CString {
+        @unlikely
+        if (self.meta & NUL_BIT) == 0 {
+            var (np, nm) = string::promote_(self.raw(), self.meta)
+            return CString(string::make_(np, nm))
+        }
+
+        return CString(self.view())
+    }
+
     /// The char that starts at byte `b`; `b` is a byte offset, not a char
     /// index. Traps when `b` is out of range or inside a multi-byte char.
     /// A read only: it takes the string by const and never changes it, so
@@ -2684,13 +2703,13 @@ pub class string {
     }
 
     @hot_path pub inline fn op += (self, const o: string) { // a + b is derived: MOVES a, then +=
-        self.push_str(o)
+        self.push_string(o)
     }
 
     // slow paths, kept out of every inlined caller. The one fast path is
     // heap with room; view, literal and a full heap buffer land here.
     //
-    // The two that `push` and `push_str` reach take the string's two words
+    // The two that `push` and `push_string` reach take the string's two words
     // by value and return the new ones. The address of the string is then
     // never passed, so a caller's loop keeps both words in registers.
     //
@@ -2989,7 +3008,7 @@ extend string impl Default {
 
 extend string impl Append {
     inline fn append_to(const self, @inout out: string) {
-        out.push_str(self)
+        out.push_string(self)
     }
 }
 
@@ -3384,19 +3403,7 @@ extend string {
         return Slice<const u8>(self.raw(), self.meta >> LEN_SHIFT)
     }
 
-    /// The bytes as a C string. A literal or a heap string already ends in
-    /// NUL and is borrowed; a view is copied, and the copy lives as long as
-    /// the `CStr`.
-    pub inline fn c_str(const self) -> CStr {
-        @unlikely
-        if (self.meta & NUL_BIT) == 0 {
-            var (np, nm) = string::promote_(self.raw(), self.meta)
-            return CStr(string::make_(np, nm))
-        }
-
-        return CStr(self.view())
-    }
-
+    @deprecated("use c_str, or c_ptr for a literal")
     @pure pub inline fn try_c_str(const self) -> (unsafe *const __builtin_c_char)? { // null on a view; never allocates
         if (self.meta & NUL_BIT) == 0 {
             return null
@@ -3742,8 +3749,8 @@ extend string {
     // allocating
     pub fn concat(const self, const o: string) -> string {
         var s = string::with_capacity(self.size() + o.size())
-        s.push_str(self)
-        s.push_str(o)
+        s.push_string(self)
+        s.push_string(o)
         return s
     }
 
@@ -3766,8 +3773,8 @@ extend string {
 
             var (a, m) = unwrap!(r)
 
-            out.push_str(self.sub_(start, a))
-            out.push_str(by)
+            out.push_string(self.sub_(start, a))
+            out.push_string(by)
             start = a + m
             from  = start
             if m == 0 {
@@ -3777,7 +3784,7 @@ extend string {
             left -= 1
         }
 
-        out.push_str(self.sub_(start, n))
+        out.push_string(self.sub_(start, n))
         return out
     }
 
@@ -3796,7 +3803,7 @@ extend string {
 
         var out = string::with_capacity(total)
         for var i: usize = 0; i < n; i++ {
-            out.push_str(self)
+            out.push_string(self)
         }
 
         return out
@@ -3847,7 +3854,7 @@ extend string {
         }
 
         var out = string(fill, width - cps)
-        out.push_str(self)
+        out.push_string(self)
         return out
     }
 
@@ -3861,7 +3868,7 @@ extend string {
             self.size() + (width - cps) * encoded_len_(fill),
         )
 
-        out.push_str(self)
+        out.push_string(self)
         for var i = cps; i < width; i++ {
             out.push(fill)
         }
@@ -3905,7 +3912,12 @@ extend string {
         self.meta = nm
     }
 
-    @hot_path pub inline fn push_str(self, const s: string) { // counts s while copying it if s is a non-ASCII view
+    @deprecated("use push_string")
+    pub inline fn push_str(self, const s: string) {
+        self.push_string(s)
+    }
+
+    @hot_path pub inline fn push_string(self, const s: string) { // counts s while copying it if s is a non-ASCII view
         var om = s.meta
         var m  = self.meta
         var n  = om >> LEN_SHIFT
@@ -4163,14 +4175,22 @@ extend string {
     }
 
     /// The value this text spells, or null when it spells none.
-    pub fn <T impl FromStr> parse(const self) -> T? = T::from_str(self)
+    pub fn <T impl FromString> parse(const self) -> T? = T::from_string(self)
 
     /// The value this text spells; raises a `ParseError` saying why and at
     /// which byte when it spells none.
-    pub fn <T impl FromStr> try_parse(const self) panic(ParseError) -> T = T::try_from_str(
+    pub fn <T impl FromString> try_parse(const self) panic(ParseError) -> T = T::try_from_string(
         self,
     )
 }
+
+@deprecated("use CString")
+pub type CStr = CString
+
+// Declared here, not beside the enum: the message is a `string`, which
+// base/intrinsics.k does not import.
+@deprecated("use SignalNumber")
+pub type SIGNAL = SignalNumber
 
 /// A string's bytes as a C `const char*`, from `string.c_str()`: borrowed when
 /// the string already ends in NUL, else a copy freed with this value. A
@@ -4178,10 +4198,10 @@ extend string {
 /// where an `unsafe *const c_char` is wanted, so it passes straight to an
 /// imported `const char*` parameter. Move-only.
 @relocatable
-pub class CStr {
+pub class CString {
     priv var s: string // a view of NUL-terminated bytes, or the heap copy
 
-    prot inline fn CStr(self, s: string) {
+    prot inline fn CString(self, s: string) {
         self.s = s
     }
 

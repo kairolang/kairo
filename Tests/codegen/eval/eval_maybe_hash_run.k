@@ -31,7 +31,7 @@ fn hash_of(s: string) -> u32 {
 
 fn word(a: string, b: string) -> string {
     var w = a.copy()
-    w.push_str(b)
+    w.push_string(b)
     return w
 }
 

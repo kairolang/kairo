@@ -509,10 +509,13 @@ extend EmitIR {
     /// `A impl I` as a value: the condition of a function-body `eval if`
     /// EvalIfFolding left to C++ (Compiler/Spec/NameResolution.md#expansion), decided once per
     /// instantiation by I's concept: `(::ns::I_c<A>)`, the conjunct
-    /// Speller::requires_clause writes for a bound, so the test and a bound
-    /// can never disagree. The taken branch may call I's members on A
-    /// (ChainBinding's narrowed bounds); in a template the other branch is a
-    /// discarded statement, never instantiated for an A that lacks them.
+    /// Speller::requires_clause writes for a bound. Where the concept would
+    /// hold of a type ConformanceChecking::conforms refuses, the instance
+    /// carries the refused row and its witness fails the concept
+    /// (ConformanceRow::refused), so the test and a bound agree. The taken
+    /// branch may call I's members on A (ChainBinding's narrowed bounds); in a
+    /// template the other branch is a discarded statement, never instantiated
+    /// for an A that lacks them.
     /// EvalUsageChecking admits only `impl` over a generic parameter in an
     /// `eval if`; `P derives B` reaches here as a requires-clause predicate
     /// the function's head could not carry (EmitIR::_body's static_asserts)
@@ -568,13 +571,15 @@ extend EmitIR {
         }
 
         var subj = self._spell.tparam_name(unwrap!(gp), Speller::rep(unwrap!(gp)->owner))
-        self._cg->out()->spell(
-            e->range,
-            "(" + self._spell.concept_name(idecl) + self._spell.witness_args(
-                subj,
-                rhs,
-            ) + ")",
-        )
+        var args = self._spell.witness_args(subj, rhs)
+        var cond = self._spell.concept_name(idecl) + args
+        if Speller::concept_is_partial(cast<InterfaceDecl>(unwrap!(idecl))) {
+            cond += " && !requires { typename " + self._spell.witness_name(
+                idecl,
+            ) + args + "::" + LowerTargets::witness_refused() + "; }"
+        }
+
+        self._cg->out()->spell(e->range, "(" + cond + ")")
     }
 
     /// `xs...` of a forwarding pack (`T&&... xs`, Speller::forwarding_pack)
@@ -711,9 +716,10 @@ extend EmitIR {
         }
 
         // A closure is a Kairo frame like any function: noexcept unless
-        // -funwind. A closure cannot carry `@unwind` yet (an attribute
-        // before `fn` in expression position is an expression attribute).
-        if !self._cg->opts.unwind {
+        // -funwind, and there too as an `@unwind(never)` pointer. A closure
+        // cannot carry `@unwind` yet (an attribute before `fn` in expression
+        // position is an expression attribute).
+        if !self._cg->opts.unwind || unwrap!(fp)->is_noexcept {
             head += " noexcept"
         }
 
@@ -736,6 +742,8 @@ extend EmitIR {
             ) + ">"
         }
 
+        // C calls the lambda through a function of its own signature
+        var c_fn = false
         // A raw closure (it captures nothing: ControlTyping::type_closure)
         // is the function pointer `+[]` gives, with no `fn` value around it.
         if unwrap!(fp)->is_raw {
@@ -746,7 +754,17 @@ extend EmitIR {
                 )
             }
 
-            wrap = ""
+            wrap = self._spell.c_fn(unwrap!(fp))
+            c_fn = wrap.size() > 0
+            // A parameter of its own may be a plain pointer where the type it
+            // goes to has a `noexcept` one (Conversion::name_rank).
+            for var i: usize = 0; wrap.is_empty() && i < n->params.size(); ++i {
+                var *pt? = n->params[i]->type_
+                if pt != &null && canon_unqual(pt->canonical) != canon_unqual(unwrap!(fp)->params[i]) {
+                    wrap = "reinterpret_cast<" + self._spell._type(n->type_) + ">"
+                    break
+                }
+            }
         }
 
         // The head owns the bytes ahead of the body only. Anchored on the whole
@@ -761,7 +779,10 @@ extend EmitIR {
             self._dc_bare = &null
             self._cg->out()->spell(at, head)
         } else if caps.size() == 0 {
-            self._cg->out()->spell(at, wrap + "(+" + head)
+            self._cg->out()->spell(
+                at,
+                wrap + (if c_fn => ("::" + LowerTargets::c_fn_of() + "(") else => "(+") + head,
+            )
         } else if small {
             self._cg->out()->spell(
                 at,
@@ -798,7 +819,7 @@ extend EmitIR {
         var ef_loops   = self._ef_loops
         var pf_depth   = self._pf_depth
         var ns_init    = self._ns_init
-        var for_init   = self._in_for_init
+        var *for_init? = self._for_init
         var deduced    = self._deduced_args
         var in_head    = self._req_in_head
         var *ci_fn?    = self._ci_fn
@@ -812,7 +833,7 @@ extend EmitIR {
         self._ef_loops     = 0
         self._pf_depth     = 0
         self._ns_init      = false
-        self._in_for_init  = false
+        self._for_init     = &null
         self._deduced_args = false
         self._req_in_head  = false
         // a carried local is the closure's own copy in here (_capture_list), no slot
@@ -829,7 +850,7 @@ extend EmitIR {
         self._ef_loops     = ef_loops
         self._pf_depth     = pf_depth
         self._ns_init      = ns_init
-        self._in_for_init  = for_init
+        self._for_init     = for_init
         self._deduced_args = deduced
         self._req_in_head  = in_head
         self._ci_fn        = ci_fn
@@ -879,7 +900,7 @@ extend EmitIR {
         if n->init == &null
             || n->type_ == &null
             || unwrap!(n->type_)->canonical == &null
-            || self._in_for_init
+            || self._for_init == n
             || self._cur_fn == &null
             || n->is_thread
             || (n->storage != StorageClass::Var && n->storage != StorageClass::Const) {
@@ -1099,9 +1120,9 @@ extend EmitIR {
                     s += nm + " = &" + place
                 } case CaptureMode::ConstPtr {
                     var src = if (via) => (place) else => "&" + place
-                    s += nm + " = static_cast<const " + self._spell._type(
-                        self._capture_type(unwrap!(d)),
-                    ) + "*>(" + src + ")"
+                    s += nm + " = static_cast<" + self._spell.const_pointer(
+                        self._binding_type(unwrap!(d)),
+                    ) + ">(" + src + ")"
                 } default {
                     self._ice(
                         n->range,
@@ -1133,6 +1154,11 @@ extend EmitIR {
     /// The captured binding's own type, top-level cv dropped (a capture's
     /// spelling adds what it needs).
     priv fn _capture_type(self, d: *Decl) -> *Type? {
+        return canon_unqual(self._binding_type(d))
+    }
+
+    /// The captured binding's type as declared, canonical.
+    priv fn _binding_type(self, d: *Decl) -> *Type? {
         var t:  *Type? = null
         var *p?        = dyn_cast<ParamDecl>(d)
         if p != &null {
@@ -1148,7 +1174,7 @@ extend EmitIR {
             )
         }
 
-        return canon_unqual(unwrap!(t)->canonical)
+        return unwrap!(t)->canonical
     }
 
     /// `@cxx::new T(args)` -> `(new T(<T(args)>))`: C++17 builds the object
@@ -1359,6 +1385,11 @@ extend EmitIR {
     }
 
     priv fn _if_expr(self, n: *IfExpr) {
+        if n->field_of != &null {
+            self._field_choice(n)
+            return
+        }
+
         // (c ? a : (c2 ? b : e)): every arm converts to the join type X
         // recorded on the node. An integer X other than i32 wraps the whole
         // thing: literal arms stay `int` in C++, and `M{.f = c ? 1 : 2}` with a
@@ -1407,7 +1438,7 @@ extend EmitIR {
     /// non-transferable one included, with nothing copied. `[&]` reaches
     /// the arm's locals; at namespace scope nothing needs capturing, and no
     /// capture-default is allowed there.
-    priv fn _if_arm(self, e: *Expr?, t: *Type?) {
+    prot fn _if_arm(self, e: *Expr?, t: *Type?) {
         var arm_never = e != &null && e->type_ != &null && self._is_never_type(unwrap!(e->type_))
         if !arm_never || t == &null || self.tu_is_void(t) {
             self._value(e, t)

@@ -189,7 +189,7 @@ pub class <T> Annotation {
 
     /// # O(1) presence queries
 
-    fn has_any_annotation(const self) -> bool {
+    pub fn has_any_annotation(const self) -> bool {
         return !self.presence.empty()
     }
 

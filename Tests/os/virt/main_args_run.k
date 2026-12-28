@@ -1,8 +1,8 @@
 // A program with no OS on QEMU's virt board whose main takes argc, argv and
-// envp: there is no command line, so the start code passes 0 and two null
-// pointers. (../legacy/inputs/main_args_program.k)
+// envp: with no command line the start code passes argument 0
+// alone and a null envp. (../legacy/inputs/main_args_program.k)
 
-// CHECK: argc=0 argv null=true envp null=true, done
+// CHECK: argc=1 argv null=false envp null=true, done
 
 // --- lit wiring -----------------------------------------------------------
 // REQUIRES: qemu-system-aarch64, qemu-system-riscv64

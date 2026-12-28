@@ -45,7 +45,7 @@ class Log {
     }
 
     fn inner_grows(self) {
-        self.inner.text.push_str("the same allocator ......................")
+        self.inner.text.push_string("the same allocator ......................")
     }
 }
 
@@ -64,7 +64,7 @@ fn inside() -> usize {
     var built: [i32] = [1, 2, 3]
     built.push(4)
     var text = "abc".copy()
-    text.push_str("def")
+    text.push_string("def")
     return mine.size() + built.size() + text.size()
 }
 

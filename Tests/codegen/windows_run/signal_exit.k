@@ -7,7 +7,7 @@ import std::io::println
 fn main() -> i32 {
     println("before")
     var m = "sig"
-    __builtin_signal(m.data(), m.size(), SIGNAL::SIGSEGV)
+    __builtin_signal(m.data(), m.size(), SignalNumber::SIGSEGV)
 }
 
 // --- lit wiring ---

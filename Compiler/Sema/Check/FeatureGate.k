@@ -145,7 +145,6 @@ import AST::Node::Expressions::{
     AnonInitializerExpr,
     AttributedExpr,
     CallExpr,
-    CastMode,
     ClosureExpr,
     ListLiteralExpr,
     NamedInitializerExpr,
@@ -153,7 +152,6 @@ import AST::Node::Expressions::{
     SpawnExpr,
     SubscriptExpr,
     ThreadExpr,
-    TypeCastExpr,
 }
 import AST::Node::PrimaryExpressions::{
     BooleanLiteralExpr,
@@ -935,15 +933,6 @@ pub class FeatureGateCheck derives RecursiveASTVisitor<FeatureGateCheck> {
 
     fn visit_class_decl(self, n: *ClassDecl) -> bool {
         self._no_runtime_shape(n, n->name)
-        return true
-    }
-
-    /// `buf as view S`: typed `(*S)?`; its bounds check is not lowered.
-    fn visit_type_cast_expr(self, n: *TypeCastExpr) -> bool {
-        if n->mode == CastMode::View && !n->is_poisoned() {
-            self._gate(n->range, "'as view'")
-        }
-
         return true
     }
 

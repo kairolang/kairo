@@ -73,7 +73,6 @@ import AST::DeclFacts::{
     decl_is_instance,
     decl_stored_fields,
     peel_ref,
-    record_keeps_unset,
     representative,
 }
 import AST::LangItems::PreambleHelper
@@ -99,7 +98,6 @@ import AST::Node::Casting::{
 import AST::Node::Declarations::{
     ClassDecl,
     FieldDecl,
-    FieldFold,
     FunctionDecl,
     ParamDecl,
     StructDecl,
@@ -113,17 +111,22 @@ import AST::Node::Expressions::{
     CallExpr,
     CastMode,
     ClosureExpr,
+    IfExpr,
     InitField,
     InitListExpr,
     ListLiteralExpr,
+    MatchExpr,
     NamedInitializerExpr,
     ParenExpr,
     SizeOfExpr,
     StmtExpr,
     SubscriptExpr,
+    TryCatchExpr,
     UnaryOperatorExpr,
     UnsafeExpr,
     raw_ordered,
+    set_in_braces,
+    set_values_apart,
 }
 import AST::Node::PrimaryExpressions::{
     ChainExpr,
@@ -138,6 +141,7 @@ import AST::Node::Types::{
     CXXRValueRefType,
     FixedArrayType,
     FunctionPointerType,
+    GenericParamType,
     PointerType,
 }
 import AST::Visitor::ASTWriter::{
@@ -156,19 +160,25 @@ import AST::ZeroSized::{
     zst_verdict,
 }
 import Codegen::Spell::Spell::Speller
+import Diagnostic::Code::DiagCode
+import Diagnostic::Registry::DiagID
 import Location::SourceRange::SourceRange
 import Optimize::EnumLayout::EnumLayoutQuery
 import Sema::Check::ClassLifecycle::{
     LifecycleTri,
+    cannot_move,
     lifecycle_of,
+    never_moves,
 }
 import Sema::Check::ControlFlowAnalysis::leaves_or_suspends
 import Sema::Lower::LowerStep::LowerStep
 import Sema::Lower::LowerSynth::LowerSynth
+import Sema::Lower::Sequence::moved_place
 import Sema::SemaContext::{
     SemaContext,
     SemaPhase,
 }
+import Sema::Type::Substitution::Substitution
 import Sema::Type::TypeUtil::TypeUtil
 import Support::NullAddr::is_null_addr
 import Token::TokenKind::TokenKind
@@ -178,14 +188,20 @@ import Token::TokenKind::TokenKind
 /// literal's backing array, a closure. A nested initializer's field values
 /// are built in place, and a block's locals end with the block, so neither
 /// counts.
-class TempScan derives RecursiveASTVisitor<TempScan> {
+pub class TempScan derives RecursiveASTVisitor<TempScan> {
     pub var  found:  bool        = false
     priv var _synth: *LowerSynth
+    /// A value whose instance decides what it is counts (instance_object).
+    priv var _generic: bool
     /// The values built in place: the root, and what stands for it.
     priv var _placed: [*Expr]
+    /// What a block that is not built in place comes to: that object alone is
+    /// left out, not one an arm in it makes.
+    priv var _excused: [*Expr]
 
-    fn TempScan(self, synth: *LowerSynth) {
-        self._synth = synth
+    fn TempScan(self, synth: *LowerSynth, generic: bool) {
+        self._synth   = synth
+        self._generic = generic
     }
 
     pub fn holds(self, root: *Expr) -> bool {
@@ -207,14 +223,16 @@ class TempScan derives RecursiveASTVisitor<TempScan> {
     }
 
     fn visit_expr(self, n: *Expr) -> bool {
-        for var i: usize = 0; i < self._placed.size(); ++i {
-            if self._placed[i] == n {
-                return true
-            }
+        if TempScan::_has(self._placed, n) || TempScan::_has(self._excused, n) {
+            return true
         }
 
+        // a `T?` holds its `T`
+        var tu  = TypeUtil(self._synth->sc)
+        var *c? = canon_unqual(tu.strip_nullables(n->type_))
         if n->value_category == Expr::ValueCategory::RValue
-            && self._synth->is_class_value(canon_unqual(n->type_)) {
+            && (self._synth->is_class_value(c)
+                || self._generic && self._synth->instance_object(c)) {
             return self._hit()
         }
 
@@ -231,29 +249,52 @@ class TempScan derives RecursiveASTVisitor<TempScan> {
         return true
     }
 
-    /// `inner` is the value of `n`: in place when `n` is.
-    priv fn _pass(self, n: *Expr, inner: *Expr?) {
-        for var i: usize = 0; i < self._placed.size(); ++i {
-            if self._placed[i] == n {
-                self._place(inner)
-                return
+    /// The arm taken is the object the conditional makes.
+    fn visit_if_expr(self, n: *IfExpr) -> bool {
+        if TempScan::_has(self._placed, n) {
+            self._place(n->then_expr)
+            self._place(n->else_expr)
+            for var i: usize = 0; i < n->else_ifs.size(); ++i {
+                self._place(n->else_ifs.get(i)->body)
             }
+        }
+
+        return true
+    }
+
+    /// `inner` is the value of `n`, or of a field of it: in place, or left out,
+    /// when `n` is.
+    priv fn _pass(self, n: *Expr, inner: *Expr?) {
+        if TempScan::_has(self._placed, n) {
+            self._place(inner)
+        } else if inner != &null && TempScan::_has(self._excused, n) {
+            self._excused.push(unwrap!(inner))
         }
     }
 
+    priv static fn _has(const list: [*Expr], e: *Expr) -> bool {
+        for var i: usize = 0; i < list.size(); ++i {
+            if list[i] == e {
+                return true
+            }
+        }
+
+        return false
+    }
+
     fn visit_named_initializer_expr(self, n: *NamedInitializerExpr) -> bool {
-        self._place_fields(n->fields)
+        self._pass_fields(n, n->fields)
         return true
     }
 
     fn visit_anon_initializer_expr(self, n: *AnonInitializerExpr) -> bool {
-        self._place_fields(n->fields)
+        self._pass_fields(n, n->fields)
         return true
     }
 
-    priv fn _place_fields(self, fields: FrozenList<InitField>) {
+    priv fn _pass_fields(self, n: *Expr, fields: FrozenList<InitField>) {
         for var i: usize = 0; i < fields.size(); ++i {
-            self._place(fields.get(i)->value)
+            self._pass(n, fields.get(i)->value)
         }
     }
 
@@ -286,6 +327,15 @@ class TempScan derives RecursiveASTVisitor<TempScan> {
         )
     }
 
+    /// Each is lowered to a block, whose temporaries end inside it.
+    fn traverse_try_catch_expr(self, n: *TryCatchExpr) -> *TryCatchExpr {
+        return n
+    }
+
+    fn traverse_match_expr(self, n: *MatchExpr) -> *MatchExpr {
+        return n
+    }
+
     fn traverse_stmt_expr(self, n: *StmtExpr) -> *StmtExpr {
         var k = n->body->body.size()
         var *last? = if (k > 0) => (dyn_cast_if_present<ExpressionStmt>(
@@ -293,7 +343,12 @@ class TempScan derives RecursiveASTVisitor<TempScan> {
                      ))
                      else => &null
         if last != &null {
-            self._place(last->expr)
+            if TempScan::_has(self._placed, n) {
+                self._place(last->expr)
+            } else {
+                self._excused.push(last->expr)
+            }
+
             self.dispatch_expr(last->expr)
         }
 
@@ -615,22 +670,31 @@ pub class ZstLowering derives ASTWriter<ZstLowering> {
     /// The values of `fields`, record initializer `n`'s, deferred where a
     /// constructor or a wrapper takes them, in place.
     ///
-    /// Through the memberwise constructor it is every value or none: one
-    /// left where it is written runs before every deferred one, whatever
-    /// the declared order. A constant, and a place read when the field is
-    /// built, have no order and stay as they are. None too when it could not
-    /// tell: no class value to build in place, and no default left to run
-    /// between the written ones.
+    /// Through the memberwise constructor it is every value, or those from
+    /// the first that cannot be moved on (_defer_pinned): one left where it is
+    /// written runs before every deferred one, whatever the declared order.
+    /// A constant, and a place read when the field is built, have no order
+    /// and stay as they are. None too when it could not tell: no class value
+    /// to build in place, and no default left to run between the written ones.
     ///
     /// shortcut: a record with dependent fields keeps its values where they
-    /// are written, defer them once a generic record's members are lowered
-    /// per instance
+    /// are written, but for one that cannot be moved (_defer_pinned); defer
+    /// them all once a generic record's members are lowered per instance
+    ///
+    /// shortcut: beside a field that cannot move, a temporary of type `T` in
+    /// another value ends with that value, hold it ahead of the statement
+    /// once SequenceLowering knows which values are deferred
     priv fn _defer_fields(self, n: *Expr, fields: FrozenList<InitField>) {
-        if n->is_poisoned()
-            || fields.size() == 0
-            || n->type_ == &null
-            || unwrap!(n->type_)->is_dependent()
-            || unwrap!(n->type_)->is_instantiation_dependent() {
+        if n->is_poisoned() || fields.size() == 0 || n->type_ == &null {
+            return
+        }
+
+        if Speller::dependent_record(n->type_) != &null {
+            self._defer_generic(n, fields)
+            return
+        }
+
+        if unwrap!(n->type_)->is_dependent() || unwrap!(n->type_)->is_instantiation_dependent() {
             return
         }
 
@@ -639,7 +703,7 @@ pub class ZstLowering derives ASTWriter<ZstLowering> {
             return
         }
 
-        var *layout? = Speller::layout_of(rt->decl, self.sc->instances)
+        var *layout? = Speller::checked_layout(unwrap!(rt), self.sc->instances)
         if (!isa_and_present<StructDecl>(layout)) && !isa_and_present<ClassDecl>(layout) {
             return
         }
@@ -653,7 +717,7 @@ pub class ZstLowering derives ASTWriter<ZstLowering> {
         // Built in the order written, each value is already evaluated where
         // its field is: there too only a wrapper takes one.
         var raw = raw_ordered(n)
-        if raw || !self.tu.declares_ctor(unwrap!(layout)) && !record_keeps_unset(layout) {
+        if raw || !Speller::braces_call(layout) {
             for var i: usize = 0; i < fields.size(); ++i {
                 var *fd = declared[at[i]]
                 var *f  = fields.get(i)
@@ -669,6 +733,15 @@ pub class ZstLowering derives ASTWriter<ZstLowering> {
             return
         }
 
+        // a value that cannot move is built nowhere but in its field
+        var moves = true
+        for var i: usize = 0; moves && i < at.size(); ++i {
+            moves = !cannot_move(
+                self.sc,
+                self._object_type(declared[at[i]]->type_),
+            )
+        }
+
         var need = false
         var any  = false
         for var i: usize = 0; i < fields.size(); ++i {
@@ -677,11 +750,21 @@ pub class ZstLowering derives ASTWriter<ZstLowering> {
                 return
             }
 
-            if self._orderless(unwrap!(v)) {
+            if LowerSynth::orderless(unwrap!(v)) {
                 continue
             }
 
-            if !self._deferrable(unwrap!(v), declared[at[i]]->type_) {
+            if !self._deferrable(unwrap!(v), declared[at[i]]->type_, moves) {
+                self._defer_pinned(
+                    n,
+                    fields,
+                    at,
+                    self._slot_types(unwrap!(rt), unwrap!(layout)),
+                    false,
+                    false,
+                    false,
+                )
+
                 return
             }
 
@@ -690,7 +773,7 @@ pub class ZstLowering derives ASTWriter<ZstLowering> {
         }
 
         for var j: usize = 0; any && !need && j < declared.size(); ++j {
-            need = !(j in at) && self._default_runs(declared[j])
+            need = !(j in at) && self.synth.default_runs(declared[j])
         }
 
         if !any || !need {
@@ -699,10 +782,286 @@ pub class ZstLowering derives ASTWriter<ZstLowering> {
 
         for var i: usize = 0; i < fields.size(); ++i {
             var *f = fields.get(i)
-            if !self._orderless(unwrap!(f->value)) {
-                f->value = self._defer(unwrap!(f->value), declared[at[i]]->type_)
+            if !LowerSynth::orderless(unwrap!(f->value)) {
+                f->value = self._defer(
+                    unwrap!(f->value),
+                    declared[at[i]]->type_,
+                )
             }
         }
+    }
+
+    /// The type each stored field of `layout`, the declaration that serves
+    /// record `rt`, has in `rt`.
+    priv fn _slot_types(self, rt: *RecordType, layout: *Decl) -> [*Type?] {
+        var out: [*Type?]
+        var sub           = Substitution(self.sc)
+        sub.bind_from_record(rt)
+        var fs = decl_stored_fields(layout)
+        for var i: usize = 0; i < fs.size(); ++i {
+            var *t? = fs[i]->type_
+            if t != &null
+                && (unwrap!(t)->is_dependent() || unwrap!(t)->is_instantiation_dependent()) {
+                t = sub.substitute(self._slot_type(t))
+            }
+
+            out.push(t)
+        }
+
+        return out
+    }
+
+    /// _defer_pinned for a generic record, where a declaration that can serve
+    /// an instance builds braces through its memberwise constructor.
+    /// SequenceLowering::_order_fields left in place only values every
+    /// declaration stores in the order written, so the deferred ones run in it
+    /// whichever serves.
+    priv fn _defer_generic(self, n: *Expr, fields: FrozenList<InitField>) {
+        var *rt              = unwrap!(Speller::dependent_record(n->type_))
+        var *layout?         = Speller::checked_layout(rt, self.sc->instances)
+        var ask              = Speller::braces_ask(rt, self.sc->instances)
+        var at:      [usize]
+        if raw_ordered(n) || !self.synth.declared_positions(n, fields, &at) {
+            return
+        }
+
+        if layout != &null && self._apart(fields, at, self._slot_types(rt, unwrap!(layout))) {
+            set_values_apart(n)
+        }
+
+        if !ask && !Speller::braces_call(layout) {
+            return
+        }
+
+        // no memberwise constructor takes such an array's elements one by one
+        var stored = decl_stored_fields(layout)
+        for var i: usize = 0; ask && i < at.size(); ++i {
+            if Speller::param_array_field(stored[at[i]]) {
+                set_in_braces(n, false)
+                return
+            }
+        }
+
+        var ds    = Speller::serving(rt, self.sc->instances)
+        var whole = false
+        for var i: usize = 0; i < ds.size(); ++i {
+            whole = whole || ask && !Speller::braces_call(ds[i])
+        }
+
+        // every declaration's own positions, one list of them after another
+        var from: [*Decl]
+        var all           = at.copy()
+        from.push(unwrap!(layout))
+        self.synth.spec_positions(n, fields, &all, &from)
+        var runs = false
+        for var i: usize = 0; i < from.size(); ++i {
+            runs = runs || self.synth.default_ahead(from[i], fields, all, i * at.size()) != &null
+        }
+
+        self._defer_pinned(
+            n,
+            fields,
+            at,
+            self._slot_types(rt, unwrap!(layout)),
+            whole,
+            runs,
+            ask && !Speller::braces_call(layout),
+        )
+    }
+
+    /// `fields` have a `[x; N]`, and every value of theirs could stand in a function
+    /// of its own (_deferrable): Expressions::values_apart. `at` and `types` as in
+    /// _defer_pinned.
+    priv fn _apart(self,
+                   fields:      FrozenList<InitField>,
+                   const at:    [usize],
+                   const types: [*Type?]) -> bool {
+        var any = false
+        for var i: usize = 0; i < fields.size(); ++i {
+            any = any || ZstLowering::_repeats(fields.get(i)->value)
+        }
+
+        for var i: usize = 0; any && i < fields.size(); ++i {
+            var *v? = fields.get(i)->value
+            any = v != &null && self._deferrable(unwrap!(v), types[at[i]], true)
+        }
+
+        return any
+    }
+
+    /// `v` is an array literal `[x; N]` of more than one element, or has one.
+    priv static fn _repeats(v: *Expr?) -> bool {
+        var *il? = dyn_cast_if_present<InitListExpr>(v)
+        if il == &null {
+            return false
+        }
+
+        var any = il->repeat && il->repeat_n > 1
+        for var i: usize = 0; !any && i < il->elements.size(); ++i {
+            any = ZstLowering::_repeats(il->elements[i])
+        }
+
+        return any
+    }
+
+    /// The values of `fields` from the first that cannot be moved on,
+    /// deferred, `at` each one's place among the fields its class stores and
+    /// `types` those fields' types: they run after those before them, in the
+    /// order the class stores their fields. One that means something else in
+    /// a function of its own (_deferrable) would run ahead of the others where
+    /// it is written: an error, or with `braces` left to the instances whose
+    /// class is an aggregate (Expressions::in_braces), which build every field
+    /// in place, in order. The use that makes any other instance is refused
+    /// (ExtentInstanceCheck), but for one _serves_unset holds for.
+    ///
+    /// It starts sooner with `braces`, or when all of them can be deferred:
+    /// with `runs`, a default left out has its turn ahead of one of them, at the
+    /// first that has an order; with `whole`, a class that serves is an
+    /// aggregate, at the first that makes a class object, moves or reads one, or
+    /// has a type only the instance knows, which an aggregate's braces build in
+    /// place.
+    priv fn _defer_pinned(self,
+                          n:           *Expr,
+                          fields:      FrozenList<InitField>,
+                          const at:    [usize],
+                          const types: [*Type?],
+                          whole:       bool,
+                          runs:        bool,
+                          braces:      bool) {
+        // where the instance picks the class, storage ahead of the statement
+        // holds such an object (SequenceLowering::writes_block)
+        var open  = runs && !Speller::braces_ask(n->type_, self.sc->instances)
+        var first = usize::MAX
+        var pin   = usize::MAX
+        for var i: usize = 0; i < fields.size(); ++i {
+            var *v? = fields.get(i)->value
+            if v == &null || at[i] >= first {
+                continue
+            }
+
+            if self._pinned(v)
+                || whole
+                    && (self._builds_class(v) || self._moves(v) || self._open_value(v) || self._reads_class(v))
+                || runs && !LowerSynth::orderless(unwrap!(v)) {
+                first = at[i]
+                pin   = i
+            }
+        }
+
+        if pin == usize::MAX {
+            return
+        }
+
+        for var i: usize = 0; i < fields.size(); ++i {
+            var *v? = fields.get(i)->value
+            if at[i] >= first
+                && v != &null
+                && !LowerSynth::orderless(unwrap!(v))
+                && !self._deferrable(unwrap!(v), types[at[i]], open) {
+                if braces {
+                    set_in_braces(n, self._serves_unset(n, fields))
+                } else if whole || runs {
+                    self._defer_pinned(
+                        n,
+                        fields,
+                        at,
+                        types,
+                        false,
+                        false,
+                        false,
+                    )
+                } else {
+                    self._report_in_place(
+                        n,
+                        unwrap!(v),
+                        unwrap!(fields.get(pin)->value),
+                    )
+                }
+
+                return
+            }
+        }
+
+        for var i: usize = 0; i < fields.size(); ++i {
+            var *f = fields.get(i)
+            if at[i] >= first && f->value != &null && !LowerSynth::orderless(unwrap!(f->value)) {
+                f->value = self._defer(unwrap!(f->value), types[at[i]])
+            }
+        }
+    }
+
+    /// Braces `n` can assign `fields` to an object whose class keeps a field
+    /// unset, where such a class serves an instance: no value leaves the closure
+    /// that asks the class.
+    priv fn _serves_unset(self, n: *Expr, fields: FrozenList<InitField>) -> bool {
+        for var i: usize = 0; i < fields.size(); ++i {
+            if leaves_or_suspends(self.sc, fields.get(i)->value) {
+                return false
+            }
+        }
+
+        return Speller::dependent_unset(n->type_, self.sc->instances)
+    }
+
+    /// Initializer `n` hands its values to a constructor, and `v` has to be
+    /// evaluated inside it but cannot be (_deferrable). `pin`, `v` or a value
+    /// before it, is the one no reference can hand over: it cannot be moved.
+    priv fn _report_in_place(self, n: *Expr, v: *Expr, pin: *Expr) {
+        if v->is_poisoned() || pin->is_poisoned() {
+            return
+        }
+
+        var out = leaves_or_suspends(self.sc, v)
+        var b = self.sc->diag->report(
+            DiagID::SC116E,
+            v->range.start,
+            if (out) => ("a value that leaves the function or a loop, or waits, is not yet supported in braces that build a field in place inside a constructor")
+            else => "a value that uses a temporary, or has a type only the instance knows, is not yet supported in braces that build a field in place inside a constructor",
+        )
+
+        b.first(v->range)
+        b.note(
+            DiagCode(DiagID::SC116N),
+            pin->range.start,
+            if (v == pin) => ("its type can be neither copied nor moved, so the constructor evaluates it where the field is; compute what it is built from in a local first")
+            else => "this value's type can be neither copied nor moved, so the constructor evaluates it where the field is, and every value that runs after it too; compute the other value in a local first",
+        )->child_first(pin->range)
+        b.emit()
+        n->poison()
+    }
+
+    /// `v`, or an element of an array literal `v`, makes an object that cannot
+    /// be moved.
+    priv fn _pinned(self, v: *Expr?) -> bool {
+        var *il? = dyn_cast_if_present<InitListExpr>(v)
+        if il != &null {
+            for var i: usize = 0; i < il->elements.size(); ++i {
+                if self._pinned(il->elements[i]) {
+                    return true
+                }
+            }
+
+            return false
+        }
+
+        return v != &null && !v->is_lvalue() && never_moves(self.sc, v->type_)
+    }
+
+    /// `v` makes an object of a type only the instance knows.
+    priv fn _open_value(self, v: *Expr?) -> bool {
+        return v != &null
+            && !v->is_lvalue()
+            && v->type_ != &null
+            && unwrap!(v->type_)->is_dependent()
+    }
+
+    /// `v` is a place that holds a class object or a value of a type only the
+    /// instance knows.
+    priv fn _reads_class(self, v: *Expr?) -> bool {
+        return v != &null
+            && v->is_lvalue()
+            && v->type_ != &null
+            && (unwrap!(v->type_)->is_dependent() || self.synth.is_class_value(canon_unqual(v->type_)))
     }
 
     /// The canonical type of the object a field declared `t` is.
@@ -714,10 +1073,14 @@ pub class ZstLowering derives ASTWriter<ZstLowering> {
         return canon_unqual(t->canonical)
     }
 
-    /// `v` is the same value wherever it is evaluated, or a place the
-    /// constructor reads where it builds the field.
-    priv fn _orderless(self, v: *Expr) -> bool {
-        return LowerSynth::constant_value(v) || v->is_lvalue() && LowerSynth::pure(v)
+    /// _slot_type, and of an array its elements'.
+    priv fn _object_type(self, t: *Type?) -> *Type? {
+        var c = self._slot_type(t)
+        while isa_and_present<FixedArrayType>(c) {
+            c = canon_unqual(cast<FixedArrayType>(unwrap!(c))->element)
+        }
+
+        return c
     }
 
     /// `v`, or an element of an array literal `v`, makes a class object.
@@ -736,34 +1099,37 @@ pub class ZstLowering derives ASTWriter<ZstLowering> {
         return v != &null && !v->is_lvalue() && self.synth.is_class_value(canon_unqual(v->type_))
     }
 
-    /// Building `f` from its default can run code.
-    priv fn _default_runs(self, f: *FieldDecl?) -> bool {
-        if f == &null || f->is_static() || f->is_eval() {
-            return false
+    /// `v`, or an element of an array literal `v`, is a move of a place.
+    priv fn _moves(self, v: *Expr?) -> bool {
+        var *il? = dyn_cast_if_present<InitListExpr>(v)
+        if il == &null {
+            var *x? = self.tu.strip_parens(v)
+            return x != &null && moved_place(unwrap!(x)) != &null
         }
 
-        if f->init_fold == FieldFold::Thunk || f->init_fold == FieldFold::Elems {
-            return true
+        for var i: usize = 0; i < il->elements.size(); ++i {
+            if self._moves(il->elements[i]) {
+                return true
+            }
         }
 
-        var c = self._slot_type(f->type_)
-        while isa_and_present<FixedArrayType>(c) {
-            c = canon_unqual(cast<FixedArrayType>(unwrap!(c))->element)
-        }
-
-        return self.synth.is_class_value(c)
+        return false
     }
 
     /// `v`, the value of a field of type `t`, means the same evaluated in
     /// a function of its own that returns it: control does not leave it, and
     /// it makes no object the rest of the statement could see. An array is
-    /// its elements, as no function returns one.
-    priv fn _deferrable(self, v: *Expr, t: *Type?) -> bool {
-        if t == &null
-            || v->is_poisoned()
-            || unwrap!(t)->is_dependent()
-            || v->type_ == &null
-            || unwrap!(v->type_)->is_dependent() {
+    /// its elements, as no function returns one. A type only the instance
+    /// knows is a class's or a parameter itself, and the value's own: what a
+    /// conversion makes of it is not known here. With `generic`, an object only
+    /// an instance makes counts too.
+    priv fn _deferrable(self, v: *Expr, t: *Type?, generic: bool = false) -> bool {
+        if t == &null || v->is_poisoned() || v->type_ == &null {
+            return false
+        }
+
+        var open = unwrap!(v->type_)->is_dependent()
+        if open != unwrap!(t)->is_dependent() {
             return false
         }
 
@@ -776,7 +1142,7 @@ pub class ZstLowering derives ASTWriter<ZstLowering> {
             }
 
             for var i: usize = 0; i < il->elements.size(); ++i {
-                if !self._deferrable(il->elements[i], a->element) {
+                if !self._deferrable(il->elements[i], a->element, generic) {
                     return false
                 }
             }
@@ -785,6 +1151,9 @@ pub class ZstLowering derives ASTWriter<ZstLowering> {
         }
 
         if c == &null
+            || open
+                && (canon_unqual(peel_ref(canon_unqual(v->type_))) != c
+                    || !isa<RecordType>(c) && !isa<GenericParamType>(c))
             || isa<CXXLValueRefType>(c)
             || isa<CXXRValueRefType>(c)
             || isa<FunctionPointerType>(c)
@@ -792,12 +1161,13 @@ pub class ZstLowering derives ASTWriter<ZstLowering> {
             return false
         }
 
-        var scan = TempScan(&self.synth)
+        var scan = TempScan(&self.synth, generic)
         return !scan.holds(v)
     }
 
     /// `v` deferred (_deferrable held): an array literal's every element,
-    /// anything else as a whole, once.
+    /// anything else as a whole, once. A number keeps its own type
+    /// (Speller::number_slot).
     priv fn _defer(self, v: *Expr, t: *Type?) -> *Expr {
         if isa<UnaryOperatorExpr>(v) && cast<UnaryOperatorExpr>(v)->deferred {
             return v
@@ -823,8 +1193,8 @@ pub class ZstLowering derives ASTWriter<ZstLowering> {
             UnaryOperatorExpr::Fix::Prefix,
         )
 
-        u->deferred       = true
-        u->type_          = c
+        u->deferred = true
+        u->type_ = if (Speller::number_slot(v->type_, c)) => (v->type_) else => c
         u->value_category = Expr::ValueCategory::RValue
         return u
     }

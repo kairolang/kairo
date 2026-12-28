@@ -1,8 +1,8 @@
-// An f-string hole calls the record's `repr()` (or its `op as` to string) on
-// the value, as `x.repr()` would: on a const value a conversion whose `self`
-// is not const is SC063E at the hole, with a note at the method, whether the
-// method is the record's own or an extension's. A `const self` one, and a
-// mutable value, format through it. `{x:?}` never reads `op as`, so a const
+// An f-string hole prints a value through the interface `Repr`, else through
+// `ToString`: a `repr` or an `op as` to string whose `self` is not const does
+// not fit it, which is SC162E at the hole, with a note at the method, whether
+// the method is the record's own or an extension's, and whether the value is
+// const or not. A `const self` one formats through it. `{x:?}` never reads `op as`, so a const
 // value with only a mutable `op as` prints its address there.
 // RUN: { %kairo %s --type-check-only 2>&1 || true; } | %FileCheck %s --implicit-check-not=error
 
@@ -13,7 +13,7 @@ class OwnRepr {
         self.v = v
     }
 
-    // CHECK-DAG: fstring_const_repr.k:[[@LINE+1]]:{{[0-9]+}}: note [I900N]: candidate not viable: 'repr' is not const; it cannot be called on a const object
+    // CHECK-DAG: fstring_const_repr.k:[[@LINE+1]]:{{[0-9]+}}: note [I900N]: 'repr' is declared here, with a signature other than the requirement's
     pub fn repr(self) -> string = "own"
 }
 
@@ -26,7 +26,7 @@ class ExtRepr {
 }
 
 extend ExtRepr {
-    // CHECK-DAG: fstring_const_repr.k:[[@LINE+1]]:{{[0-9]+}}: note [I900N]: candidate not viable: 'repr' is not const; it cannot be called on a const object
+    // CHECK-DAG: fstring_const_repr.k:[[@LINE+1]]:{{[0-9]+}}: note [I900N]: 'repr' is declared here, with a signature other than the requirement's
     pub fn repr(self) -> string = "ext"
 }
 
@@ -37,7 +37,7 @@ class MutConv {
         self.v = v
     }
 
-    // CHECK-DAG: fstring_const_repr.k:[[@LINE+1]]:{{[0-9]+}}: note [I900N]: candidate not viable: 'op as' is not const; it cannot be called on a const object
+    // CHECK-DAG: fstring_const_repr.k:[[@LINE+1]]:{{[0-9]+}}: note [I900N]: 'op as' is declared here, with a signature other than the requirement's
     pub fn op as(self) -> string = "conv"
 }
 
@@ -55,11 +55,11 @@ fn bad() -> string {
     const a = OwnRepr(1)
     const b = ExtRepr(2)
     const c = MutConv(3)
-    // CHECK-DAG: fstring_const_repr.k:[[@LINE+1]]:{{[0-9]+}}: error [SC063E]: no matching overload for call to 'repr'
+    // CHECK-DAG: fstring_const_repr.k:[[@LINE+1]]:{{[0-9]+}}: error [SC162E]: 'OwnRepr' does not conform to 'Repr': no member 'repr' with the requirement's signature
     var s = f"{a}"
-    // CHECK-DAG: fstring_const_repr.k:[[@LINE+1]]:{{[0-9]+}}: error [SC063E]: no matching overload for call to 'repr'
+    // CHECK-DAG: fstring_const_repr.k:[[@LINE+1]]:{{[0-9]+}}: error [SC162E]: 'ExtRepr' does not conform to 'Repr': no member 'repr' with the requirement's signature
     s += f"{b}"
-    // CHECK-DAG: fstring_const_repr.k:[[@LINE+1]]:{{[0-9]+}}: error [SC063E]: no matching overload for call to 'op as'
+    // CHECK-DAG: fstring_const_repr.k:[[@LINE+1]]:{{[0-9]+}}: error [SC162E]: 'MutConv' does not conform to 'ToString': no member 'op as' with the requirement's signature
     s += f"{c}"
     return s
 }
@@ -69,5 +69,7 @@ fn good() -> string {
     var e   = OwnRepr(5)
     var f   = ExtRepr(6)
     const g = MutConv(7)
+    // CHECK-DAG: fstring_const_repr.k:[[@LINE+2]]:{{[0-9]+}}: error [SC162E]: 'OwnRepr' does not conform to 'Repr': no member 'repr' with the requirement's signature
+    // CHECK-DAG: fstring_const_repr.k:[[@LINE+1]]:{{[0-9]+}}: error [SC162E]: 'ExtRepr' does not conform to 'Repr': no member 'repr' with the requirement's signature
     return f"{d}{e}{f}{g:?}"
 }

@@ -6,6 +6,7 @@
     fat_tool.py mtype -i IMAGE ::/PATH               print a file (mtools' mtype)
     fat_tool.py mdir -/ -b -i IMAGE ::/              every path, one a line, as ::/a/b (mtools' mdir)
     fat_tool.py disk OUT [--gpt [--bad-primary]] [--boot FILE] [--stage FILE@LBA] [--part IMAGE@LBA[:active]]...
+    fat_tool.py seed IMAGE EFI [NAME]...             a UEFI boot volume with files of no creation date
     fat_tool.py extract DISK LBA COUNT OUT           copy COUNT sectors at LBA out of a disk
     fat_tool.py peek DISK LBA                        the first 8 bytes of a sector, in hex
     fat_tool.py kernel ELF DISK [--hdb DISK2] [--ahci] [--until TEXT]  boot a Multiboot kernel with DISK on the IDE bus
@@ -424,6 +425,45 @@ def disk(argv):
         f.write(img)
 
 
+def seed(path, efi, names):
+    """A UEFI boot volume on a new FAT16 image: `efi` as EFI/BOOT/BOOTX64.EFI and each NAME as a
+    root file holding its name. No entry has a creation date, as some devices write them."""
+    v = Volume(path)
+    img = bytearray(v.img)
+    free = [2]
+
+    def at(c):
+        return (v.data + (c - 2) * v.spc) * v.bps
+
+    def store(data):
+        first, n = free[0], max(1, (len(data) + v.cbytes - 1) // v.cbytes)
+        free[0] += n
+        for c in range(first, first + n):
+            for f in range(v.nfats):
+                struct.pack_into("<H", img, (v.rsvd + f * v.fsize) * v.bps + c * 2,
+                                 c + 1 if c + 1 < first + n else 0xFFFF)
+        img[at(first):at(first) + len(data)] = data
+        return first
+
+    def entry(off, name, attr, clus, size=0):
+        struct.pack_into("<11sB2xHHHHHHHI", img, off, name.ljust(11).encode(), attr,
+                         0, 0, 0x5A21, 0, 0x6000, 0x5A21, clus, size)
+
+    top, boot = store(b""), store(b"")
+    program = open(efi, "rb").read()
+    root = (v.rsvd + v.nfats * v.fsize) * v.bps
+    entry(root, "EFI", 0x10, top)
+    for d, parent in ((top, 0), (boot, top)):
+        entry(at(d), ".", 0x10, d)
+        entry(at(d) + 32, "..", 0x10, parent)
+    entry(at(top) + 64, "BOOT", 0x10, boot)
+    entry(at(boot) + 64, "BOOTX64 EFI", 0x20, store(program), len(program))
+    for i, name in enumerate(names, 1):
+        entry(root + 32 * i, name, 0x20, store(name.encode()), len(name))
+    with open(path, "wb") as f:
+        f.write(img)
+
+
 def extract(src, lba, count, out):
     with open(src, "rb") as f:
         f.seek(lba * SECTOR)
@@ -530,6 +570,8 @@ def main(argv):
         mdir(rest[rest.index("-i") + 1])
     elif cmd == "disk":
         disk(rest)
+    elif cmd == "seed":
+        seed(rest[0], rest[1], rest[2:])
     elif cmd == "extract":
         extract(rest[0], int(rest[1]), int(rest[2]), rest[3])
     elif cmd == "peek":

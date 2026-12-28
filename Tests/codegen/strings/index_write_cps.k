@@ -24,7 +24,7 @@ fn main() -> i32 {
     var u = "xy"
     u += s                            // literal += heap
     s += "z€"                         // heap += literal
-    s.push_str("ñandú"[0..3])         // a non-ASCII view: "ña"
+    s.push_string("ñandú"[0..3])         // a non-ASCII view: "ña"
     if (u.codepoints() == 6) && (s.codepoints() == 8) { r += 64 }
     var v = s[1..6]                   // "€bc": a view, two of it ASCII
     if (v.codepoints() == 3) && v.is_view() { r += 128 }

@@ -40,8 +40,9 @@
 ///     string instance's hold is a borrow too. A string bound after that
 ///     point is not in the bound; the buffer grows for it. A record
 ///     temporary a string hole reads through a pointer
-///     (`*make().text_ptr()`) is bound into the block ahead of the hole, so
-///     it lives until `finish()` like any temporary of a full expression.
+///     (`*make().text_ptr()`) is bound into the block ahead of the hole.
+///     SequenceLowering keeps it, like every temporary a hole makes, to the
+///     end of the statement the f-string stands in.
 ///
 ///   \par Writing into a buffer
 ///     `b.write(f"...")` (FmtBuf::write, `b` a FmtBuf or a pointer to one)
@@ -79,7 +80,8 @@
 ///     a `T`, or a member result through a `: type` parameter) is bound by
 ///     forwarding reference and put by `::__kairo_fmt_put(buf, arg, name,
 ///     len, 0)` (CallExpr::fmt_dyn), the preamble template that picks the
-///     put at each instance. Every one is first held, in source order, by
+///     put at each instance. A concrete struct or enum goes the same way,
+///     so its text is written in one place. Every one is first held, in source order, by
 ///     `::__kairo_fmt_put(e, tag)` (_deferred_hold), which binds per
 ///     instance what the concrete hole would have: a copy, a borrowed
 ///     string, a `repr()` or `op as` string called at its turn, a record.
@@ -104,19 +106,28 @@ ffi "c++" import "Native/Types.hh"
 ffi "c++" import "vector"
 
 import AST::ASTSupport::FrozenList
+import AST::Context::InstantiationRegistry::ConformanceRow
+import AST::DeclFacts::{
+    decl_extension_of,
+    decl_generic_params,
+}
 import AST::ExprFacts::callee_decl
 import AST::Kind::ExprKind::to_string
 import AST::LangItems::{
+    FMT_DEBUG,
+    FMT_SHIFT_FLAGS,
     FormatKind,
     LangMembers,
     LowerTargets,
     WellKnownType,
     fmt_spec_base,
     fmt_spec_fill,
+    fmt_spec_flags,
     fmt_spec_prec1,
     fmt_spec_width,
     to_string,
 }
+import AST::Mixin::Annotation::VisibilityKind
 import AST::Node::Base::{
     Decl,
     Expr,
@@ -165,6 +176,7 @@ import Sema::Check::EffectPropagation::panic_home
 import Sema::Lower::LowerStep::LowerStep
 import Sema::Lower::LowerSynth::LowerSynth
 import Sema::Lower::Sequence::SeqPlan
+import Sema::Resolve::AccessCheck::AccessCheck
 import Sema::SemaContext::{
     SemaContext,
     SemaPhase,
@@ -599,7 +611,10 @@ pub class FStringLowering derives ASTWriter<FStringLowering> {
                 (h->by_addr && !h->deferred && n->parts[i]->is_lvalue()) as u8,
             )
 
-            forced.push((h->deferred || h->conv != &null) as u8)
+            // A plain enum's hold copies the value and calls nothing.
+            forced.push(
+                (h->deferred && h->kind == FormatKind::None || h->conv != &null) as u8,
+            )
         }
 
         var early: [u8]
@@ -671,25 +686,15 @@ pub class FStringLowering derives ASTWriter<FStringLowering> {
                 arg = self._bound(
                     at,
                     &null,
-                    self._deferred_hold(place, unwrap!(str_t)),
+                    self._deferred_hold(place, h, unwrap!(str_t)),
                     true,
                     &stmts,
                     e->is_lvalue() && !LowerSynth::pure(e),
                 )
             } else if h->conv != &null {
                 // `(e).repr()` / `(e).op as()`: a string, bound.
-                var *recv = ParenExpr::create(self.ctx, at, e)
-                recv->adopt_sema(e)
-                var none = self.list_builder<*Expr>()
-                var *call = self.plan.synth.member_call(
-                    at,
-                    recv,
-                    h->conv,
-                    &none,
-                    str_t,
-                )
-
-                var *vd = self.plan.synth.local(at, "arg", str_t, call)
+                var *call = self._conv_call(at, e, unwrap!(h->conv), str_t)
+                var *vd   = self.plan.synth.local(at, "arg", str_t, call)
                 stmts.push(DeclStmt::create(self.ctx, at, vd))
 
                 lens.push(vd)
@@ -706,7 +711,7 @@ pub class FStringLowering derives ASTWriter<FStringLowering> {
                 // Read twice (its len, then its bytes): one local.
                 var *vd = self.plan.synth.local(at, "arg", str_t, e)
                 // The two-word string is move-only: the hole reads it where
-                // it is (a temporary lives to the end of the block), so it
+                // it is (a temporary lives at least as long as the block), so it
                 // is put at its turn when a later hole could write it.
                 vd->place_ref = self.sc->well_known->two_word()
                 // The temporaries a call in the hole hands by reference to
@@ -893,9 +898,11 @@ pub class FStringLowering derives ASTWriter<FStringLowering> {
     }
 
     /// A hole bound by reference, so read where it is: a string, or a
-    /// generic hold (a string instance's is a borrow too).
+    /// generic hold (a string instance's is a borrow too). A plain enum's
+    /// hold, whose `kind` is its number's, is a copy.
     priv fn _borrowed(self, h: *FormatHole) -> bool {
-        return h->deferred || h->conv == &null && h->kind == FormatKind::String
+        return h->conv == &null
+            && h->kind == (if (h->deferred) => (FormatKind::None) else => FormatKind::String)
     }
 
     /// The `__kairo_fmtN` local, declared in `stmts`, sized to `bound` plus
@@ -1141,7 +1148,7 @@ pub class FStringLowering derives ASTWriter<FStringLowering> {
 
     /// `init` bound to a fresh `__kairo_argN` local in `stmts`, `auto&&`
     /// when `place_ref`; returns the read of it. `lives`: the temporaries of
-    /// `init` live to the end of the f-string (VariableDecl::header_scope).
+    /// `init` outlive its own `;` (VariableDecl::header_scope).
     priv fn _bound(self,
                    at:        SourceRange,
                    t:         *Type?,
@@ -1161,8 +1168,8 @@ pub class FStringLowering derives ASTWriter<FStringLowering> {
     /// a prvalue alive, not the object a pointer points into, so the
     /// temporary would end at the hole's own `;` while the puts still read
     /// through it. The temporary is bound into the f-string's block first
-    /// (SeqPlan::extend_receiver_temp) and lives until `finish()`, the end
-    /// of the f-string's full expression.
+    /// (SeqPlan::extend_receiver_temp), and SequenceLowering keeps it to the
+    /// end of the statement.
     priv fn _keep_temp(self, e: *Expr, stmts: *ListBuilder<*Stmt>) {
         var *x? = self.tu.strip_parens(e)
         var *u? = dyn_cast_if_present<UnaryOperatorExpr>(x)
@@ -1185,6 +1192,43 @@ pub class FStringLowering derives ASTWriter<FStringLowering> {
         }
     }
 
+    /// `(e).repr()` or `(e).op as()`: a concrete hole's call of `conv`. Two
+    /// kinds of member are called as the requirement, through the row
+    /// FormatRule::conversion found: one that is not public, since C++
+    /// befriends only the witness, and one of a generic extension, whose
+    /// instance the row has.
+    priv fn _conv_call(self, at: SourceRange, e: *Expr, conv: *Decl, str_t: *Type?) -> *Expr {
+        var row: *ConformanceRow? = null
+        var *vt?                  = self.tu.as_value(e->type_)
+        var *f?                   = dyn_cast_if_present<FunctionDecl>(conv)
+        if vt != &null
+            && (decl_generic_params(decl_extension_of(f)).size() > 0
+                || AccessCheck(self.sc).visibility_of(conv) != VisibilityKind::Public) {
+            var args: [*Type]
+            var k = if (f != &null && f->is_operator) => (WellKnownType::ToString)
+                    else => WellKnownType::Repr
+            row = self.sc->instances->row_find(unwrap!(vt), self.tu.lang_record(k, &args))
+        }
+
+        var *recv = ParenExpr::create(self.ctx, at, e)
+        recv->adopt_sema(e)
+        var none = self.list_builder<*Expr>()
+        var *out = self.plan.synth.member_call(
+            at,
+            recv,
+            if (row != &null) => (row->reqs[0]) else => conv,
+            &none,
+            str_t,
+        )
+
+        var *call? = dyn_cast_if_present<CallExpr>(out)
+        if call != &null {
+            call->witness_row = row
+        }
+
+        return out
+    }
+
     /// `::__kairo_fmt_put(e, static_cast<S*>(nullptr))`, lvalue `e` of a
     /// deferred hole held at its turn: per instance a copy of a builtin,
     /// pointer or enum, a string borrowed, a record's `repr()` or `op as`
@@ -1193,7 +1237,7 @@ pub class FStringLowering derives ASTWriter<FStringLowering> {
     /// of LowerTargets::fmt_dyn; the null `*str_t` only names the string
     /// type for the `op as` row. `e` must be an lvalue, or a record's result
     /// would be a reference to a temporary that ends at the `;`.
-    priv fn _deferred_hold(self, e: *Expr, str_t: *Type) -> *Expr {
+    priv fn _deferred_hold(self, e: *Expr, h: *FormatHole, str_t: *Type) -> *Expr {
         var at      = e->range
         var *str_p? = self.sc->types->pointer(str_t)
         var *tag    = NullLiteralExpr::create(self.ctx, at, true)
@@ -1203,6 +1247,7 @@ pub class FStringLowering derives ASTWriter<FStringLowering> {
         var cargs = self.list_builder<*Expr>()
         cargs.push(e)
         cargs.push(self.plan.synth.cast_to(at, tag, str_p, CastMode::Unsafe))
+        self._repr_only(at, h, &cargs)
         return self._fmt_dyn_call(at, &cargs, e->type_)
     }
 
@@ -1230,12 +1275,24 @@ pub class FStringLowering derives ASTWriter<FStringLowering> {
             ),
         )
 
-        cargs.push(self.plan.synth.int_literal(at, h->spec, BuiltinKind::U64))
+        // the parts are the repr form already: the flag would make a padded
+        // text a quoted string
+        var spec = h->spec & ~((FMT_DEBUG as u64) << FMT_SHIFT_FLAGS)
+        cargs.push(self.plan.synth.int_literal(at, spec, BuiltinKind::U64))
+        self._repr_only(at, h, &cargs)
         return self._fmt_dyn_call(
             at,
             &cargs,
             self.sc->builtin(BuiltinKind::Void),
         )
+    }
+
+    /// The argument that leaves the `op as` rows out of a LowerTargets::fmt_dyn
+    /// call, for a hole with `?`.
+    priv fn _repr_only(self, at: SourceRange, h: *FormatHole, cargs: *ListBuilder<*Expr>) {
+        if (fmt_spec_flags(h->spec) & (FMT_DEBUG as u64)) != 0 {
+            cargs->push(self.plan.synth.int_literal(at, 0, BuiltinKind::I32))
+        }
     }
 
     /// A deferred hole's dependent value type, canonical, once.

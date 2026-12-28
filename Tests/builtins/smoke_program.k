@@ -30,7 +30,7 @@ fn main() -> i32 {
                 continue
             }
 
-            var n?  = i32::from_str(t)
+            var n?  = i32::from_string(t)
             if n? {
                 add_score(&scores, name, n)
             } else {

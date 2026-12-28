@@ -65,10 +65,10 @@ Output: `build/<host-triple>/debug/bin/` (for example `build/x86_64-linux-gnu/de
 
 **macOS and Windows hosts.** The compiler is developed and tested on Linux; the release archives for macOS and Windows are cross-built from a Linux host. Building from source on macOS or Windows works, but is newer: those hosts build against the SDK or bundled sysroot instead of the machine's C library (`--no-native` is implied), the LLVM step is the slow one, and not everything in the test suite has run there yet. Please report what breaks.
 
-**Other targets in the toolchain:** `kld` (linker), `kfmt` (formatter), `ksys` (sysroot generator), `katar`, `kparse`, `clang-diag-identity`:
+**Other targets in the toolchain:** `kld` (linker), `kfmt` (formatter), `ksys` (sysroot generator), `ktextract` (archive extractor), `katar`, `kparse`, `clang-diag-identity`:
 
 ```bash
-python3 build.py --release kairo kcc kld kfmt ksys
+python3 build.py --release kairo kcc kld kfmt ksys ktextract
 ```
 
 **Cross builds** (a toolchain that runs on another platform):

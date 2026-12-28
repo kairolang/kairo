@@ -1,25 +1,15 @@
 # Linking
 
-Document identifier: KS-TLC-0006
-
-Issue: 1.0-w01
-
-Date: 2026-12-23
-
-Quality state: draft
-
-Visibility: public
-
-Applicability: kairo 0.3.5 to 0.3.5, all targets
-
-Supersedes: none
-
-Author: D. Kartik,
-
-Kind: toolchain
-
-Page code: LINK
-
+Document identifier: KS-TLC-0006  
+Issue: 1.0-w01  
+Date: 2026-12-23  
+Quality state: draft  
+Visibility: public  
+Applicability: kairo 0.3.5 to 0.3.5, all targets  
+Supersedes: none  
+Author: D. Kartik,  
+Kind: toolchain  
+Page code: LINK  
 Status: partly implemented (kairo 0.3.5).
 
 ## 2 Scope
@@ -117,13 +107,13 @@ LINK-23 The warning names the glibc that the program needs at run time.
 
 #### 3.2.4 Identical code folding and unreferenced sections
 
-LINK-24 An optimised build, at `-O1` or higher, links with safe identical code folding by default, except on WebAssembly targets.
+LINK-24 An optimized build, at `-O1` or higher, links with safe identical code folding by default, except on WebAssembly targets.
 
 LINK-25 On targets of the Executable and Linkable Format and the Common Object File Format, the objects record which addresses are significant. On these targets, only functions whose address is not significant are folded.
 
 LINK-26 The flag `--no-icf` turns the folding off. At `-O0` the folding is off by default.
 
-LINK-27 An optimised build also drops unreferenced sections.
+LINK-27 An optimized build also drops unreferenced sections.
 
 LINK-28 The flag `-fgc-sections` is on by default at `-O1`, `-O2`, `-O3`, `-Os` and `-Oz`, and off at `-O0` and `-Og`.
 
@@ -149,25 +139,25 @@ LINK-36 A second file of the program that sets the global allocator is one `L002
 
 This error appears when no earlier check caught the second file (see KS-TLC-0002 1.0-w01 3.1.3).
 
-#### 3.2.6 Link-time optimisation
+#### 3.2.6 Link-time optimization
 
-LINK-37 The level `-O3` links with thin link-time optimisation, and `-O4` links with full link-time optimisation.
+LINK-37 The level `-O3` links with thin link-time optimization, and `-O4` links with full link-time optimization.
 
 LINK-38 The flag `--lto` overrides the choice of the level.
 
-LINK-39 Under link-time optimisation every object that the build compiles is LLVM bitcode: the Kairo files, the runtime, and the C and C++ inputs.
+LINK-39 Under link-time optimization every object that the build compiles is LLVM bitcode: the Kairo files, the runtime, and the C and C++ inputs.
 
-LINK-40 The linker optimises the bitcode at the level of the build.
+LINK-40 The linker optimizes the bitcode at the level of the build.
 
 LINK-41 A run that does not link writes native objects unless `--lto` is given.
 
-LINK-42 Link-time optimisation is built only for targets of the Executable and Linkable Format with an operating system and its C library.
+LINK-42 Link-time optimization is built only for targets of the Executable and Linkable Format with an operating system and its C library.
 
-Mach-O and MinGW run initialisers in link order, which a link-time-optimised object does not keep. With no C library the memory functions are those of the os layer.
+Mach-O and MinGW run initializers in link order, which a link-time-optimized object does not keep. With no C library the memory functions are those of the os layer.
 
 LINK-43 On every other target `-O3` and `-O4` link native objects, and an explicit `--lto` is `U035W`.
 
-LINK-44 Link-time optimisation keeps the priorities of initialisers, so the order of 3.3 holds.
+LINK-44 Link-time optimization keeps the priorities of initializers, so the order of 3.3 holds.
 
 LINK-45 The level `-O4` also has these effects:
 
@@ -175,18 +165,18 @@ a. On the Executable and Linkable Format and on Mach-O, the linker runs at its o
 
 b. The output is stripped unless `-g` is given.
 
-c. Whole-program devirtualisation and `-fstrict-vtable-pointers` are on.
+c. Whole-program devirtualization and `-fstrict-vtable-pointers` are on.
 
 d. On the Executable and Linkable Format, `-fno-plt` is in use unless `-fplt` is given.
 
 e. Compact relative relocations (`RELR`) are in use on the bundled musl and on glibc 2.36 or later.
 
 
-LINK-46 Whole-program devirtualisation is off in each of these cases:
+LINK-46 Whole-program devirtualization is off in each of these cases:
 
 a. One of the flags `--shared`, `--export-dynamic`, `--emit-headers` and `-fno-rtti` is given.
 
-b. The link-time optimisation is thin.
+b. The link-time optimization is thin.
 
 #### 3.2.7 Output shapes
 
@@ -233,6 +223,10 @@ LINK-123 For such a target, Kairo code, or an object that carries Kairo code, is
 
 Such a target has no C library, and therefore no C++ standard library and no Kairo runtime.
 
+LINK-128 A dynamic glibc link, and a dynamic link for FreeBSD or NetBSD, binds its symbols when the image is loaded.
+
+The words `-z lazy` select lazy binding. The loader of musl always binds at load.
+
 LINK-59 The flag `-l` takes one of these optional qualifiers:
 
 a. The form `-l static:foo`.
@@ -256,30 +250,60 @@ LINK-63 The error names the object to rebuild (see KS-TLC-0002 1.0-w01 3.1.3).
 
 LINK-64 An object that carries no such record, such as a C or C++ object, is not compared.
 
+The link also compares the ABI numbers of its shared libraries.
+
+LINK-124 A shared library is compared by its ABI number when its Kairo code is mixed with the image's.
+
+That is so when the image takes a Kairo function or variable from the library. It is also so when the image loads the library and both export the same one. The loader then binds the name to one definition.
+
+LINK-125 A library whose ABI number differs is an `L008E` error.
+
+The same error holds for a library of Kairo code with no number beside an object that has one, and for the reverse.
+
+LINK-126 A library that exports only C functions is not compared.
+
+LINK-127 The comparison covers the Executable and Linkable Format and Mach-O, and not the Portable Executable.
+
+The comparison does not reach these cases:
+
+a. A library that only another shared library needs.
+
+b. A library that a Mach-O library re-exports and that is not on the command line.
+
+c. A library that the program loads at run time.
+
+d. On the Executable and Linkable Format, a library that `--remap-inputs` puts in the place of another.
+
+e. On the Executable and Linkable Format, a library linked with `-z nosectionheader`.
+
+Case a holds also when the library is on the command line and the linker leaves it out of the image. It holds also for a weak reference of the program to a function of it.
+
+A library linked with `-Bsymbolic` is refused although it keeps its own uses to itself. A version script that exports only its C functions is the repair.
+
 #### 3.2.9 Program handlers in the inputs of a link
 
 The link reads each relocatable object, bitcode file and archive member for an external definition of `kairo_crash_handler` or `kairo_signal_handler`. It builds the Kairo library and the runtime to call the handlers that it finds.
 
 The place of the lazy objects of the runtime changes in a program with a handler or a global allocator. They go ahead of the first shared library that has a Kairo runtime. Archives and shared libraries keep the order of the command line.
 
-### 3.3 Initialisation order
+### 3.3 Initialization order
 
-LINK-65 The initialisers of globals run before `main` in this order:
+LINK-65 The initializers of globals run before `main` in this order:
 
-a. The initialisers of the builtin, std and os libraries run before every initialiser of the program, on every target.
+a. The initializers of the builtin, std and os libraries run before every initializer of the program, on every target.
 
-b. Within one file, globals initialise in the order written.
+b. Within one file, globals initialize in the order written.
 
 c. Across files, the order is a depth-first walk of the import graph from the entry file.
 
 
-LINK-66 In that walk a file initialises after the files that it imports, and the walk follows the imports of a file in the order written.
+LINK-66 In that walk a file initializes after the files that it imports, and the walk follows the imports of a file in the order written.
 
-LINK-67 The walk skips an import that closes a cycle, so the entry file of a cycle initialises after the rest of the cycle.
+LINK-67 The walk skips an import that closes a cycle, so the entry file of a cycle initializes after the rest of the cycle.
 
-LINK-68 The attribute `@init_priority(N)` on a file-scope variable takes the initialiser of the global out of that order.
+LINK-68 The attribute `@init_priority(N)` on a file-scope variable takes the initializer of the global out of that order.
 
-LINK-69 Initialisers with a lower N run first, and a global without the attribute runs after every global that has one.
+LINK-69 Initializers with a lower N run first, and a global without the attribute runs after every global that has one.
 
 LINK-70 Among globals with the same N, the order of LINK-65 applies.
 
@@ -289,9 +313,9 @@ LINK-72 The N of a program is 401 to 65534, and the N of a library is 102 to 399
 
 KS-TLC-0013 specifies the other placement rules of the attribute.
 
-LINK-73 The arguments of the program are recorded before any initialiser of a global runs, so the initialiser of a global can read them.
+LINK-73 The arguments of the program are recorded before any initializer of a global runs, so the initializer of a global can read them.
 
-LINK-74 On a hosted target this record is the first initialiser of the link.
+LINK-74 On a hosted target this record is the first initializer of the link.
 
 ### 3.4 WASI preview 2
 
@@ -471,7 +495,7 @@ LINK-108 This rule holds on the Executable and Linkable Format, where the start 
 
 The template consists of `.tdata` and `.tbss`. An image has no program headers from which the start code can read the bounds at run time.
 
-LINK-109 On such a target the link also reserves the block of the main thread in zero-initialised memory.
+LINK-109 On such a target the link also reserves the block of the main thread in zero-initialized memory.
 
 LINK-110 The block lies in the `.bss` of the image under `--image`, and after `.bss` otherwise.
 

@@ -1,25 +1,15 @@
 # Semantic checks
 
-Document identifier: KS-TLC-0013
-
-Issue: 1.0-w01
-
-Date: 2026-12-23
-
-Quality state: draft
-
-Visibility: public
-
-Applicability: kairo 0.3.4 to 0.3.4, all targets
-
-Supersedes: none
-
-Author: D. Kartik,
-
-Kind: toolchain
-
-Page code: CHECKS
-
+Document identifier: KS-TLC-0013  
+Issue: 1.0-w01  
+Date: 2026-12-23  
+Quality state: draft  
+Visibility: public  
+Applicability: kairo 0.3.4 to 0.3.4, all targets  
+Supersedes: none  
+Author: D. Kartik,  
+Kind: toolchain  
+Page code: CHECKS  
 Status: partly implemented (kairo 0.3.4).
 
 ## 2 Scope
@@ -67,7 +57,7 @@ CHECKS-4 `@layout(declared)` on a record with `ffi` linkage changes nothing and 
 
 CHECKS-5 An attribute with codes of its own has them listed with that attribute.
 
-##### 3.1.1.2 `@relocatable`
+##### 3.1.1.2 Attribute @relocatable
 
 CHECKS-6 `@relocatable` stands on a class, a struct or a union, and takes no arguments.
 
@@ -88,7 +78,7 @@ CHECKS-9 In case c of CHECKS-8, the error has a note at that base or field.
 
 CHECKS-10 For `@relocatable`, a field whose type is a generic parameter is checked for each instance.
 
-##### 3.1.1.3 `@copy` and `@move`
+##### 3.1.1.3 Attributes @copy and @move
 
 CHECKS-11 `@copy` or `@move` on anything but a constructor of a class, a struct or a union is `SC143E`. A constructor is a method with `self` that has the name of its type.
 
@@ -101,7 +91,7 @@ b. The class holds an address by value, in its own field or in a field of a base
 
 KS-MEM-0002 1.0-w01 3.1.3 specifies the transfer constructors.
 
-##### 3.1.1.4 `@deprecated`
+##### 3.1.1.4 Attribute @deprecated
 
 CHECKS-13 A use of a `@deprecated` declaration is `SC146W`, except inside the deprecated declaration itself. These are uses:
 
@@ -135,7 +125,7 @@ f. A by-copy capture of a closure.
 
 CHECKS-16 For `SC354W`, the transfers of an lvalue are these:
 
-a. An initialisation or a field initialiser.
+a. An initialization or a field initializer.
 
 b. A by-value argument.
 
@@ -150,11 +140,11 @@ CHECKS-18 The first note of `SC354W` ends at the copied expression. It has a `.c
 
 CHECKS-19 `SC354W` is not reported for a copy of a value of dependent type.
 
-##### 3.1.1.5 `@export`
+##### 3.1.1.5 Attribute @export
 
 KS-FFI-0001 1.0-w01 3.3.6 specifies `@export`.
 
-##### 3.1.1.6 `@unavailable`
+##### 3.1.1.6 Attribute @unavailable
 
 CHECKS-20 `@unavailable("reason")` takes exactly one string literal, and applies to these:
 
@@ -181,7 +171,7 @@ CHECKS-26 An `@unavailable` member satisfies no interface requirement.
 
 CHECKS-27 Inside an `eval if`, only the declarations of the taken branch exist.
 
-##### 3.1.1.7 `@init_priority`
+##### 3.1.1.7 Attribute @init_priority
 
 CHECKS-28 `@init_priority(N)` stands on a variable at file or module scope that is not `thread` or `eval`, and takes one integer literal. A misplaced one is `SC143E`, and any other argument is `SC144E`.
 
@@ -191,7 +181,7 @@ CHECKS-30 Any other `N` than CHECKS-29 permits is `SC395E`, with a fix-it that r
 
 KS-TLC-0006 1.0-w01 3.3 specifies the effect of `@init_priority`.
 
-##### 3.1.1.8 `@link_section`
+##### 3.1.1.8 Attribute @link_section
 
 CHECKS-31 `@link_section("name")` stands on a free function with a body or on a file-scope variable, and takes one plain string literal. A misplaced one is `SC143E`, and any other argument is `SC144E`.
 
@@ -205,7 +195,7 @@ CHECKS-35 For CHECKS-34, a constant counts as writable data when its value is co
 
 CHECKS-36 A mix that the file shows is `SC144E`. A name on Mach-O that is not `segment,section` is `SC144E` as well.
 
-##### 3.1.1.9 `@layout`
+##### 3.1.1.9 Attribute @layout
 
 CHECKS-37 `@layout(declared)` stands on a class, a struct or an enum with payloads. `@layout(c)` stands on a struct only.
 
@@ -379,7 +369,7 @@ CHECKS-76 `SC388W` has fix-its that rename the declaration and every name of the
 
 a. Uses, calls, member accesses and type names.
 
-b. Explicit generic arguments, named arguments and initialiser fields.
+b. Explicit generic arguments, named arguments and initializer fields.
 
 c. The other declarations of the entity.
 
@@ -415,7 +405,7 @@ CHECKS-81 A `var x = e` whose inferred type is nullable or a pointer is `SC226W`
 
 KS-TYP-0002 1.0-w01 3.1.6 specifies the declaration shorthands.
 
-#### 3.1.9 Writes to a `for` binder
+#### 3.1.9 Writes to a for binder
 
 CHECKS-82 The first write to the binder of a by-value `for x in v` is `SC275W` when no read of `x` follows it in the body.
 
@@ -569,9 +559,9 @@ CHECKS-115 A `match` ends a path only when it is exhaustive and every arm ends t
 
 CHECKS-116 What cannot be judged counts as ending the path, so that no second error follows the first.
 
-#### 3.1.15 `const fn` and `@pure`
+#### 3.1.15 Const functions and @pure
 
-CHECKS-117 `fn f(...) const` and `@pure` are promises that the backend optimises on without checking. The backend can delete a call whose result is unused, and can merge repeated calls.
+CHECKS-117 `fn f(...) const` and `@pure` are promises that the backend optimizes on without checking. The backend can delete a call whose result is unused, and can merge repeated calls.
 
 CHECKS-118 A store that intervenes between two calls of a `@pure` function keeps the backend from merging them.
 
@@ -723,13 +713,13 @@ b. `spawn`, `thread` and `await`.
 
 CHECKS-141 A run-time check that the compiler inserts itself is allowed in a function that makes either promise, and can stop the program there. The test of an integer division for zero is such a check.
 
-CHECKS-142 The backend learns of a promise only for a function that is also proven to return. A function with a `while`, a `loop` or a call cycle keeps its checks, and its promise is not passed on.
+CHECKS-142 The backend learns of a promise only for a function that is also proven to return. A function with a `while`, a `loop`, a C-style `for`, a label or a call cycle keeps its checks. So does one with a `for ... in`, unless it is over an integer range, a fixed array, a slice or a pack. Its promise is then not passed on.
 
 CHECKS-143 A `const` array parameter, a static field of a record and a field of C++ reference type are memory. A read of one in a `const fn` is `SC200E`.
 
 CHECKS-144 Inference leaves a function that reads memory of this kind at `@pure` at most.
 
-CHECKS-145 With `-finfer-purity`, which is on by default, the same rules decide whether a function that made no promise keeps one. This decision reports nothing.
+CHECKS-145 With `-finfer-purity`, which is off by default, and one Kairo input, the same rules decide whether a function that made no promise keeps one. This decision reports nothing.
 
 CHECKS-146 Inference leaves out more functions than the check does. Functions that can panic, generic functions and methods of polymorphic classes are among them.
 
@@ -891,7 +881,7 @@ CHECKS-180 In a script, a top-level `jump!` whose path crosses the line of a def
 
 KS-SYN-0005 1.0-w01 3 specifies script mode.
 
-#### 3.1.22 `where` groups
+#### 3.1.22 Dispatch groups with where
 
 KS-TYP-0005 1.0-w01 3.2.7 specifies how a `where` dispatch group is formed.
 
@@ -970,7 +960,7 @@ a. Every `.`, `->` and `::` step of a chain.
 
 b. The constructor that a construction selected.
 
-c. The fields that a named initialiser fills.
+c. The fields that a named initializer fills.
 
 d. The nested types that a type path names.
 
@@ -1012,7 +1002,7 @@ b. Another object of that class, or of a class that derives it.
 
 CHECKS-215 For CHECKS-214, a bare `*Base` and a sibling are never objects of the subclass's own kind.
 
-CHECKS-216 A subclass in a file outside the module reaches a `prot` constructor only as a base initialiser.
+CHECKS-216 A subclass in a file outside the module reaches a `prot` constructor only as a base initializer.
 
 CHECKS-217 The access rules of an imported C++ member are those of C++.
 
@@ -1040,13 +1030,13 @@ CHECKS-223 The default of a field reads only fields that are declared before it.
 
 CHECKS-224 For `SC178E`, a static field is never refused as a source.
 
-CHECKS-225 The initialiser of a static reads no instance field, and such a read is `SC177E`.
+CHECKS-225 The initializer of a static reads no instance field, and such a read is `SC177E`.
 
-CHECKS-226 A static with no initialiser whose type has no default is `SC179E`.
+CHECKS-226 A static with no initializer whose type has no default is `SC179E`.
 
 #### 3.1.27 Fields with no default
 
-CHECKS-227 A class or struct that declares no constructor is built by its implicit default constructor or by braces. A field with no initialiser then starts from the default of its type.
+CHECKS-227 A class or struct that declares no constructor is built by its implicit default constructor or by braces. A field with no initializer then starts from the default of its type.
 
 CHECKS-228 In a record that declares no constructor, a field whose type has no default is `SC371E`, unless the field can stay unset as CHECKS-229 states.
 
@@ -1069,7 +1059,7 @@ CHECKS-231 After the error of CHECKS-228, the record is well-formed for the chec
 
 CHECKS-232 The implicit default constructor, and braces that leave out a field that can stay unset, build the record with that field unset. The rules of 3.1.29 then follow the field.
 
-CHECKS-233 A `const` field with no initialiser is an error at the use.
+CHECKS-233 A `const` field with no initializer is an error at the use.
 
 CHECKS-234 A base that cannot be built from nothing is `SC181E` at a class that declares no constructor. A local, a construction or a class that derives that class is not a second error.
 
@@ -1089,7 +1079,7 @@ CHECKS-241 A record that declares a constructor is checked per constructor, with
 
 #### 3.1.28 Locals with no default
 
-CHECKS-242 A local that is declared without an initialiser starts from the default of its type.
+CHECKS-242 A local that is declared without an initializer starts from the default of its type.
 
 CHECKS-243 A local whose type has no default holds no object until a whole assignment, `x = e`, in its scope builds it.
 
@@ -1131,7 +1121,7 @@ d. A local that is assigned inside a `finally` body.
 e. When something assigns it, a fixed-size array or a record that is only forward-declared.
 
 
-CHECKS-252 The rules of 3.1.28 do not affect a local with an initialiser, or of a type with a default.
+CHECKS-252 The rules of 3.1.28 do not affect a local with an initializer, or of a type with a default.
 
 #### 3.1.29 Fields left unset
 
@@ -1166,16 +1156,16 @@ a. An argument or a return value.
 
 b. The operand of `@create`.
 
-c. The initialiser of a global or of a field.
+c. The initializer of a global or of a field.
 
 d. The right side of a store through a pointer or into an element.
 
 
-CHECKS-260 A global or a static of such a record type with no initialiser is `SC179E` at its declaration.
+CHECKS-260 A global or a static of such a record type with no initializer is `SC179E` at its declaration.
 
 CHECKS-261 A record that declares a constructor follows 3.1.31 instead of 3.1.29.
 
-#### 3.1.30 Base initialisers
+#### 3.1.30 Base initializers
 
 CHECKS-262 `Base::Base(self, args)` is legal only in these conditions:
 
@@ -1190,21 +1180,21 @@ d. It stands once for each base.
 
 CHECKS-263 Any other call of a constructor by name than CHECKS-262 is `SC180E`.
 
-CHECKS-264 A constructor that does not initialise a base with no default constructor is `SC181E`. This holds for every constructor of a class that derives such a base.
+CHECKS-264 A constructor that does not initialize a base with no default constructor is `SC181E`. This holds for every constructor of a class that derives such a base.
 
 CHECKS-265 A base has no default constructor when it declares none, when the one it has is deleted, or when it has only a transfer constructor.
 
-#### 3.1.31 Constructor initialisation
+#### 3.1.31 Constructor initialization
 
-CHECKS-266 A const field with no declared initialiser is assigned on every path through each constructor, exactly once and never in a loop. A breach is `SC172E` or `SC173E`.
+CHECKS-266 A const field with no declared initializer is assigned on every path through each constructor, exactly once and never in a loop. A breach is `SC172E` or `SC173E`.
 
-CHECKS-267 A const field with a declared initialiser is never assigned, and an assignment is `SC172E`.
+CHECKS-267 A const field with a declared initializer is never assigned, and an assignment is `SC172E`.
 
 CHECKS-268 Outside a constructor of its own record, no const field is assigned. An assignment there is `SC171E`.
 
-CHECKS-269 A field with no initialiser whose type has no default is assigned on every path through each constructor. A constructor that leaves it out is `SC173E`.
+CHECKS-269 A field with no initializer whose type has no default is assigned on every path through each constructor. A constructor that leaves it out is `SC173E`.
 
-CHECKS-270 The first whole write of a field of CHECKS-269 initialises it, and later writes are assignments. A write of a part of the field before the first whole write is `SC175E`.
+CHECKS-270 The first whole write of a field of CHECKS-269 initializes it, and later writes are assignments. A write of a part of the field before the first whole write is `SC175E`.
 
 CHECKS-271 A C++ record has a usable default constructor when C++ can build it with no arguments. These leave it without one:
 
@@ -1215,9 +1205,9 @@ b. An ambiguous, a deleted or a non-public default constructor.
 c. An aggregate with a `const` or reference member, or a member with no default, which deletes its implicit default constructor.
 
 
-CHECKS-272 A field whose type is a C++ record with no constructor of the kind in CHECKS-271 is `SC173E` when a constructor leaves it out. A local of such a type with no initialiser follows 3.1.28.
+CHECKS-272 A field whose type is a C++ record with no constructor of the kind in CHECKS-271 is `SC173E` when a constructor leaves it out. A local of such a type with no initializer follows 3.1.28.
 
-CHECKS-273 An array field can be initialised element by element, `self.f[k] = e`, when all of these hold:
+CHECKS-273 An array field can be initialized element by element, `self.f[k] = e`, when all of these hold:
 
 a. It has one dimension and a known length.
 
@@ -1237,7 +1227,7 @@ b. `SC175E` is a read of the array, or a use of `self`, before the last element 
 c. `SC176E` is an element that is written twice, in a loop or with an index that is not a constant.
 
 
-CHECKS-275 An array field is assigned once. Its one whole write in a constructor initialises it, on every path or on none. A write on some paths only is `SC173E`, and a second whole write is `SC071E`.
+CHECKS-275 An array field is assigned once. Its one whole write in a constructor initializes it, on every path or on none. A write on some paths only is `SC173E`, and a second whole write is `SC071E`.
 
 CHECKS-276 The bases are constructed before the code of the constructor itself runs. From the first statement, a field of a base can be read, written whole or in part, and updated in place.
 
@@ -1265,15 +1255,15 @@ CHECKS-281 In the first part, any use of `self` other than CHECKS-280 permits is
 
 CHECKS-282 These constructors are `SC116E`:
 
-a. A generic constructor that initialises a const field or a field in place.
+a. A generic constructor that initializes a const field or a field in place.
 
-b. A constructor with an expression body on a record with a field that requires initialisation.
+b. A constructor with an expression body on a record with a field that requires initialization.
 
 c. A constructor with `try`, `finally`, an `inline` block, `label!` or `jump!` in the first part.
 
 d. A constructor that carries a static or array local across the two parts.
 
-e. A constructor that initialises in place an array field of arrays, or of generic length.
+e. A constructor that initializes in place an array field of arrays, or of generic length.
 
 
 CHECKS-283 A record with a const field cannot be assigned member by member. A transfer constructor with a body still rebuilds it.
@@ -1375,9 +1365,9 @@ b. `label!` and `jump!` in user code.
 
 c. A non-generic ADT enum whose payload has a lifecycle that is not known until instantiation.
 
-d. An initialiser on an `eval` field of array type.
+d. An initializer on an `eval` field of array type.
 
-e. An initialiser that is not a list literal on another field of array type.
+e. An initializer that is not a list literal on another field of array type.
 
 f. A ranged `for` over an array whose length is a generic parameter.
 
@@ -1410,11 +1400,11 @@ s. A match test that cannot be compiled.
 
 CHECKS-307 For case a of CHECKS-306, the builtin containers are a vector, a set, a map and a string.
 
-CHECKS-308 For case e of CHECKS-306, an initialiser that copies an array is `SC083E` first.
+CHECKS-308 For case e of CHECKS-306, an initializer that copies an array is `SC083E` first.
 
 CHECKS-309 For case j of CHECKS-306, an attribute that applies only to a function is `SC143E`, unless the expression is a closure.
 
-CHECKS-310 A generic closure is compiled when it is the initialiser of a local `var` or `const` with no written type. The body that declares the local calls it by name.
+CHECKS-310 A generic closure is compiled when it is the initializer of a local `var` or `const` with no written type. The body that declares the local calls it by name.
 
 CHECKS-311 A generic closure is `SC116E` in each of these places and forms:
 
@@ -1527,7 +1517,7 @@ CHECKS-332 The members of a struct are `pub` wherever it is declared.
 
 CHECKS-333 `priv` or `prot` on a member of a struct is obeyed and is `S114W`, except in the libraries shipped with the compiler.
 
-##### 3.1.40.2 Field order at an `ffi "c"` function
+##### 3.1.40.2 Field order at an ffi "c" function
 
 CHECKS-334 A struct whose fields are stored in another order than declared is `SC394E` at a parameter or the return type of an `ffi "c"` function. This holds by value and through a pointer, and also for a struct that holds such a struct by value at any depth.
 
@@ -1562,7 +1552,7 @@ CHECKS-341 Braces on a class that declares a constructor are `SC088E`.
 
 CHECKS-342 Braces on a struct that declares a constructor and has an array field whose length is a value parameter are `SC116E`.
 
-##### 3.1.40.4 Members given for `Eq`, `Hash` and `Ord`
+##### 3.1.40.4 Members given for Eq, Hash and Ord
 
 CHECKS-343 A struct whose head lists `impl Eq`, `impl Hash` or `impl Ord` and declares no member for it is given one over its stored fields. The fields are taken in declared order, and static fields are skipped.
 
@@ -1632,13 +1622,13 @@ CHECKS-357 Any other signature than CHECKS-356 gives is `SC389E`.
 
 CHECKS-358 A second handler of one kind in a file is `SC390E`. One in another file of the program is a duplicate symbol at the link, `L002E`.
 
-##### 3.1.41.2 `@handler(oom)` and a failed allocation
+##### 3.1.41.2 Attribute @handler(oom) and a failed allocation
 
 CHECKS-359 After a `@handler(oom)` returns true, the allocation is tried again. When it returns false, the default out-of-memory path continues.
 
 CHECKS-360 The `@handler(oom)` runs before the function that `set_oom_handler` installed.
 
-CHECKS-361 Without a `@handler(oom)`, a failed allocation crashes, and the optimiser can still remove an unused allocation. With one, a failed allocation retries.
+CHECKS-361 Without a `@handler(oom)`, a failed allocation crashes, and the optimizer can still remove an unused allocation. With one, a failed allocation retries.
 
 ##### 3.1.41.3 Recursion and allocation in a handler, and the handlers that a target with no operating system needs
 

@@ -61,9 +61,9 @@ pub class EmitOptions {
     /// build has undefined behavior, so a wrong assumption stops at its own
     /// line in the build that is debugged.
     pub var check_assume: bool = false
-    /// -O0: a call of a raw `unsafe fn` stays C++'s own call of a pointer
-    /// that may throw, whose landing pad terminates. An optimized build
-    /// makes it a `noexcept` one (EmitIR::_raw_call_open).
+    /// -O0: a call of an `@unwind(never) unsafe fn` is C++'s call of a
+    /// pointer that may throw, so it has a landing pad, and a C record's
+    /// field is called as any raw one is (EmitIR::_raw_call_open).
     pub var raw_calls_trap_unwind: bool = false
     /// -fnonnull-safe-pointers: a safe `*T` parameter, returned value and
     /// field read is handed to the optimizer as non-null, through
@@ -79,6 +79,9 @@ pub class EmitOptions {
     /// operation and its exception flags are a result, so no function is
     /// spelled const or pure (Speller::fn_attrs) or says it may run ahead.
     pub var strict_fp: bool = false
+    /// -finfer-purity: a user file's functions may be spelled const or pure
+    /// and speculatable (Speller::may_mark).
+    pub var user_purity: bool = false
     /// --freestanding: no loader runs a constructor before main, so the
     /// panic sites link on first use (Helpers.k).
     pub var freestanding: bool = false
@@ -107,6 +110,9 @@ pub class EmitOptions {
     /// The C++ is compiled for the Microsoft C++ ABI (an `msvc`
     /// environment, with or without a version after it).
     pub var msvc: bool = false
+    /// msvc, on an Arm target: C passes a struct of one to four floats in
+    /// floating-point registers (Speller::c_carrier).
+    pub var c_float_regs: bool = false
     /// The objects are linked into an executable here (no --shared, no -c):
     /// every Kairo TU lands in it, so a user `thread` global's offset from
     /// the thread pointer is a link-time constant (Speller::tls_model).
@@ -191,6 +197,9 @@ pub class CodegenContext {
     /// needs_may_alias), so the preamble defines LowerTargets::may_alias and
     /// the Speller spells the pointee through it. Written by EmitPlan::run.
     pub var may_alias: bool = false
+    /// The text is for a C++ unit (a written header, a `.k` file a C++ file
+    /// includes), which has the user's own warning flags.
+    pub var for_cxx: bool = false
 
 
     fn CodegenContext(self) {
@@ -230,7 +239,10 @@ pub class CodegenContext {
         if !is_null_addr(ctx->ci) {
             self.opts.warn_unproven_shift = ctx->ci->diag.wshift_count_unproven
             self.opts.target_triple = ctx->ci->target.effective_triple.copy()
-            self.opts.msvc = ctx->ci->target.ms_abi()
+            self.opts.msvc          = ctx->ci->target.ms_abi()
+            self.opts.c_float_regs = self.opts.msvc
+                && ctx->ci->target.resolved
+                && !ctx->ci->target.is_x86
             self.opts.exe_link = !ctx->ci->linker.shared && !ctx->ci->linker.compile_only
             self.opts.elf = ctx->ci->target.object_format_kind == ObjectFormat::Elf
             self.opts.wasm = ctx->ci->target.object_format_kind == ObjectFormat::Wasm
@@ -240,6 +252,7 @@ pub class CodegenContext {
             self.opts.nonnull_ptrs          = ctx->ci->codegen.nonnull_ptrs()
             self.opts.align_ptrs            = ctx->ci->codegen.opt_level > 0
             self.opts.strict_fp             = ctx->ci->codegen.fp_model == "strict"
+            self.opts.user_purity           = ctx->ci->lang.infer_purity == 1
             self.opts.freestanding          = ctx->ci->lang.freestanding
             self.opts.no_os                 = ctx->ci->target.no_os()
             self.opts.runtime_linked        = ctx->ci->lang.runtime_linked

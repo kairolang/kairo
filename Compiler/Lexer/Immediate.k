@@ -302,7 +302,7 @@ pub module Immediate {
                 }
             }
 
-            text.push_str("p0")
+            text.push_string("p0")
             return text
         }
 

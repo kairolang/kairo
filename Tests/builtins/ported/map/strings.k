@@ -50,7 +50,7 @@ class Obj {
 
 fn long_key(i: u64, pad: u64) -> string {
     var s = f"{i}"
-    for var j: u64 = 0; j < pad; j += 1 { s.push_str("-pad") }
+    for var j: u64 = 0; j < pad; j += 1 { s.push_string("-pad") }
     return s
 }
 
@@ -71,7 +71,7 @@ fn test_keys_differing_late() {
     var base = long_key(1, 20)
     m.insert(base.copy(), 1)
     var other = base.copy()
-    other.push_str("x")
+    other.push_string("x")
     m.insert(other.copy(), 2)
     ck(m.size() == 2 && m[base] == 1 && m[other] == 2, "a key and the same key plus one byte")
     var swapped = long_key(2, 20)

@@ -101,7 +101,8 @@ import Token::Token::Token
 /// barrier: no `break` in it can leave a loop outside it.
 ///
 /// With `any` the walk is over one value (leaves_or_suspends) and every
-/// jump that leaves it is found: a `return`, a `jump!`, a `break` or
+/// jump that leaves it is found: a `return`, a `jump!` to a label outside
+/// the value (a lowered `match` jumps to labels of its own), a `break` or
 /// `continue` at depth 0, and a labeled one at any depth (the label may
 /// name a loop outside the value; a false hit only costs a local). A
 /// `yield` or an `await` counts too: it suspends the enclosing function,
@@ -112,6 +113,9 @@ class LoopExitFinder derives RecursiveASTVisitor<LoopExitFinder> {
     var depth: u32          = 0
     var found: bool         = false
     var any:   bool         = false
+    /// The labels the value declares, and those its jumps name.
+    priv var _labels: [u32]
+    priv var _jumps:  [u32]
 
     fn LoopExitFinder(self, sc: *SemaContext, label: u32) {
         self.sc    = sc
@@ -153,12 +157,29 @@ class LoopExitFinder derives RecursiveASTVisitor<LoopExitFinder> {
         return true
     }
 
-    fn visit_jump_intrinsic_stmt(self, n: *Statements::JumpIntrinsicStmt) -> bool {
+    fn visit_label_intrinsic_stmt(self, n: *Statements::LabelIntrinsicStmt) -> bool {
         if self.any {
-            self._hit()
+            self._labels.push(self.sc->ctx->get_ident_imm(n->name))
         }
 
         return true
+    }
+
+    fn visit_jump_intrinsic_stmt(self, n: *Statements::JumpIntrinsicStmt) -> bool {
+        if self.any {
+            self._jumps.push(self.sc->ctx->get_ident_imm(n->target))
+        }
+
+        return true
+    }
+
+    /// Control leaves the value walked, or suspends in it.
+    fn leaves(self) -> bool {
+        for var i: usize = 0; !self.found && i < self._jumps.size(); ++i {
+            self.found = !(self._jumps[i] in self._labels)
+        }
+
+        return self.found
     }
 
     fn visit_yield_stmt(self, n: *Statements::YieldStmt) -> bool {
@@ -216,9 +237,10 @@ class LoopExitFinder derives RecursiveASTVisitor<LoopExitFinder> {
 }
 
 /// Can control leave `e` other than by its value: a `return`, a `break` or
-/// `continue` of a loop outside it, a `jump!` (a statement expression or an
-/// expression arm holds one); or can `e` suspend the function it is in (a
-/// `yield`, an `await`). A closure in `e` is not entered.
+/// `continue` of a loop outside it, a `jump!` to a label outside it (a
+/// statement expression or an expression arm holds one); or can `e` suspend
+/// the function it is in (a `yield`, an `await`). A closure in `e` is not
+/// entered.
 pub fn leaves_or_suspends(sc: *SemaContext, e: *Expr?) -> bool {
     if e == &null {
         return false
@@ -227,7 +249,7 @@ pub fn leaves_or_suspends(sc: *SemaContext, e: *Expr?) -> bool {
     var finder = LoopExitFinder(sc, u32::MAX)
     finder.any = true
     finder.dispatch_expr(e)
-    return finder.found
+    return finder.leaves()
 }
 
 pub class FallThrough {

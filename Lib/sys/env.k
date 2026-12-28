@@ -173,7 +173,7 @@ eval if defined!(_WIN32) {
             }
 
             buf_cap = (r as usize) + 1
-            buf_h   = [u16]::with_len(buf_cap)
+            buf_h   = [u16]::with_size(buf_cap)
             buf_p   = unsafe &buf_h[0]
         }
     }
@@ -189,8 +189,8 @@ eval if defined!(__wasi__) {
             return null
         }
 
-        var ptrs  = [usize]::with_len(count as usize)
-        var block = [u8]::with_len(size as usize)
+        var ptrs  = [usize]::with_size(count as usize)
+        var block = [u8]::with_size(size as usize)
         if unsafe wasi::environ_get(
             unsafe (&ptrs[0] as unsafe *void as unsafe *unsafe *u8),
             unsafe &block[0],

@@ -176,6 +176,8 @@ pub class InterfacePCH {
     priv fn _free_sinks(self) {
         for var i: usize = 0; i < self._keep.size(); ++i {
             if !is_null_addr(self._keep[i]) {
+                // A stream that failed never reached inject()'s copy.
+                self._keep[i]->release_tokens()
                 @destroy self._keep[i]
             }
         }
@@ -414,6 +416,8 @@ pub class InterfacePCH {
                 arr[at] = *s->get_token(i)
                 at += 1
             }
+
+            s->release_tokens()
         }
 
         ci.getPreprocessor().EnterTokenStream(

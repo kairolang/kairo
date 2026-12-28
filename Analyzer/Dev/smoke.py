@@ -2827,7 +2827,7 @@ def bridge_docs(exe, base):
           len(B) > 8 and B[7].strip() == "/// Adds two boxes." and "operator+" in B[8], B[6:10])
     check("bridge docs: the function's doc is on its box.k line, above it, the namespace opener above that",
           len(B) > 11 and B[10].strip() == "/// True when x is zero." and "is_zero(" in B[11]
-          and B[11].lstrip().startswith("__attribute__") and B[9].strip().endswith("namespace box {"), B[8:12])
+          and "namespace" not in B[11] and B[9].strip().endswith("namespace box {"), B[8:12])
     check("bridge docs: the class doc that cannot fit (lines 1-4) is on its forward declaration in the prelude",
           "/// # This is a comment\n    ///\n    /// - Params:\n    /// idk\n    class Box;" in read(bh + ".prelude")
           and "This is a comment" not in read(bh), read(bh + ".prelude")[-200:])

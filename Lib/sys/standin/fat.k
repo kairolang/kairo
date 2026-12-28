@@ -1778,14 +1778,12 @@ priv fn read_in(h: isize, buf: unsafe *u8, n: usize) panic(FsError!) -> usize {
 /// Writes `n` bytes of `buf` at the position (the end, for an append
 /// handle) and moves it. A position past the end fills the gap with zeros
 /// first. The count is short when the volume fills.
-/// A positioned write passes false for `append`: it writes at the position
-/// even on an append handle.
-pub fn write(h: isize, buf: unsafe *const u8, n: usize, append: bool) panic(FsError!) -> usize {
+pub fn write(h: isize, buf: unsafe *const u8, n: usize) panic(FsError!) -> usize {
     var held = sys_sync::Hold(&vol_word)
-    return write_in(h, buf, n, append)
+    return write_in(h, buf, n)
 }
 
-priv fn write_in(h: isize, buf: unsafe *const u8, n: usize, append: bool) panic(FsError!) -> usize {
+priv fn write_in(h: isize, buf: unsafe *const u8, n: usize) panic(FsError!) -> usize {
     const unsafe *f = file_of(h)
     unsafe {
         if (f->mode & M_DIR) != 0 {
@@ -1796,7 +1794,7 @@ priv fn write_in(h: isize, buf: unsafe *const u8, n: usize, append: bool) panic(
             fail(ErrorKind::PermissionDenied)
         }
 
-        if append && (f->mode & O_APPEND) != 0 {
+        if (f->mode & O_APPEND) != 0 {
             f->pos = f->size
         }
 
@@ -1892,16 +1890,20 @@ pub fn read_at(h: isize, buf: unsafe *u8, n: usize, offset: u64) panic(FsError!)
     return done
 }
 
-/// A write at `offset`, even on an append handle, that leaves the position
-/// where it was.
+/// A write at `offset`, at the end for an append handle, that leaves the
+/// position where it was.
 pub fn write_at(h: isize, buf: unsafe *const u8, n: usize, offset: u64) panic(FsError!) -> usize {
     var          held = sys_sync::Hold(&vol_word)
     const unsafe *f   = file_of(h)
     const        was  = unsafe f->pos
-    move_to(f, offset)
+    // write_in puts an append handle at the end, so any offset does for it
+    if (unsafe f->mode & O_APPEND) == 0 {
+        move_to(f, offset)
+    }
+
     var done: usize = 0
     try {
-        done = write_in(h, buf, n, false)
+        done = write_in(h, buf, n)
     } catch e {
         unsafe {
             f->pos = was

@@ -87,15 +87,18 @@ import AST::Context::InstantiationRegistry::InstanceEntry
 import AST::DeclFacts::{
     decl_builtin_id,
     decl_extension_of,
+    decl_fields,
     decl_has_no_instance,
     decl_is_imported,
     decl_methods,
     decl_name_tok,
+    null_flow_is_global,
     peel_ref,
 }
 import AST::ExprFacts::{
     needs_parens_before_postfix,
     runtime_array_of,
+    value_arms_of,
 }
 import AST::Kind::DeclKind::{
     DeclKind,
@@ -119,9 +122,11 @@ import AST::Node::Base::{
 }
 import AST::Node::CanonicalNodes::{
     BuiltinKind,
+    BuiltinType,
     QUAL_CONST,
     RecordType,
     builtin_for_token,
+    canon_has_atomic,
     canon_has_const,
     canon_quals,
     canon_unqual,
@@ -165,13 +170,15 @@ import AST::Node::Types::{
     CXXLValueRefType,
     CXXRValueRefType,
     ChainType,
+    FixedArrayType,
     FunctionPointerType,
     NullableType,
-    OpaqueFFIType,
 }
 import AST::OperatorFacts::OperatorFacts
 import AST::ParamMode::ParamMode
+import AST::VisibilityFacts::decl_in_library
 import AST::Visitor::RecursiveASTVisitor::RecursiveASTVisitor
+import Codegen::Spell::Spell::Speller
 import Diagnostic::Code::DiagCode
 import Diagnostic::DiagBuilder::DiagBuilder
 import Diagnostic::NoteText::named_declared_here
@@ -185,8 +192,8 @@ import Sema::Check::CaptureAnalysis::{
     script_top_var,
 }
 import Sema::Check::ClassLifecycle::{
-    LifecycleTri,
-    lifecycle_of,
+    CValueAt,
+    no_c_value_form,
 }
 import Sema::Check::EffectPropagation::{
     canonical_set,
@@ -194,6 +201,7 @@ import Sema::Check::EffectPropagation::{
     panic_home,
     panic_yield_canonical,
 }
+import Sema::Check::FieldNumber::FieldNumber
 import Sema::Lower::LowerSynth::LowerSynth
 import Sema::Resolve::ChainBinding::ChainBinding
 import Sema::Resolve::GenericArgs::GenericArgs
@@ -223,13 +231,19 @@ import Sema::Type::Member::{
 }
 import Sema::Type::NullnessFlow::{
     NULL_READ_NARROWED,
+    NULL_READ_NONE,
     NULL_READ_REFUSED,
+    NullEnv,
     NullnessFlow,
-    null_flow_is_global,
+    null_env_copy,
     null_flow_type_is_nullable,
 }
 import Sema::Type::Operator::OperatorTyping
-import Sema::Type::OverloadResolution::OverloadResolution
+import Sema::Type::OverloadResolution::{
+    ArgInfo,
+    OverloadResolution,
+    literal_shape_of,
+}
 import Sema::Type::Pattern::PatternTyping
 import Sema::Type::Stmt::{
     StmtTyping,
@@ -241,6 +255,10 @@ import Sema::Type::TypeUtil::{
     eval_cond_tests_param,
     note_no_bound,
     report_needs_bound,
+}
+import Sema::Type::ValueCopy::{
+    FieldCopy,
+    ValueCopy,
 }
 import Support::NullAddr::is_null_addr
 import Token::TokenKind::{
@@ -441,6 +459,11 @@ pub class ExprTyper
     /// _type_arm sets both, CastTyping::_lint_widening writes the second).
     pub var arm:      *Expr? = &null
     pub var arm_bare: *Type? = &null
+    /// The value being typed is given to a field of a generic record. A
+    /// specialization in any file may give the field another type, and a cast in
+    /// the value decides the number its instance gets: none is redundant
+    /// (CastTyping::_lint_redundant). Set by ControlTyping::_init_fields.
+    pub var cast_decides: bool = false
     /// The conditions of the `eval if`s around the statement being typed,
     /// innermost last (StmtTyping::traverse_conditional_stmt). Read by
     /// check_convertible: a value into a parameter one of them tests is the
@@ -474,17 +497,18 @@ pub class ExprTyper
     pub var n_errored: usize = 0
 
     fn ExprTyper(self, sc: *SemaContext) {
-        self.sc            = sc
-        self.tu            = TypeUtil(sc)
-        self.conv          = Conversion(sc)
-        self.ovl           = OverloadResolution(sc, &self.conv)
-        self.ml            = MemberLookup(sc)
-        self.cb            = ChainBinding(sc)
-        self._scratch_ded  = Deduction(sc, &self.conv)
-        self.flow          = NullnessFlow(sc, &self.tu)
-        self.discr_enum    = &null
-        self.variant_head  = &null
-        self.null_compared = &null
+        self.sc             = sc
+        self.tu             = TypeUtil(sc)
+        self.conv           = Conversion(sc)
+        self.ovl            = OverloadResolution(sc, &self.conv)
+        self.ovl.eval_conds = &self.eval_conds
+        self.ml             = MemberLookup(sc)
+        self.cb             = ChainBinding(sc)
+        self._scratch_ded   = Deduction(sc, &self.conv)
+        self.flow           = NullnessFlow(sc, &self.tu, &self.ml)
+        self.discr_enum     = &null
+        self.variant_head   = &null
+        self.null_compared  = &null
     }
 
     /// `root` is about to be typed into a slot declared `written` (as
@@ -639,6 +663,9 @@ pub class ExprTyper
             0 // an earlier pass diagnosed.
         } else {
             t = self._dispatch(e, expected)
+            if t != &null && self.tu.is_never(t) {
+                self.flow.no_return()
+            }
         }
 
         self.finish(e, t)
@@ -700,7 +727,6 @@ pub class ExprTyper
             return
         }
 
-        e->type_ = t
         if t->is_dependent() {
             e->expr_flags.set(Expr::ExprFlags::IsDependent)
             e->expr_flags.set(Expr::ExprFlags::IsInstantiationDependent)
@@ -710,7 +736,43 @@ pub class ExprTyper
             e->value_category = self._default_category(e, t)
         }
 
+        e->type_ = self._atomic_result(e, t)
         self.n_typed += 1
+    }
+
+    /// The type of `e`, whose arm gave `t`. Only an expression that names an
+    /// atomic place keeps the `atomic`: what a literal or a call makes is a
+    /// plain T, and an assignment, an update or an `unwrap!` of the place
+    /// gives the value it wrote or read, which has no address.
+    priv fn _atomic_result(self, e: *Expr, t: *Type) -> *Type {
+        var on:   *Expr? = null
+        var names        = false
+        match e->kind {
+            case ExprKind::NamedIdentExpr, ExprKind::ChainExpr, ExprKind::SubscriptExpr, ExprKind::ParenExpr {
+                names = true
+            } case ExprKind::UnsafeExpr { // `unsafe a[i] = x`: the place itself.
+                names = e->value_category == Expr::ValueCategory::LValue
+            } case ExprKind::AssignOperatorExpr {
+                on = cast<Expressions::AssignOperatorExpr>(e)->lhs
+            } case ExprKind::UnwrapExpr {
+                on = cast<Expressions::UnwrapExpr>(e)->operand
+            } case ExprKind::UnaryOperatorExpr {
+                var *u = cast<Expressions::UnaryOperatorExpr>(e)
+                names = u->op_token.kind == TokenKind::OpStar
+                if u->op_token.kind == TokenKind::OpPlusPlus
+                    || u->op_token.kind == TokenKind::OpMinusMinus {
+                    on = u->operand
+                }
+            } default {
+                0
+            }
+        }
+
+        if on != &null && canon_has_atomic(on->type_) {
+            e->value_category = Expr::ValueCategory::RValue
+        }
+
+        return if (names || !canon_has_atomic(t)) => (t) else => unwrap!(canon_unqual(t))
     }
 
     /// The category of a typed expression whose arm did not set one.
@@ -811,7 +873,11 @@ pub class ExprTyper
                     expected,
                 )
             } case ExprKind::ChainExpr {
-                return self.type_chain(cast<ChainExpr>(e), expected)
+                var *cn    = cast<ChainExpr>(e)
+                var *over? = self.flow.chain_begins(cn)
+                var *nt?   = self.type_chain(cn, expected)
+                self.flow.chain_typed(cn, over)
+                return nt
             } case ExprKind::CallExpr {
                 // Any call may write any global (Compiler/Spec/Nullables.md#globals). After the
                 // call: its own arguments were read before it ran.
@@ -826,12 +892,18 @@ pub class ExprTyper
                 )
 
                 self.flow.after_call(e->range)
+                self.flow.generator_made(cast<Expressions::CallExpr>(e))
                 return ct
             } case ExprKind::SubscriptExpr {
-                return self.type_subscript(
-                    cast<Expressions::SubscriptExpr>(e),
-                    expected,
-                )
+                var *sn  = cast<Expressions::SubscriptExpr>(e)
+                var *st? = self.type_subscript(sn, expected)
+                // A receiver's form is not known yet (_settle_walk).
+                if sn->place_ctx != Expressions::PlaceCtx::Recv as u8
+                    && !self.flow.starts_chain(sn) {
+                    self.flow.subscripted(sn)
+                }
+
+                return st
             } case ExprKind::NamedIdentExpr {
                 return self._type_ident(cast<NamedIdentExpr>(e), expected)
             } case ExprKind::UnaryOperatorExpr {
@@ -862,7 +934,14 @@ pub class ExprTyper
                 var *bt?       = self.type_binary(bn, expected)
                 self.null_compared = outer_null
                 if bn->resolved_op != &null {
-                    self.flow.operator_call(bn->resolved_op, bn->lhs, e->range)
+                    self.flow.still_bound(bn->lhs)
+                    // `x in xs` runs on `xs`.
+                    self.flow.operator_call(
+                        bn->resolved_op,
+                        if (bn->op_token.kind == TokenKind::KwIn) => (bn->rhs) else => bn->lhs,
+                        e->range,
+                    )
+
                     self.flow.after_call(e->range)
                 }
 
@@ -996,10 +1075,14 @@ pub class ExprTyper
                     return &null
                 }
 
-                return self.type_cast(
-                    cast<Expressions::TypeCastExpr>(e),
-                    expected,
-                )
+                var *tc  = cast<Expressions::TypeCastExpr>(e)
+                var *tt? = self.type_cast(tc, expected)
+                self.flow.implied_call(tc->resolved_op, tc->operand, e->range)
+                if tc->resolved_ctor != &null && !decl_in_library(tc->resolved_ctor) {
+                    self.flow.after_call(e->range)
+                }
+
+                return tt
             } case ExprKind::PackExpansionExpr {
                 self.type_of(
                     cast<Expressions::PackExpansionExpr>(e)->operand,
@@ -1227,20 +1310,23 @@ pub class ExprTyper
                     return unwrap!(gp->value_type)->canonical
                 }
 
-                if gp->is_const_param || gp->is_pack || gp->owner == &null {
+                if gp->is_const_param || gp->owner == &null {
                     self.mark_unknown(n)
                     return &null
                 }
 
-                self.note_type_expr(
-                    n,
-                    self.sc->types->generic_param(
-                        NameLookup::representative(gp->owner),
-                        gp->index,
-                        false,
-                    ),
+                var *gt? = self.sc->types->generic_param(
+                    NameLookup::representative(gp->owner),
+                    gp->index,
+                    gp->is_pack,
                 )
 
+                if gp->is_pack && !self.sc->in_pack_loop(gt) {
+                    self.mark_unknown(n)
+                    return &null
+                }
+
+                self.note_type_expr(n, gt)
                 return &null
             } case DeclKind::ModuleDecl {
                 // A module used as a value is the typer's own (still open)
@@ -1476,6 +1562,16 @@ pub class ExprTyper
         return canon_unqual(self.conv.unified(ca)) == canon_unqual(
             self.conv.unified(cb),
         )
+    }
+
+    /// `from` is a nullable no instance of the body being typed converts to
+    /// the dependent `to`: a `T?` where its own `T` is wanted (same_rigid),
+    /// or a nullable pointer where a pointer is.
+    fn drops_null(self, from: *Type?, to: *Type?) -> bool {
+        var *inner? = self.flow.narrowed_type(from)
+        return inner != &null
+            && (self.same_rigid(inner, to)
+                || self.tu.pointee(inner) != &null && self.tu.pointee(to) != &null)
     }
 
     /// `e`, typed `t`, as a consumer that takes the nullable as well as
@@ -2403,7 +2499,7 @@ pub class ExprTyper
             }
 
             var *ded = self.ded_scratch()
-            if ded->unify(pat, tf, false) == ImplicitRank::None || ded->is_complete(f) {
+            if ded->unify(pat, tf, true) == ImplicitRank::None || ded->is_complete(f) {
                 return false
             }
         }
@@ -2487,7 +2583,7 @@ pub class ExprTyper
                 }
 
                 var *ded = self.ded_scratch()
-                if ded->unify(pat, tf, false) == ImplicitRank::None {
+                if ded->unify(pat, tf, true) == ImplicitRank::None {
                     continue
                 }
 
@@ -2507,7 +2603,11 @@ pub class ExprTyper
             }
 
             if raw && ft != tf {
-                continue
+                var *nf? = dyn_cast<FunctionPointerType>(ft)
+                if nf == &null
+                    || self.conv.name_rank(f, unwrap!(nf), unwrap!(tf)) == ImplicitRank::None {
+                    continue
+                }
             }
 
             if !raw && self.conv.implicit(ft, tf) == ImplicitRank::None {
@@ -2968,11 +3068,11 @@ pub class ExprTyper
     }
 
     /// `e`, accepted into `to`, converts through a user `@implicit op as`:
-    /// record which (SemaContext::implicit_convs), for FnPurityCheck and,
-    /// when the operator is an extension's, for ImplicitConvLowering, which
-    /// writes the call C++ cannot find. The identity and every builtin rung
-    /// leave it. A source other than a record has no member: only an
-    /// extension can convert it, and only where no builtin rung does.
+    /// record which (SemaContext::implicit_convs), for FnPurityCheck and for
+    /// ImplicitConvLowering, which writes the call where C++ cannot find it
+    /// (an extension's operator) or `e` is a temporary. The identity and every
+    /// builtin rung leave it. A source other than a record has no member: only
+    /// an extension can convert it, and only where no builtin rung does.
     priv fn _note_implicit_op(self, e: *Expr, from: *Type, to: *Type) {
         var *fu? = self.tu.as_value(from)
         var *tv? = self.tu.as_value(to)
@@ -2994,6 +3094,7 @@ pub class ExprTyper
         // A builtin rung that also takes the value there (`T -> T?`) is the
         // one applied; the lowering writes a call only for the user rung.
         if self.conv.implicit_builtin(fu, tv) == ImplicitRank::None {
+            self.flow.converted(e, all[0])
             self.sc->implicit_conv_targets[e as usize as u64] = unwrap!(canon_unqual(tv))
             var *inst? = self.conversion_instance(all[0], fu)
             if inst != &null {
@@ -3012,18 +3113,7 @@ pub class ExprTyper
     /// dependent type has no answer before its instance.
     fn reject_c_vararg_value(self, e: *Expr, ty: *Type?, at: SourceRange) -> bool {
         var *t? = canon_unqual(self.tu.as_value(ty))
-        if t == &null || t->is_dependent() || t->is_instantiation_dependent() {
-            return false
-        }
-
-        // the facts of a type kept as C++ text are a guess on the safe side,
-        // so the backend judges it
-        if isa<OpaqueFFIType>(t) {
-            return false
-        }
-
-        var f = lifecycle_of(self.sc)->facts_of_type(t)
-        if f.trivially_copyable != LifecycleTri::No && f.trivial_dtor != LifecycleTri::No {
+        if !no_c_value_form(self.sc, t, CValueAt::Tail) {
             return false
         }
 
@@ -3288,6 +3378,48 @@ pub class ExprTyper
         return self.conv.implicit(tt, to) != ImplicitRank::None
     }
 
+    /// `e` goes to `to` as Conversion::noexcept_value says: each name,
+    /// closure and null in it, and each expression around them, is typed as
+    /// `to` is, so codegen writes a name as a pointer of the type it has there
+    /// (EmitIR::_fn_ref_adapter), in an arm and in a generic call alike. False,
+    /// with nothing changed, when it does not.
+    fn take_noexcept(self, e: *Expr?, from: *Type?, to: *Type?) -> bool {
+        if self.conv.noexcept_value(e, from, to) == ImplicitRank::None {
+            return false
+        }
+
+        self._retype_named(e, unwrap!(self.tu.as_value(to)))
+        return true
+    }
+
+    /// Types `e`, and what a value of it is made of, as `want`; a part that
+    /// converts by its own type keeps it.
+    priv fn _retype_named(self, e: *Expr?, want: *Type) {
+        if e == &null || self.conv.implicit(e->type_, want) != ImplicitRank::None {
+            return
+        }
+
+        var *bare? = self.tu.strip_nullable(want)
+        var nullable = self.tu.nullable_inner(e->type_) != &null || isa<NullLiteralExpr>(e)
+        e->type_ = if (nullable) => (want) else => unwrap!(bare)
+        if isa<Expressions::ParenExpr>(e) {
+            self._retype_named(cast<Expressions::ParenExpr>(e)->inner, want)
+        } else if isa<Expressions::UnsafeExpr>(e) {
+            self._retype_named(cast<Expressions::UnsafeExpr>(e)->operand, want)
+        } else if isa<Expressions::BinaryOperatorExpr>(e) {
+            self._retype_named(
+                cast<Expressions::BinaryOperatorExpr>(e)->rhs,
+                want,
+            )
+        } else {
+            var arms: [*Expr?]
+            value_arms_of(unwrap!(e), &arms)
+            for var i: usize = 0; i < arms.size(); ++i {
+                self._retype_named(arms[i], want)
+            }
+        }
+    }
+
     /// SC310W: the expression `&x`, a `*T`, converted where a pointer to
     /// const is expected. `const &x` says the pointer is read-only at the
     /// site; the fix-it inserts the `const`. Not for the `@inout` marker,
@@ -3413,26 +3545,33 @@ pub class ExprTyper
         }
 
         if to->is_dependent() && !rigid && into == &null && !self.never_converts(from, to) {
-            // `return t` from a `T?` into a `T` in a generic body, or a
-            // `*X?` into a `*T`, which no instance accepts unchecked: the
-            // same read of the value as below, decidable before
-            // instantiation.
-            var *din? = self.flow.narrowed_type(from)
-            if din != &null
-                && (self.same_rigid(din, to)
-                    || self.tu.pointee(din) != &null
-                        && self.tu.pointee(to) != &null
-                        && !self.tu.is_unsafe_ptr(to)) {
-                return self.flow.read_value(e, true) != NULL_READ_REFUSED
+            if !self.drops_null(from, to) {
+                return true
             }
 
-            return true
+            // A place is read as its value, as below, unless the value in it
+            // is no `to` either: a safe pointer where a raw one is wanted.
+            var o = NULL_READ_NONE
+            if !self.tu.is_unsafe_ptr(to) || self.same_rigid(self.flow.narrowed_type(from), to) {
+                o = self.flow.read_value(e, true)
+            }
+
+            // A value that is no place (a call's result) has nothing to
+            // check and is refused below, but only where the bounds decide:
+            // a poison whose error is dropped would reach codegen.
+            if o != NULL_READ_NONE || !self.bounds_decide() {
+                return o != NULL_READ_REFUSED
+            }
         }
 
         var r = self.conv.implicit(from, to)
         if r != ImplicitRank::None {
             self._note_implicit_op(e, from, to)
             self._lint_addr_to_const(e, from, to)
+            return true
+        }
+
+        if self.take_noexcept(e, from, to) {
             return true
         }
 
@@ -3503,6 +3642,37 @@ pub class ExprTyper
             b.note(
                 e->range.start,
                 "a raw function pointer holds no wrapper that widens the set; convert to a 'fn' value, or declare the same set",
+            )
+
+            b.emit()
+            e->poison()
+            return false
+        }
+
+        var *nxp? = dyn_cast_if_present<FunctionPointerType>(
+            canon_unqual(self.tu.strip_nullable(to)),
+        )
+
+        if ffp != &null
+            && nxp != &null
+            && nxp->is_noexcept
+            && ffp->is_raw
+            && !ffp->is_noexcept
+            && self.conv.implicit(
+                self.sc->types->fn_with_raw(ffp, true, true),
+                to,
+            ) != ImplicitRank::None {
+            var ts = self.tu.str(to)
+            var b = self.sc->diag->report(
+                DiagID::SC028E,
+                e->range.start,
+                f"cannot convert '{self.tu.str(from)}' to '{ts}': it may unwind",
+            )
+
+            b.first(e->range)
+            b.note(
+                e->range.start,
+                f"only a function that cannot unwind converts by itself; for any other value write 'unsafe (value as {ts})'",
             )
 
             b.emit()
@@ -3586,7 +3756,12 @@ pub class ExprTyper
             return false
         }
 
-        var hint = ""
+        // The advice on a nullable is the advice on the value in it, where
+        // the nullable itself can follow it: its address is no pointer to
+        // that value, and of the casts only 'as unsafe *T' takes a null.
+        var *val?      = self.tu.strip_nullable(from)
+        var maybe_null = self.tu.nullable_inner(from) != &null
+        var hint       = ""
         // A C++ `u64&` reads as its referee: kind_of sees a reference,
         // not a builtin, and the lossy-conversion hint was never chosen.
         var fk = self.tu.kind_of(self.tu.as_value(from))
@@ -3603,11 +3778,11 @@ pub class ExprTyper
                     0
                 }
             }
-        } else if self.tu.nullable_inner(from) != &null && self.tu.strip_nullable(from) == to {
+        } else if maybe_null && self.conv.implicit(val, to) != ImplicitRank::None {
             hint = "; the value may be null, use '??' or 'unwrap!()'"
-        } else if self.tu.pointee(to) != &null && self.tu.pointee(from) == &null {
+        } else if self.tu.pointee(to) != &null && self.tu.pointee(from) == &null && !maybe_null {
             hint = "; take the address with '&'"
-        } else if self.tu.pointee(from) != &null && self.tu.pointee(to) != &null {
+        } else if self.tu.pointee(val) != &null && self.tu.pointee(to) != &null {
             // Safety first: `unsafe *T -> *T` is one record on both sides,
             // and derives_from(T, T) holds, so the record test would call it
             // a downcast.
@@ -3618,11 +3793,12 @@ pub class ExprTyper
                 // No implicit conversion drops a qualifier, unsafe or not:
                 // the drop is a written reinterpret, and the block is what
                 // lets that cast through.
-                var what = if (canon_has_const(lost)) => ("const") else => "volatile"
+                var what = if (self.tu.atomic_mismatch(from, to).size() > 0) => ("atomic")
+                           else => if (canon_has_const(lost)) => ("const") else => "volatile"
                 var how = if (self.in_unsafe()) => ("write 'as unsafe *T'")
                           else => "write 'as unsafe *T' inside an 'unsafe' block"
                 hint = f"; the conversion drops '{what}' from the pointee '{self.tu.str(lost)}', which only a cast does: {how}"
-            } else if self.tu.is_unsafe_ptr(to) && !self.tu.is_unsafe_ptr(from) {
+            } else if self.tu.is_unsafe_ptr(to) && !self.tu.is_unsafe_ptr(val) {
                 hint = "; a safe pointer becomes a raw one only explicitly: 'unsafe &x', or 'as unsafe *T' inside an unsafe block"
             } else if self.tu.is_unsafe_ptr(from) && !self.tu.is_unsafe_ptr(to) {
                 hint = "; a raw pointer becomes safe only by 'as *T' inside an unsafe block"
@@ -3650,6 +3826,11 @@ pub class ExprTyper
 
         b.first(e->range)
         self._deduced_const_note(&b, e, from, to)
+        var racy = self.tu.atomic_mismatch(from, to)
+        if racy.size() > 0 {
+            b.note(e->range.start, racy)
+        }
+
         if into != &null {
             if Substitution(self.sc).bound_scopes(unwrap!(head)).size() > 0 {
                 var pname = self.tu.decl_name(unwrap!(into))
@@ -3929,6 +4110,295 @@ pub class ExprTyper
 
     fn defer_enum_cast(self, n: *Expressions::TypeCastExpr) {
         self._enum_casts.push(n)
+    }
+
+    /// # the number types of a field
+
+    /// Copies of the values braces on `rec`, a generic record with
+    /// specializations, give its fields: one for each number type a declaration of
+    /// the record gives the field, made before anything types the value. None
+    /// outside a generic body's run-time code, where one type is all there is,
+    /// and none of a value the field's type does not reach or of a constant that is
+    /// written once for all of those types.
+    fn field_copies(self, rec: *Type?, fields: FrozenList<Expressions::InitField>) -> [FieldCopy] {
+        var out: [FieldCopy]
+        var *d?              = self.tu.record_decl(rec)
+        if d == &null || fields.is_empty() || !self._in_run_time_body() {
+            return out
+        }
+
+        var decls = Speller::declarations(
+            self.tu.pattern_of(d),
+            self.sc->instances,
+        )
+
+        for var i: usize = 0; decls.size() > 1 && i < fields.size(); ++i {
+            var *f = fields.get(i)
+            if f->value == &null {
+                continue
+            }
+
+            var name                   = self.sc->ctx->get_spelling(f->name)
+            var in_class               = false
+            var numbers                = true
+            var same:    [*FieldDecl]
+            var kinds:   [BuiltinKind]
+            for var k: usize = 0; k < decls.size(); ++k {
+                var fs = decl_fields(decls[k])
+                for var j: usize = 0; j < fs.size(); ++j {
+                    var *fd = fs[j]
+                    if !is_null_addr(fd)
+                        && !fd->is_static()
+                        && fd->type_ != &null
+                        && self.sc->ctx->get_spelling(fd->name) == name {
+                        same.push(fd)
+                        var *leaf? = canon_unqual(unwrap!(fd->type_)->canonical)
+                        while isa_and_present<FixedArrayType>(leaf) {
+                            leaf = canon_unqual(cast<FixedArrayType>(unwrap!(leaf))->element)
+                        }
+
+                        in_class = in_class || !Speller::number_slot(leaf, leaf)
+                        kinds.push(Speller::held_number(self.sc->ctx, leaf))
+                        numbers = numbers && kinds[kinds.size() - 1] != BuiltinKind::COUNT
+                    }
+                }
+            }
+
+            var first = out.size()
+            if !numbers {
+                kinds.clear()
+            }
+
+            for var k: usize = 0; k < same.size(); ++k {
+                self._copy_for(
+                    i,
+                    same[k],
+                    unwrap!(same[k]->type_)->canonical,
+                    unwrap!(f->value),
+                    kinds,
+                    &out,
+                )
+            }
+
+            for var k = first; k < out.size(); ++k {
+                out[k].in_class = in_class
+            }
+        }
+
+        return out
+    }
+
+    /// The body being typed runs, and no evaluator reads it.
+    priv fn _in_run_time_body(self) -> bool {
+        var k = self.sc->rstate.stack.size()
+        var *v? = if (k > 0) => (dyn_cast_if_present<VariableDecl>(
+                      self.sc->rstate.stack[k - 1].decl,
+                  ))
+                  else => &null
+        if v != &null && v->is_eval() {
+            return false
+        }
+
+        var i = self.frames.size()
+        while i > 0 {
+            i -= 1
+            var *f? = self.frames[i].fn_decl
+            if f != &null {
+                return !f->is_eval() && !f->is_eval_maybe()
+            }
+        }
+
+        return false
+    }
+
+    /// field_copies for value `e` of a field, or a part of one, of type `t`. `kinds`
+    /// are the number types the field holds, none where a declaration gives it no number.
+    priv fn _copy_for(self,
+                      at:          usize,
+                      fd:          *FieldDecl,
+                      t:           *Type?,
+                      e:           *Expr,
+                      const kinds: [BuiltinKind],
+                      @inout out:  [FieldCopy]) {
+        var *c? = canon_unqual(t)
+        var *l? = dyn_cast_if_present<Expressions::ListLiteralExpr>(
+            self.tu.strip_parens(e),
+        )
+
+        var *a? = dyn_cast_if_present<FixedArrayType>(c)
+        if a != &null && l != &null {
+            for var i: usize = 0; i < l->elements.size(); ++i {
+                self._copy_for(at, fd, a->element, l->elements[i], kinds, &out)
+            }
+
+            return
+        }
+
+        if !isa_and_present<BuiltinType>(c) || !Speller::number_slot(c, c) {
+            return
+        }
+
+        for var i: usize = 0; i < out.size(); ++i {
+            if out[i].of == e && out[i].number == c {
+                return
+            }
+        }
+
+        var a_ = ArgInfo()
+        if literal_shape_of(self.sc->ctx, e, &a_)
+            || !kinds.is_empty() && FieldNumber::in_each(self.sc->ctx, e, kinds, "").size() > 0 {
+            return
+        }
+
+        var vc  = ValueCopy(self.sc->ctx)
+        var *q? = vc.copy(e)
+        if q == &null || !vc.typed_by_field {
+            return
+        }
+
+        var x = FieldCopy{}
+        x.at     = at
+        x.of     = e
+        x.number = c
+        x.field  = fd
+        x.value  = q
+        x.from   = vc.from
+        x.made   = vc.made
+        out.push(x)
+    }
+
+    /// The values of field `f`, the `at`th of braces its declared type `ft`
+    /// was just typed for, in each other number type: `copies` typed as the field's
+    /// value is, with `env` what was known of nullables ahead of it. One that does
+    /// not type, or that comes out as the value in the tree did, leaves nothing
+    /// behind. `own`: the value was typed for its field, and with `env`.
+    fn type_field_forms(self,
+                        f:      *Expressions::InitField,
+                        at:     usize,
+                        ft:     *Type?,
+                        copies: *[FieldCopy],
+                        env:    *NullEnv,
+                        own:    bool) {
+        var forms: [Expressions::ValueForm]
+        for var i: usize = 0; i < copies->size(); ++i {
+            var *c = &(*copies)[i]
+            if c->at != at || c->of == &null || c->value == &null || c->number == &null {
+                continue
+            }
+
+            if self._number_at(ft, unwrap!(f->value), unwrap!(c->of)) == c->number {
+                eval if !defined!(NDEBUG) {
+                    if own {
+                        self._check_copy(c, env)
+                    }
+                }
+
+                continue
+            }
+
+            if self._type_form(c, env) && !self._typed_alike(c) {
+                forms.push(Expressions::ValueForm {
+                    of:     unwrap!(c->of),
+                    number: unwrap!(c->number),
+                    value:  unwrap!(c->value),
+                    in_class: c->in_class,
+                })
+            }
+        }
+
+        if forms.size() > 0 {
+            f->forms.from_vec(&forms, self.sc->ctx)
+        }
+    }
+
+    /// The type of `of`, a part of value `e`, in a field of type `t`.
+    priv fn _number_at(self, t: *Type?, e: *Expr, of: *Expr) -> *Type? {
+        if e == of {
+            return canon_unqual(t)
+        }
+
+        var *l? = dyn_cast_if_present<Expressions::ListLiteralExpr>(
+            self.tu.strip_parens(e),
+        )
+
+        var *a? = dyn_cast_if_present<FixedArrayType>(canon_unqual(t))
+        for var i: usize = 0; l != &null && a != &null && i < l->elements.size(); ++i {
+            var *r? = self._number_at(a->element, l->elements[i], of)
+            if r != &null {
+                return r
+            }
+        }
+
+        return &null
+    }
+
+    /// Types copy `c` for its number, into a sink of its own. False when that
+    /// reports an error: the instance is then refused where it is used.
+    priv fn _type_form(self, c: *FieldCopy, env: *NullEnv) -> bool {
+        var *value = unwrap!(c->value)
+        var *fd?   = dyn_cast_if_present<FieldDecl>(c->field)
+        var *real  = self.sc->hold_diags()
+        var lang   = self._lang_reported.size()
+        var early  = self.sc->early_partials.size()
+        var counts = [self.n_typed, self.n_unknown, self.n_errored]
+        var after  = self.flow.trial_enter(env)
+        self.push_null_target(
+            value,
+            if (fd != &null) => (fd->type_) else => &null,
+            fd,
+        )
+
+        self.type_of(value, c->number)
+        self.pop_null_target()
+        var ok = value->type_ != &null
+            && !value->is_poisoned()
+            && self.check_convertible(value, c->number)
+        self.flow.trial_leave(after)
+        self.n_typed   = counts[0]
+        self.n_unknown = counts[1]
+        self.n_errored = counts[2]
+        while self._lang_reported.size() > lang {
+            self._lang_reported.pop()
+        }
+
+        while self.sc->early_partials.size() > early {
+            self.sc->early_partials.pop()
+            self.sc->early_partials_at.pop()
+        }
+
+        return self.sc->drop_held(real) && ok
+    }
+
+    /// Every node of the copy has the type its node of the value has.
+    priv fn _typed_alike(self, c: *FieldCopy) -> bool {
+        for var i: usize = 0; i < c->from.size() && i < c->made.size(); ++i {
+            if canon_unqual(c->from[i]->type_) != canon_unqual(
+                c->made[i]->type_,
+            ) {
+                return false
+            }
+        }
+
+        return true
+    }
+
+    /// A copy typed for the type the field has in the declaration the braces
+    /// are checked against is typed like the value itself: what a copy leaves
+    /// out of a node shows here. Whether the value fits the field says nothing of
+    /// the copy: the braces ask that of the value after this.
+    priv fn _check_copy(self, c: *FieldCopy, env: *NullEnv) {
+        if self.sc->diag->error_count() != 0 || unwrap!(c->of)->type_ == &null {
+            return
+        }
+
+        self._type_form(c, env)
+        if self._typed_alike(c) {
+            return
+        }
+
+        kairo::std::ice_fail(
+            f"ExprTyper: the copy of a field's value types unlike it, at {ice_source_loc(self.sc, unwrap!(c->of)->range.start)}",
+        )
     }
 
     /// # RAV routing

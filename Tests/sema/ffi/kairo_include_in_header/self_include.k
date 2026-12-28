@@ -13,5 +13,5 @@ fn grow(a: usize) {
 // RUN: { %kairo %s --type-check-only 2>&1 || true; } | %FileCheck %s
 // CHECK:      self_include.h:2:10: error [R070E]: a C or C++ header imported from Kairo cannot include the Kairo source file 'self_include.k' (it is the file that imports this header)
 // CHECK-NEXT: self_include.k:1:18: note [I900N]: 'self_include.h' is imported here
-// CHECK-NEXT: note [R070N]: the header has to declare what it uses itself; C++ reaches Kairo declarations through kcc, where a C++ source file can #include a .k file, or through the headers `kairo --emit-headers <dir>` writes
+// CHECK-NEXT: note [R070N]: the header has to declare what it uses itself; C++ reaches Kairo declarations through kcc, where a C++ source file can #include a .k file{{$}}
 // CHECK-NOT:  {{error|warning}} [

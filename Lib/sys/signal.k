@@ -589,7 +589,7 @@ eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || d
         sync::unlock(&table_lock)
     }
 
-    priv fn die(sig: SIGNAL, msg: [const u8;]) -> ! {
+    priv fn die(sig: SignalNumber, msg: [const u8;]) -> ! {
         __builtin_signal(&msg[0], msg.size(), sig)
     }
 
@@ -600,21 +600,21 @@ eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || d
     priv fn default_action(s: Signal) {
         match s {
             case Signal::Interrupt {
-                die(SIGNAL::SIGINT, b"kairo: interrupt (SIGINT)")
+                die(SignalNumber::SIGINT, b"kairo: interrupt (SIGINT)")
             } case Signal::Quit {
-                die(SIGNAL::SIGQUIT, b"kairo: quit (SIGQUIT)")
+                die(SignalNumber::SIGQUIT, b"kairo: quit (SIGQUIT)")
             } case Signal::Terminate {
-                die(SIGNAL::SIGTERM, b"kairo: terminated (SIGTERM)")
+                die(SignalNumber::SIGTERM, b"kairo: terminated (SIGTERM)")
             } case Signal::Hangup {
-                die(SIGNAL::SIGHUP, b"kairo: hangup (SIGHUP)")
+                die(SignalNumber::SIGHUP, b"kairo: hangup (SIGHUP)")
             } case Signal::User1 {
-                die(SIGNAL::SIGUSR1, b"kairo: user signal 1 (SIGUSR1)")
+                die(SignalNumber::SIGUSR1, b"kairo: user signal 1 (SIGUSR1)")
             } case Signal::User2 {
-                die(SIGNAL::SIGUSR2, b"kairo: user signal 2 (SIGUSR2)")
+                die(SignalNumber::SIGUSR2, b"kairo: user signal 2 (SIGUSR2)")
             } case Signal::Pipe {
-                die(SIGNAL::SIGPIPE, b"kairo: broken pipe (SIGPIPE)")
+                die(SignalNumber::SIGPIPE, b"kairo: broken pipe (SIGPIPE)")
             } case Signal::Alarm {
-                die(SIGNAL::SIGALRM, b"kairo: alarm clock (SIGALRM)")
+                die(SignalNumber::SIGALRM, b"kairo: alarm clock (SIGALRM)")
             }
             case Signal::Child, Signal::WindowChange { }
         }

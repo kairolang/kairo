@@ -17,7 +17,7 @@
 ///     array. A copy is a variable initialized from anything but a list
 ///     literal, or an `=` assignment, of a type that is exactly such a
 ///     parameter. A by-value parameter of it is SC045E at the argument
-///     (CallTyping::_array_by_value) and a result of it is CallTyping's own
+///     (OverloadResolution::array_by_value) and a result of it is CallTyping's own
 ///     check.
 ///
 ///     BodyUse::WritesConst. `[T;]` from a `[const u64;]` and `*T` from a
@@ -104,6 +104,47 @@ fn plain_canon(t: *Type?) -> *Type? {
     return if (t->canonical != &null) => (canon_unqual(t->canonical)) else => canon_unqual(t)
 }
 
+/// `t` names the parameter `g` anywhere in its structure: `T`, `*T`,
+/// `[T;]`, `[T; N]`, `T?`, a record over T. The argument of a
+/// parameter so declared is one T is deduced from.
+pub fn mentions(t: *Type?, g: *GenericParamType?) -> bool {
+    var *c? = plain_canon(t)
+    if c == &null || g == &null {
+        return false
+    }
+
+    var *cg? = dyn_cast<GenericParamType>(c)
+    if cg != &null {
+        return cg->owner == g->owner && cg->param_index == g->param_index
+    }
+
+    var *pt? = dyn_cast<PointerType>(c)
+    if pt != &null {
+        return mentions(pt->pointee, g)
+    }
+
+    var *nt? = dyn_cast<NullableType>(c)
+    if nt != &null {
+        return mentions(nt->inner, g)
+    }
+
+    var *at? = dyn_cast<FixedArrayType>(c)
+    if at != &null {
+        return mentions(at->element, g)
+    }
+
+    var *rt? = dyn_cast<RecordType>(c)
+    if rt != &null {
+        for var i: usize = 0; i < rt->args.size(); ++i {
+            if mentions(rt->args[i], g) {
+                return true
+            }
+        }
+    }
+
+    return false
+}
+
 pub class GenericBodyUseScan derives RecursiveASTVisitor<GenericBodyUseScan> {
     priv var _bindings: [DeducedBinding]
     priv var _use:      BodyUse
@@ -171,47 +212,6 @@ pub class GenericBodyUseScan derives RecursiveASTVisitor<GenericBodyUseScan> {
                          ))
                          else => b->ty
             return true
-        }
-
-        return false
-    }
-
-    /// `t` names the parameter `g` anywhere in its structure: `T`, `*T`,
-    /// `[T;]`, `[T; N]`, `T?`, a record over T. The argument of a
-    /// parameter so declared is one T is deduced from.
-    pub fn mentions(self, t: *Type?, g: *GenericParamType?) -> bool {
-        var *c? = plain_canon(t)
-        if c == &null || g == &null {
-            return false
-        }
-
-        var *cg? = dyn_cast<GenericParamType>(c)
-        if cg != &null {
-            return cg->owner == g->owner && cg->param_index == g->param_index
-        }
-
-        var *pt? = dyn_cast<PointerType>(c)
-        if pt != &null {
-            return self.mentions(pt->pointee, g)
-        }
-
-        var *nt? = dyn_cast<NullableType>(c)
-        if nt != &null {
-            return self.mentions(nt->inner, g)
-        }
-
-        var *at? = dyn_cast<FixedArrayType>(c)
-        if at != &null {
-            return self.mentions(at->element, g)
-        }
-
-        var *rt? = dyn_cast<RecordType>(c)
-        if rt != &null {
-            for var i: usize = 0; i < rt->args.size(); ++i {
-                if self.mentions(rt->args[i], g) {
-                    return true
-                }
-            }
         }
 
         return false

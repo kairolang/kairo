@@ -1,7 +1,7 @@
 /// The number-text tests' support: a seeded generator, byte-string access,
 /// failure reporting, and the conversions under test spelled as functions on
 /// byte buffers. Each of those goes through the public members only
-/// (`append_to`, `op as string`, `from_str`, `parse`), so the tests
+/// (`append_to`, `op as string`, `from_string`, `parse`), so the tests
 /// exercise exactly what a program calls. A test's exit status is 0 or the
 /// number of its first failing case (capped at 250).
 
@@ -118,11 +118,11 @@ fn text(p: unsafe *const u8, n: usize) -> string {
     return s
 }
 
-/// `T::from_str(t)`, with `err` set to the reason `t.try_parse<T>()` raises
+/// `T::from_string(t)`, with `err` set to the reason `t.try_parse<T>()` raises
 /// (kind None at 0 when it accepts): the two forms of the public parser,
 /// whose agreement each case's checks of value and kind together hold.
-fn <T impl FromStr> parse_reported(const t: string, @inout err: ParseError) -> T? {
-    var r = T::from_str(t)
+fn <T impl FromString> parse_reported(const t: string, @inout err: ParseError) -> T? {
+    var r = T::from_string(t)
     try {
         var v = t.try_parse<T>()
         err = ParseError { at: 0, kind: ParseErrorKind::None }

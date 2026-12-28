@@ -168,6 +168,6 @@ documentation:
           - '**/*.md'
           - '**/README'
           - '**/README.txt'
-          - 'CONTRIBUTING.md'
-          - 'SECURITY.md'
+          - '.github/CONTRIBUTING.md'
+          - '.github/SECURITY.md'
           - 'TRADEMARKS'

@@ -7,11 +7,12 @@
  *
  *   Large blocks. Where KAIRO_RT_HEAP_LARGE is 1 (Linux), a block of at
  *   least KAIRO_RT_HEAP_LARGE_MIN bytes at no more than
- *   KAIRO_RT_HEAP_LARGE_ALIGN alignment may sit in an anonymous mapping of
- *   its own, outside mimalloc, behind a header of 16 bytes (or of its
- *   alignment, when that is more) that records the mapping's length and
- *   the block's slot on a list of the mapped blocks in use. A
- *   fresh allocation reuses a cached mapping, else maps at or above a
+ *   KAIRO_RT_HEAP_LARGE_ALIGN alignment takes the large path. At a smaller
+ *   alignment than that it may sit in an anonymous mapping of its own,
+ *   outside mimalloc, behind a header of 16 bytes (or of its alignment,
+ *   when that is more) that records the mapping's length and the block's
+ *   slot on a list of the mapped blocks in use. A fresh allocation reuses
+ *   a cached mapping, else maps at or above a
  *   threshold that rises the way glibc's mmap threshold does (rt/heap.c),
  *   else is mimalloc's. A mimalloc block that realloc grows past its usable
  *   size and that threshold moves to a mapping, unless the only cached
@@ -33,16 +34,18 @@
  *       KAIRO_RT_HEAP_CACHE_SLOTS mappings of KAIRO_RT_HEAP_CACHE_MAX bytes
  *       and a header page each.
  *
- *   That list is only for walking the heap (kairo_rt_heap_visit_mapped);
- *   nothing outside a mapped block records which heap holds it: every
- *   free, resize and realloc gets the size and alignment the block was last
- *   made with (alloc.k's contract), and mimalloc's page map decides.
+ *   That list is only for walking the heap (kairo_rt_heap_visit_mapped), and
+ *   only a program that walks keeps it. Nothing outside a mapped block records
+ *   which heap holds it: every free, resize and realloc gets the size and
+ *   alignment the block was last made with (alloc.k's contract), and where
+ *   the block starts in its page and its slot word decide (the page map too,
+ *   in a program with the list).
  *   A block smaller than KAIRO_RT_HEAP_LARGE_MIN is always mimalloc's: a
  *   mapped block never shrinks below it in place (resize refuses, realloc
- *   moves it). A block of at least that size is mapped unless mimalloc's
- *   page map holds it, which is the case for a fresh one below the
- *   threshold, one realloc kept in mimalloc, one allocated when mmap
- *   failed, and one the C heap made.
+ *   moves it). A block of at least that size is mapped or mimalloc's: it is
+ *   mimalloc's when fresh below the threshold, kept there by realloc,
+ *   allocated when mmap failed, aligned to KAIRO_RT_HEAP_LARGE_ALIGN, or
+ *   made by the C heap.
  *
  *   Consequence on the targets where mimalloc is also the C heap (ELF): C
  *   or C++ must not free() or realloc() a large block Kairo allocated, since
@@ -71,7 +74,7 @@
  * pages, where an allocation costs no system call. */
 #define KAIRO_RT_HEAP_LARGE_MIN ((size_t)128 * 1024)
 /* The smallest page any supported Linux kernel uses: every mapping starts
- * on one, so this alignment and less come with the mapping. */
+ * on one, so any lesser alignment comes with the mapping. */
 #define KAIRO_RT_HEAP_LARGE_ALIGN ((size_t)4096)
 #define KAIRO_RT_HEAP_CACHE_SLOTS 4
 #define KAIRO_RT_HEAP_CACHE_MAX ((size_t)4 * 1024 * 1024)

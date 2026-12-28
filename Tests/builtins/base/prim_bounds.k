@@ -1,6 +1,6 @@
 // The primitives meet the base interfaces as bounds, which is how the
 // containers and string reach them: Hash, Default, Append, ToString,
-// FromStr and Copyable through a generic function each, for an unsigned, a
+// FromString and Copyable through a generic function each, for an unsigned, a
 // signed, a pointer-sized, a bool, a char and a float type.
 
 import std::io
@@ -15,16 +15,16 @@ fn <T impl Default> zero() -> T = T::make_default()
 
 fn <T impl Append> appended(const v: T) -> string {
     var s = string()
-    s.push_str("[")
+    s.push_string("[")
     v.append_to(&s)
-    s.push_str("]")
+    s.push_string("]")
     return s
 }
 
 fn <T impl ToString> text(const v: T) -> string = v as string
 
-fn <T impl FromStr> parsed(const s: string) -> T? {
-    return T::from_str(s)
+fn <T impl FromString> parsed(const s: string) -> T? {
+    return T::from_string(s)
 }
 
 fn <T impl Copyable> twice(const v: T) -> T = copy(v)

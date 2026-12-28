@@ -260,6 +260,16 @@ extend Speller {
         return Speller::rep(DeclFacts::decl_pattern(d))
     }
 
+    /// The declaration Sema checks a value of record type `t` against:
+    /// layout_of, and for a dependent `F<*T>` the partial its arguments
+    /// already select. What reads an initializer's fields against a record
+    /// asks this one: a field only the partial has is not in the primary.
+    pub static fn checked_layout(t: *RecordType, reg: *InstantiationRegistry?) -> *Decl? {
+        var binds: [*Type?]
+        var *part? = if (reg != &null) => (reg->partial_of_use(t, &binds)) else => &null
+        return if (part != &null) => (Speller::rep(part)) else => Speller::layout_of(t->decl, reg)
+    }
+
     /// The primary record of `d0`'s layout_of: layout_of gives the primary,
     /// or the partial already selected for dependent arguments, and the
     /// specializations hang off the primary.
@@ -273,39 +283,128 @@ extend Speller {
         return prim
     }
 
-    /// `t` is a dependent record type the record layout_of names for it
-    /// builds from nothing as C++'s default does, while a specialization
-    /// that serves some of its instances keeps a field unset
-    /// (DeclFacts::record_keeps_unset): the class then has the reserved
-    /// constructor and no aggregate form. Which declaration serves an
-    /// instance is C++'s pick at instantiation, so a body written for every
-    /// instance asks the class (`requires { typename X::__kairo_unset; }`).
-    pub static fn dependent_unset(t: *Type?, reg: *InstantiationRegistry?) -> bool {
+    /// The record type `t` is when only its instances say which declaration
+    /// serves them, else null.
+    pub static fn dependent_record(t: *Type?) -> *RecordType? {
         if t == &null {
-            return false
+            return &null
         }
 
         var *c? = canon_unqual(if (unwrap!(t)->canonical != &null) => (unwrap!(t)->canonical) else => t)
         var *rt? = dyn_cast_if_present<RecordType>(c)
-        if rt == &null
-            || reg == &null
-            || !(rt->is_dependent() || rt->is_instantiation_dependent()) {
-            return false
+        if rt == &null || !(rt->is_dependent() || rt->is_instantiation_dependent()) {
+            return &null
         }
 
-        if DeclFacts::record_keeps_unset(Speller::layout_of(rt->decl, reg)) {
-            return false
+        return rt
+    }
+
+    /// The declarations that can serve an instance of dependent record type
+    /// `t` (declarations). Empty for another type.
+    pub static fn serving(t: *Type?, reg: *InstantiationRegistry?) -> [*Decl] {
+        var *rt? = Speller::dependent_record(t)
+        if rt == &null {
+            var none: [*Decl]
+            return none
         }
 
-        var specs: [*Decl]
-        reg->specs_of(Speller::primary_layout(rt->decl, reg), &specs)
-        for var i: usize = 0; i < specs.size(); ++i {
-            if DeclFacts::record_keeps_unset(specs[i]) {
+        return Speller::declarations(rt->decl, reg)
+    }
+
+    /// The generic record `d` is a declaration of: its primary, then every
+    /// specialization, all of one module, so whoever sees one sees all, and
+    /// registered before any body is typed. For a record nested in another
+    /// also the one of its name in each other declaration of its owner.
+    /// `d` alone when it has none.
+    pub static fn declarations(d: *Decl?, reg: *InstantiationRegistry?) -> [*Decl] {
+        var out: [*Decl]
+        if reg == &null {
+            return out
+        }
+
+        var *prim? = Speller::primary_layout(d, reg)
+        if prim == &null {
+            return out
+        }
+
+        out.push(unwrap!(prim))
+        reg->specs_of(prim, &out)
+        var *owner? = Speller::rep(DeclFacts::decl_type_owner(d))
+        if owner == &null {
+            return out
+        }
+
+        var os = Speller::declarations(owner, reg)
+        for var i: usize = 0; i < os.size() && os.size() > 1; ++i {
+            var *dc? = Speller::dc_of(os[i])
+            if dc == &null || os[i] == owner {
+                continue
+            }
+
+            for var j: usize = 0; j < dc->dc_decls.size(); ++j {
+                var *n = *dc->dc_decls.get(j)
+                if !is_null_addr(n)
+                    && Speller::braces_record(n)
+                    && DeclFacts::decl_name(n) == DeclFacts::decl_name(d) {
+                    out.push(n)
+                }
+            }
+        }
+
+        return out
+    }
+
+    /// `t` is a dependent record type, and some of the declarations that
+    /// can serve it keep a field unset (DeclFacts::record_keeps_unset), some
+    /// not: only the first have the reserved constructor. Which one serves an
+    /// instance is C++'s pick at instantiation, so a body written for every
+    /// instance asks the class (`requires { typename X::__kairo_unset; }`).
+    pub static fn dependent_unset(t: *Type?, reg: *InstantiationRegistry?) -> bool {
+        var ds = Speller::serving(t, reg)
+        for var i: usize = 1; i < ds.size(); ++i {
+            if DeclFacts::record_keeps_unset(ds[i]) != DeclFacts::record_keeps_unset(
+                ds[0],
+            ) {
                 return true
             }
         }
 
         return false
+    }
+
+    /// Braces build record `d` through its memberwise constructor, so its
+    /// class is no C++ aggregate: a struct that declares a constructor, or a
+    /// record that keeps a field unset.
+    pub static fn braces_call(d: *Decl?) -> bool {
+        return isa_and_present<Declarations::StructDecl>(d) && DeclFacts::record_declares_ctor(d)
+            || DeclFacts::record_keeps_unset(d)
+    }
+
+    /// Braces on dependent type `t` are written for a class that is an
+    /// aggregate at one instance and built through its memberwise constructor
+    /// (braces_call) at another, or has that constructor in another order:
+    /// the body asks the class at each instance (asked_head).
+    pub static fn braces_ask(t: *Type?, reg: *InstantiationRegistry?) -> bool {
+        var ds = Speller::serving(t, reg)
+        for var i: usize = 0; i < ds.size() && ds.size() > 1; ++i {
+            if Speller::braces_call(ds[i]) {
+                return true
+            }
+        }
+
+        return false
+    }
+
+    /// The class of `d`, which has a memberwise constructor, also takes its
+    /// values by field name: a generic body may build it (braces_ask).
+    pub static fn slots_named(d: *Decl?, reg: *InstantiationRegistry?) -> bool {
+        return Speller::braces_call(d) && Speller::declarations(d, reg).size() > 1
+    }
+
+    /// A struct or a class.
+    priv static fn braces_record(d: *Decl?) -> bool {
+        return isa_and_present<Declarations::StructDecl>(d)
+            || isa_and_present<Declarations::ClassDecl>(d)
     }
 
     /// `d` is a full specialization of a generic function (`fn <> p<i32>`)
@@ -493,6 +592,40 @@ extend Speller {
             if same {
                 return specs[i]
             }
+        }
+
+        return &null
+    }
+
+    /// The specialization whose body the use of generic `f` through instance
+    /// `inst` runs, or null for `f`'s own. `known` is cleared when it may be
+    /// one of several: `inst` is null (the use is no call) or its arguments
+    /// are a generic body's own, and `f` has specializations. Those of a file
+    /// this one's imports do not reach are not paired yet
+    /// (SemaContext::spec_named_unreached), so the caller asks for them.
+    pub static fn served_spec(f:     *Decl,
+                              inst:  *InstanceEntry?,
+                              reg:   *InstantiationRegistry?,
+                              known: *bool) -> *Decl? {
+        var *prim? = Speller::rep(f)
+        var exact  = inst != &null && Speller::rep(unwrap!(inst)->primary) == prim
+        for var i: usize = 0; exact && i < unwrap!(inst)->args.size(); ++i {
+            var *a? = unwrap!(inst)->args[i]
+            exact = a != &null && !a->is_dependent()
+        }
+
+        if exact {
+            return Speller::fn_spec_for(prim, &unwrap!(inst)->args, reg, true)
+        }
+
+        var specs: [*Decl]
+        Speller::fn_specs_of(prim, &specs, reg)
+        if prim != &null {
+            Speller::member_specs_of(unwrap!(prim), &specs, reg)
+        }
+
+        if !specs.is_empty() {
+            *known = false
         }
 
         return &null
@@ -820,8 +953,8 @@ extend Speller {
         // through it: `::ns::L<int>::P`, or `typename ::ns::L<T>::P` while
         // the instance is dependent.
         if r->outer != &null {
-            var oq = self._type(r->outer, subst, scope)
-            var dep = unwrap!(r->outer)->is_dependent() || unwrap!(r->outer)->is_instantiation_dependent()
+            var oq  = self._type(r->outer, subst, scope)
+            var dep = self.names_dependent(r->outer)
             return Speller::_member_type(oq, dep, self.leaf(d), targs)
         }
 
@@ -998,9 +1131,11 @@ extend Speller {
     /// A Kairo type pack parameter that lowers to `T&&... xs` (param_type):
     /// by value or `@move`, not `const` (`const T&&` binds no lvalue, so a
     /// const pack stays `const T... xs`), not `@inout` (its elements are the
-    /// pointers the call passes). An imported C++ pack is spelled by clang's
-    /// own pattern, never here: its type is a reference to the pack.
-    static fn forwarding_pack(p: *Declarations::ParamDecl?) -> bool {
+    /// pointers the call passes). An imported C++ pack taken by value (`A...
+    /// xs`) answers true as well, though each of its parameters is an object of
+    /// its own; the type of `A&&... xs` or `const A&... xs` is a reference to
+    /// the pack, which answers false.
+    pub static fn forwarding_pack(p: *Declarations::ParamDecl?) -> bool {
         if p == &null || p->is_const || p->mode == ParamMode::Inout {
             return false
         }
@@ -1034,10 +1169,15 @@ extend Speller {
     /// record that takes one argument there is clang's "too many template
     /// arguments").
     fn pack_elem(self, t: *Type?) -> string {
-        var k = self.pe_gp.size()
+        if t == &null {
+            return ""
+        }
+
+        var *of = DeclFacts::argument_value_type(t)
+        var k   = self.pe_gp.size()
         while k > 0 {
             k -= 1
-            if t != &null && self.pe_gp[k] == t {
+            if self.pe_gp[k] == of {
                 return "__remove_cvref(decltype(" + self.pe_name[k] + "))"
             }
         }
@@ -1047,16 +1187,26 @@ extend Speller {
 
     /// The index of `d`'s type pack in its argument list, which is where
     /// a pack argument is the whole pack (`Seq<T...>`) and not one element
-    /// of it (`Box<T>`); `d`'s parameter count when it has none.
-    static fn pack_start(d: *Decl?) -> usize {
-        var gps = DeclFacts::decl_generic_params(d)
-        for var j: usize = 0; j < gps.size(); ++j {
+    /// of it (`Box<T>`); `d`'s parameter count when it has none. An
+    /// extension member's list starts with its extension's arguments, which
+    /// `written`, a call's own list, leaves out.
+    static fn pack_start(d: *Decl?, written: bool = false) -> usize {
+        var gps = Speller::template_params(d)
+        var from = if (written) => (gps.size() - DeclFacts::decl_generic_params(d).size()) else => 0
+        for var j = from; j < gps.size(); ++j {
             if gps[j]->is_pack {
-                return j
+                return j - from
             }
         }
 
-        return gps.size()
+        return gps.size() - from
+    }
+
+    /// A type argument written in a call, for args_str: its canonical type,
+    /// or for a pack the node, since `T` and `T...` have one canonical.
+    static fn written_arg(t: *Type) -> *Type {
+        var *g? = dyn_cast_if_present<GenericParamType>(t->canonical)
+        return if (g != &null && g->is_pack) => (t) else => unwrap!(t->canonical)
     }
 
     /// `sigil` goes between an unsubstituted pack's name and its `...`

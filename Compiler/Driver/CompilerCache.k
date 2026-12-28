@@ -254,17 +254,8 @@ extend CompilerInstance {
             }
         }
 
-        var ec = llvm::sys::fs::copy_file(
-            llvm::Twine(kairo::sref(entry)),
-            llvm::Twine(kairo::sref(obj)),
-        )
-
-        if ec.value() != 0 {
-            LinkFS::remove(obj)
-            return false
-        }
-
-        return true
+        // A run beside this one may be linking the `obj` that is there.
+        return publish_copy(entry, obj)
     }
 
     /// stores the object `obj` as the cache entry `entry`: copied to
@@ -525,9 +516,25 @@ extend CompilerInstance {
             key += "\nos-runtime"
         }
 
-        // The runtime's heap object is built two ways (_start_runtime).
+        // The runtime's heap object is built two ways (_start_runtime), and
+        // its panic site tables.
         if self._rt_heap_keeps_libc() {
             key += "\nheaplib=libc"
+        }
+
+        if self.invocation()->linker.no_libs() {
+            key += "\nno-default-libs"
+        }
+
+        // The runtime objects the library holds: --entry, --image and --no-crt
+        // pick the start code, so a library made for one link may have none
+        // for the next. --freestanding also changes how rt's C is compiled.
+        for *src in self._runtime_sources() {
+            key += "\nrt " + src->path
+        }
+
+        if self._freestanding() {
+            key += "\nfreestanding"
         }
 
         var h   = llvm::xxh3_64bits(kairo::sref(key))
@@ -637,11 +644,14 @@ extend CompilerInstance {
         }
 
         var saved_dir  = self._obj_dir.copy()
+        var saved_run  = self._run_dir.copy()
         var saved_objs = self._native_objs.size()
         var saved_lazy = self._lib_lazy.size()
         self._obj_dir = tmp.copy()
+        self._run_dir = ""
         finally {
             self._obj_dir = saved_dir.copy()
+            self._run_dir = saved_run.copy()
         }
 
         var built = false
@@ -671,6 +681,7 @@ extend CompilerInstance {
             @destroy action
         }
 
+        action->before_inputs = true
         action->run()
         if action->result.had_fatal || self._diag->error_count() != errs {
             return false
@@ -693,7 +704,7 @@ extend CompilerInstance {
             self._native_objs.pop()
         }
 
-        // the runtime's lazy objects (stack_limit, uefi_main) are the
+        // the runtime's lazy objects (every_tier, uefi_main) are the
         // library's too: every library member is linked lazily, and tmp's
         // paths must not reach this run's link
         for var i: usize = saved_lazy; i < self._lib_lazy.size(); ++i {

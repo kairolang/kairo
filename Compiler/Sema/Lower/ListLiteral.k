@@ -785,7 +785,8 @@ pub class ListLiteralLowering derives ASTWriter<ListLiteralLowering> {
             if keys.size() > 0 {
                 var *key = keys[i]
                 if !self.synth.pure_read(key) && !self.synth.pure_read(v) {
-                    kd = self.synth.local(key->range, "key", kt, key)
+                    kd            = self.synth.local(key->range, "key", kt, key)
+                    kd->handed_on = true
                     key = self.synth.rref(
                         key->range,
                         self.synth.use_of(

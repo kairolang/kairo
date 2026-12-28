@@ -29,7 +29,7 @@ def extract(tool, work, label, raw, dest=None):
     with open(arc, "wb") as f:
         f.write(raw)
     dest = dest or os.path.join(case, "dest")
-    p = subprocess.run([tool, arc, dest], capture_output=True, text=True)
+    p = subprocess.run([tool, arc, dest], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
     return case, dest, p
 
 

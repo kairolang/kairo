@@ -97,6 +97,7 @@ import AST::Node::Expressions::{
     AssignOperatorExpr,
     BinaryOperatorExpr,
     CallExpr,
+    CrashCause,
     OpRewrite,
     ParenExpr,
     REMAKE_DEAD,
@@ -126,6 +127,7 @@ import Optimize::EnumLayout::EnumLayoutQuery
 import Sema::Check::ConstEval::ConstEval
 import Sema::Lower::LowerStep::LowerStep
 import Sema::Lower::LowerSynth::LowerSynth
+import Sema::Lower::Sequence::SeqPlan
 import Sema::Resolve::NameLookup::NameLookup
 import Sema::SemaContext::{
     SemaContext,
@@ -315,11 +317,8 @@ pub class OperatorLowering derives ASTWriter<OperatorLowering> {
             return c
         }
 
-        // `a + b` from `op +=`: copy, mutate, yield. Guarded on the base:
-        // `compound_of` is TkUnknown for `^^`, and so is op_kind of the pow
-        // lang item, which carries no op_token.
-        var ck = OperatorFacts::compound_of(k)
-        if ck != TokenKind::TkUnknown && OperatorFacts::op_kind(f) == ck {
+        // `a + b` from `op +=`: copy, mutate, yield.
+        if OperatorFacts::derives_from_compound(k, f) {
             return self._derived_sum(n, f)
         }
 
@@ -385,7 +384,7 @@ pub class OperatorLowering derives ASTWriter<OperatorLowering> {
             var sargs: [*Expr]
             sargs.push(st->index)
             sargs.push(n->rhs)
-            return self._call_tokens(
+            var *set = self._call_tokens(
                 n,
                 st->base,
                 self._bracket_tokens(st),
@@ -394,6 +393,9 @@ pub class OperatorLowering derives ASTWriter<OperatorLowering> {
                 sargs,
                 st->op_instance,
             )
+
+            set->inout_rivals = st->inout_rivals
+            return set
         }
 
         if n->resolved_op == &null {
@@ -802,7 +804,12 @@ pub class OperatorLowering derives ASTWriter<OperatorLowering> {
             self.synth.crash_if(
                 at,
                 miss,
-                self.synth.crash_call(at, text, "OperatorLowering"),
+                self.synth.crash_call(
+                    at,
+                    text,
+                    "OperatorLowering",
+                    CrashCause::Downcast,
+                ),
             ),
         )
 
@@ -827,7 +834,7 @@ pub class OperatorLowering derives ASTWriter<OperatorLowering> {
         return self.synth.crash_if(
             at,
             unwrap!(miss),
-            self.synth.crash_call(at, text, "OperatorLowering"),
+            self.synth.crash_call(at, text, "OperatorLowering", CrashCause::EnumCast),
         )
     }
 
@@ -1083,26 +1090,44 @@ pub class OperatorLowering derives ASTWriter<OperatorLowering> {
             return asg
         }
 
-        var *pt? = self.sc->types->pointer(lt)
-        var *addr = UnaryOperatorExpr::create(
-            self.ctx,
-            n->lhs->range,
-            n->lhs,
-            self.synth.punct(n->lhs->range, TokenKind::OpAmp),
-            UnaryOperatorExpr::Fix::Prefix,
-        )
+        // An element of a container `b` can grow has no address to hold on
+        // to: its parts are bound, and it is formed from them at each use.
+        var stmts = self.list_builder<*Stmt>()
+        var seq   = SeqPlan(self.sc)
+        var *read = n->lhs
+        var *to   = n->lhs
+        if seq.late_place(n->lhs) && !seq.quiet(n->rhs) {
+            to   = seq.late(n->lhs, &stmts, "lhs")
+            read = seq.again(to)
+        } else {
+            var *pt? = self.sc->types->pointer(lt)
+            var *addr = UnaryOperatorExpr::create(
+                self.ctx,
+                n->lhs->range,
+                n->lhs,
+                self.synth.punct(n->lhs->range, TokenKind::OpAmp),
+                UnaryOperatorExpr::Fix::Prefix,
+            )
 
-        addr->type_          = pt
-        addr->value_category = Expr::ValueCategory::RValue
-        var *vd = self.synth.local(n->range, "lhs", pt, addr)
-
-        var *sum = self._call(
-            n,
-            self.synth.deref(
+            addr->type_          = pt
+            addr->value_category = Expr::ValueCategory::RValue
+            var *vd = self.synth.bind(n->range, "lhs", pt, addr, &stmts)
+            read = self.synth.deref(
                 n->range,
                 self.synth.use_of(vd, n->range, Expr::ValueCategory::LValue),
                 lt,
-            ),
+            )
+
+            to = self.synth.deref(
+                n->range,
+                self.synth.use_of(vd, n->range, Expr::ValueCategory::LValue),
+                lt,
+            )
+        }
+
+        var *sum = self._call(
+            n,
+            read,
             base_tok,
             f,
             n->op_via_free,
@@ -1115,20 +1140,12 @@ pub class OperatorLowering derives ASTWriter<OperatorLowering> {
         var *asg = AssignOperatorExpr::create(
             self.ctx,
             n->range,
-            self.synth.deref(
-                n->range,
-                self.synth.use_of(vd, n->range, Expr::ValueCategory::LValue),
-                lt,
-            ),
+            to,
             sum,
             eq_tok,
         )
 
         asg->adopt_sema(n)
-
-        var stmts = self.list_builder<*Stmt>()
-        stmts.push(DeclStmt::create(self.ctx, n->range, vd))
-
         stmts.push(ExpressionStmt::create(self.ctx, n->range, asg))
 
         return self.synth.stmt_expr(n, &stmts, n->type_)

@@ -19,7 +19,7 @@
 import std::io
 
 // The reason `t.try_parse<T>()` raises: kind None at 0 when it accepts `t`.
-fn <T impl FromStr> reason_of(const t: string) -> ParseError {
+fn <T impl FromString> reason_of(const t: string) -> ParseError {
     try {
         var v = t.try_parse<T>()
         return ParseError { at: 0, kind: ParseErrorKind::None }
@@ -5808,7 +5808,7 @@ fn main() -> i32 {
         off += LEN[i] as usize
         var want = KIND[i]
 
-        var r64? = f64::from_str(t)
+        var r64? = f64::from_string(t)
         var e64  = reason_of<f64>(t)
         var ok64 = (e64.kind as u8) == want
         if want == 0 {
@@ -5818,7 +5818,7 @@ fn main() -> i32 {
             ok64 = ok64 && !(r64?) && e64.at == (AT[i] as u32)
         }
 
-        var r32? = f32::from_str(t)
+        var r32? = f32::from_string(t)
         var e32  = reason_of<f32>(t)
         var ok32 = (e32.kind as u8) == want
         if want == 0 {

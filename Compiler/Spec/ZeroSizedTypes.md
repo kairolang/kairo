@@ -1,25 +1,15 @@
 # Zero-sized types
 
-Document identifier: KS-TYP-0007
-
-Issue: 1.0-w01
-
-Date: 2026-12-23
-
-Quality state: draft
-
-Visibility: public
-
-Applicability: kairo 0.3.5 to 0.3.5, all targets
-
-Supersedes: none
-
-Author: D. Kartik,
-
-Kind: language
-
-Page code: ZEROSIZE
-
+Document identifier: KS-TYP-0007  
+Issue: 1.0-w01  
+Date: 2026-12-23  
+Quality state: draft  
+Visibility: public  
+Applicability: kairo 0.3.5 to 0.3.5, all targets  
+Supersedes: none  
+Author: D. Kartik,  
+Kind: language  
+Page code: ZEROSIZE  
 Status: partly implemented (kairo 0.3.5).
 
 ## 2 Scope
@@ -136,7 +126,7 @@ ZEROSIZE-55 C++ code sees the Kairo entities of table 12 in 5.1 as the table lis
 
 ZEROSIZE-20 A zero-sized object has an address, and the address is aligned.
 
-ZEROSIZE-21 The address of a zero-sized object is not unique. Two objects can share an address, and an object can have the address of a neighbour that has a size.
+ZEROSIZE-21 The address of a zero-sized object is not unique. Two objects can share an address, and an object can have the address of a neighbor that has a size.
 
 ZEROSIZE-22 The result of `&a == &b` for two zero-sized variables is unspecified (`SC405W`).
 
@@ -189,9 +179,9 @@ RATIONALE: ISO C has no such type. The C and C++ dialects that accept an empty s
 
 ZEROSIZE-60 A pointer to a zero-sized type crosses into C as any pointer does.
 
-### 3.7 `void`
+### 3.7 Type void
 
-#### 3.7.1 The value and the type `void`
+#### 3.7.1 The value and the type void
 
 ZEROSIZE-38 The type `void` has one value, written `()`.
 
@@ -230,7 +220,7 @@ ZEROSIZE-56 The value of the class `::__kairo_unit` is `::__kairo_unit{}`.
 
 ZEROSIZE-57 The C++ type of `Entry<u64, void>` is not the C++ type `Entry<std::uint64_t, void>`.
 
-#### 3.7.2 `void` parameters
+#### 3.7.2 Parameters of type void
 
 ZEROSIZE-48 A direct call passes nothing for a `void` parameter of a function, a method or a constructor.
 

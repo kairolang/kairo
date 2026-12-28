@@ -48,6 +48,10 @@ pub fn project_file_name() -> string {
     return "kairo_compile.json"
 }
 
+pub fn compile_db_name() -> string {
+    return "compile_commands.json"
+}
+
 /// One entry point and the command that compiles it.
 pub class ProjectEntry {
     pub var entry: string   = "" ///< absolute path
@@ -63,6 +67,7 @@ pub class Project {
     pub var entries:      [ProjectEntry]
     pub var default_args: [string]
     pub var error:        string         = "" ///< why the file could not be used, for the editor
+    pub var searched:     [string] ///< where load() looked for it: one of these changing is a reload
 
     fn Project(self) = default
 
@@ -76,10 +81,12 @@ pub class Project {
         self.error = ""
         self.entries.clear()
         self.default_args.clear()
+        self.searched.clear()
 
         var dir = start.copy()
         for var depth: usize = 0; depth < 64; ++depth {
             var cand = Path::join_str(dir, project_file_name())
+            self.searched.push(cand.copy())
             if Path::exists_at(cand) {
                 self.path = cand.copy()
                 self.dir  = dir.copy()

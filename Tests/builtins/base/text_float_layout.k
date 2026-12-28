@@ -168,10 +168,10 @@ fn main() -> i32 {
     for var i: usize = 0; i < 20; ++i {
         for var j: i64 = -30; j <= 25; ++j {
             var t = f"{ks[i]}e{j}"
-            var v = f64::from_str(t) ?? 0.0
+            var v = f64::from_string(t) ?? 0.0
             check64(v.to_bits())
             check64(v.to_bits() | 0x8000000000000000)
-            var f = f32::from_str(t) ?? 0.0
+            var f = f32::from_string(t) ?? 0.0
             check32(f.to_bits())
             check32(f.to_bits() | 0x80000000)
         }

@@ -20,6 +20,10 @@ ffi "c++" import "llvm/ADT/SmallVector.h"
 
 import AST::Context::InstantiationRegistry::InstanceEntry
 import AST::DeclFacts
+import AST::ExprFacts::{
+    strip_parens,
+    typeof_side,
+}
 import AST::LangItems::LowerTargets
 import AST::Node::Base::{
     Decl,
@@ -48,6 +52,7 @@ import AST::Node::Expressions::{
     ConstraintExpr,
     ParenExpr,
     SizeOfExpr,
+    TypeOfExpr,
     TypeTraitExpr,
     UnaryOperatorExpr,
     type_trait_cxx,
@@ -98,6 +103,29 @@ extend Speller {
         }
 
         return self._iface_qual(iface) + LowerTargets::concept_suffix()
+    }
+
+    /// The concept of `iface` does not decide a conformance alone: it has no
+    /// clause for a generic requirement, and its clause for a constructor
+    /// takes one that is not public or that converts. A test of it then asks
+    /// the witness for the mark of a refused row too.
+    static fn concept_is_partial(iface: *Declarations::InterfaceDecl) -> bool {
+        if DeclFacts::decl_is_imported(iface) {
+            return false
+        }
+
+        for var i: usize = 0; i < iface->requirements.size(); ++i {
+            var *m? = dyn_cast<Declarations::FunctionDecl>(
+                iface->requirements.get(i)->decl,
+            )
+
+            if m != &null
+                && (m->generic_params.size() > 0 || DeclFacts::decl_is_ctor_requirement(m)) {
+                return true
+            }
+        }
+
+        return false
     }
 
     /// `::ns::I`, the prefix both names share. An interface nested in a
@@ -512,13 +540,18 @@ extend Speller {
             }
         }
 
+        var vps: [*Expr]
+        if fd != &null && self.ext_preds_in_head(fd) {
+            Speller::extension_predicates(fd, &vps)
+        }
+
         if fd != &null && self.fn_preds_in_head(fd) {
-            var vps: [*Expr]
             Speller::value_predicates(fd->requires_clause, &vps)
-            for var i: usize = 0; i < vps.size(); ++i {
-                s += if (s.size() == 0) => (" requires (") else => " && "
-                s += "(" + self._pred_text(vps[i], true) + ")"
-            }
+        }
+
+        for var i: usize = 0; i < vps.size(); ++i {
+            s += if (s.size() == 0) => (" requires (") else => " && "
+            s += "(" + self._pred_text(vps[i], true) + ")"
         }
 
         // Parenthesized: what follows the head is often a return type that
@@ -1044,6 +1077,41 @@ extend Speller {
         return out
     }
 
+    /// Whether extension member `f`'s head carries the value predicates of
+    /// its extension's clause (requires_clause): when every one spells. Two
+    /// blocks with opposite clauses then declare two templates, not one
+    /// twice. Otherwise they are its body's static_asserts (EmitIR::_body).
+    fn ext_preds_in_head(self, f: *Decl?) -> bool {
+        var vps: [*Expr]
+        Speller::extension_predicates(f, &vps)
+        for var i: usize = 0; i < vps.size(); ++i {
+            if self._pred_text(vps[i], true).size() == 0 {
+                return false
+            }
+        }
+
+        return vps.size() > 0
+    }
+
+    /// The value predicates of the clause of the generic extension `m` is a
+    /// member of. A `true` (a folded `__builtin_is_declared`) says nothing
+    /// and is left out.
+    static fn extension_predicates(m: *Decl?, out: *[*Expr]) {
+        var *x? = DeclFacts::decl_extension_of(m)
+        if x == &null || DeclFacts::decl_generic_params(x).size() == 0 {
+            return
+        }
+
+        var vps: [*Expr]
+        Speller::value_predicates(DeclFacts::decl_requires_clause(x), &vps)
+        for var i: usize = 0; i < vps.size(); ++i {
+            var *b? = dyn_cast<BooleanLiteralExpr>(vps[i])
+            if b == &null || !b->value {
+                out->push(vps[i])
+            }
+        }
+    }
+
     /// The value predicates of method `m`'s `requires` as a C++20 trailing
     /// requires-clause (` requires (...)`), or "" when they stay its body's
     /// static_asserts (EmitIR::_body). Every home of a generic record writes
@@ -1511,10 +1579,32 @@ extend Speller {
     /// a template.
     fn type_cmp_text(self, b: *BinaryOperatorExpr, subst: *InstanceEntry? = null) -> string {
         var neg = if (b->op_token.kind != TokenKind::OpEqualEqual) => ("!") else => ""
-        return neg + "__is_same(" + self._type(b->type_cmp_lhs, subst) + ", " + self._type(
-            b->type_cmp_rhs,
+        return neg + "__is_same(" + self._cmp_side(
+            b->lhs,
+            b->type_cmp_lhs,
             subst,
-        ) + ")"
+        ) + ", " + self._cmp_side(b->rhs, b->type_cmp_rhs, subst) + ")"
+    }
+
+    /// The type `t` of one side `e` of a comparison. `typeof x` of the
+    /// binding of an open `for x in xs` over a pack is spelled by that
+    /// binding: a second loop over the same pack has the same canonical, and
+    /// pack_elem names the innermost.
+    priv fn _cmp_side(self, e: *Expr?, t: *Type?, subst: *InstanceEntry?) -> string {
+        var *to? = dyn_cast_if_present<TypeOfExpr>(typeof_side(e))
+        var *id? = dyn_cast_if_present<NamedIdentExpr>(
+            if (to != &null) => (strip_parens(to->operand)) else => &null,
+        )
+
+        for var i: usize = 0; id != &null && i < self.pe_var.size(); ++i {
+            if self.pe_var[i] != &null
+                && self.pe_var[i] == unwrap!(id)->resolved_decl
+                && self.pe_gp[i] == t {
+                return "__remove_cvref(decltype(" + self.pe_name[i] + "))"
+            }
+        }
+
+        return self._type(t, subst)
     }
 
     priv static fn _pred_op(k: TokenKind) -> string {

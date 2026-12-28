@@ -48,6 +48,7 @@ import Location::SourceRange::SourceRange
 import Token::Token::Token
 import Token::TokenKind::TokenKind
 import Token::TokenKind::is_annotation
+import Token::TokenKind::is_keyword
 import Token::TokenKind::token_kind_to_readable_string
 
 pub struct ImportSpecItem {
@@ -306,12 +307,28 @@ pub class <T: type> ImportGrammar {
                 break
             }
 
-            if !is_import_path_word(pk) {
+            // A keyword that is no path word (`std::atomic`) is read as the
+            // segment it was meant to be, after the error naming its escape.
+            var bare_kw = !is_import_path_word(pk) && is_keyword(pk)
+            if !is_import_path_word(pk) && !bare_kw {
                 break // `::` followed by junk path ends; caller's problem
             }
 
             self.igd()->ig_bump_nl() // consume `::`
             last_kind = self.igd()->ig_kind()
+            if bare_kw {
+                var word = token_kind_to_readable_string(last_kind)
+                var at   = self.igd()->ig_tok().range
+                self.igd()->ig_err_insert(
+                    at,
+                    f"'{word}' is a Kairo keyword; a name spelled like it is written '#{word}'",
+                    DiagID::S046E,
+                    SourceRange(at.start, at.start),
+                    "#",
+                    f"write '#{word}'",
+                )
+            }
+
             spec.segments.push(self.igd()->ig_tok())
             last = self.igd()->ig_tok().range
             self.igd()->ig_bump()

@@ -42,6 +42,7 @@ import AST::Node::Base::{
     Decl,
     Expr,
 }
+import AST::Node::Declarations::ParamDecl
 import Location::SourceRange::SourceRange
 import Support::Ascii::rfind_byte
 import Support::NullAddr::unset_ptr
@@ -144,6 +145,9 @@ pub class MovedPart {
     /// inspect to move it, here or in a callee (MoveOut::cxx_at): that
     /// call. Invalid otherwise.
     pub var cxx_at: SourceRange = SourceRange::invalid()
+    /// The user's by-value parameter it was passed to, which could borrow
+    /// instead; null for every other move.
+    pub var into: *ParamDecl? = null
     /// An Unset part's field, for the note; null for every other kind.
     pub var field: *Decl? = null
     fn MovedPart(self) { }
@@ -163,6 +167,7 @@ pub class MovedPart {
         r.kind     = self.kind
         r.site     = self.site
         r.cxx_at   = self.cxx_at
+        r.into     = self.into
         r.field    = self.field
         return r
     }
@@ -212,6 +217,19 @@ pub class PendingMove {
         r.is_pack    = self.is_pack
         r.is_derived = self.is_derived
         return r
+    }
+}
+
+/// A match binder that is no copy: it names the value (or, under a record
+/// pattern, the part `path` of it) that `scrut` names.
+pub struct PlacedBinder {
+    pub var scrut: *Expr? = null
+    pub var path:  string = ""
+}
+
+extend PlacedBinder impl Copyable {
+    pub fn copy(const self) -> PlacedBinder {
+        return PlacedBinder { scrut: self.scrut, path: self.path.copy() }
     }
 }
 
@@ -346,6 +364,15 @@ pub class MoveState {
     /// saw built, or a copy of such a local): such a `fn` value cannot be
     /// copied. Joined by union: a copy on a path that holds one traps.
     pub var move_fns: [*Decl]
+    /// Locals whose defaults may still be in place, of those
+    /// SemaContext::dead_defaults lists: a whole assignment takes one out, a
+    /// read of any part of it is SC484E. Joined by union.
+    pub var dead_defaults: [*Decl]
+    /// Fields of a local left unset only where a specialization serves the
+    /// instance (MovedPart::site: the braces). Apart from `moved`, whose
+    /// first part a read touches decides what it is: none of these hides
+    /// another. Joined by union, dropped by a store as an Unset part is.
+    pub var spec_unset: [MovedPart]
     fn MoveState(self) { }
 
     fn copy(const self) -> MoveState {
@@ -361,10 +388,13 @@ pub class MoveState {
             r.links.push(self.links[i].copy())
         }
 
-        r.ended    = self.ended.copy()
-        r.disarmed = self.disarmed.copy()
-        r.parts    = copy_parts(self.parts)
-        r.move_fns = self.move_fns.copy()
+        r.ended         = self.ended.copy()
+        r.disarmed      = self.disarmed.copy()
+        r.parts         = copy_parts(self.parts)
+        r.move_fns      = self.move_fns.copy()
+        r.dead_defaults = self.dead_defaults.copy()
+        r.spec_unset    = copy_parts(self.spec_unset)
+
         return r
     }
 
@@ -380,6 +410,8 @@ pub class MoveState {
             && self.disarmed.is_empty()
             && self.parts.is_empty()
             && self.move_fns.is_empty()
+            && self.dead_defaults.is_empty()
+            && self.spec_unset.is_empty()
     }
 
     /// This state, a join of `from` with the exit of code walked from it,
@@ -427,6 +459,18 @@ pub class MoveState {
 
         for var i: usize = from.move_fns.size(); i < self.move_fns.size(); ++i {
             if !_declared_in(self.move_fns[i], declared, fresh) {
+                return false
+            }
+        }
+
+        for var i: usize = from.dead_defaults.size(); i < self.dead_defaults.size(); ++i {
+            if !_declared_in(self.dead_defaults[i], declared, fresh) {
+                return false
+            }
+        }
+
+        for var i: usize = from.spec_unset.size(); i < self.spec_unset.size(); ++i {
+            if !_declared_in(self.spec_unset[i].d, declared, fresh) {
                 return false
             }
         }
@@ -580,6 +624,26 @@ pub class MoveState {
         return false
     }
 
+    /// What `b` has reported is reported here too.
+    fn add_reported(self, const b: MoveState) {
+        for var i: usize = 0; i < b.reported.size(); ++i {
+            if !self.was_reported(b.reported[i]) {
+                self.reported.push(b.reported[i])
+            }
+        }
+    }
+
+    /// some part of `d`, or all of it, is moved from.
+    fn holds_move(self, d: *Decl) -> bool {
+        for var i: usize = 0; i < self.moved.size(); ++i {
+            if self.moved[i].d == d {
+                return true
+            }
+        }
+
+        return false
+    }
+
     fn index_of(self, d: *Decl?, const path: string) -> usize {
         for var i: usize = 0; i < self.moved.size(); ++i {
             if self.moved[i].d == d && self.moved[i].path == path {
@@ -615,6 +679,20 @@ pub class MoveState {
         }
 
         return usize::MAX
+    }
+
+    /// `p` joins the parts only a specialization leaves unset.
+    fn mark_spec_unset(self, const p: MovedPart) {
+        for var i: usize = 0; i < self.spec_unset.size(); ++i {
+            if self.spec_unset[i].d == p.d
+                && self.spec_unset[i].path == p.path
+                && self.spec_unset[i].field == p.field
+                && self.spec_unset[i].site == p.site {
+                return
+            }
+        }
+
+        self.spec_unset.push(p.copy())
     }
 
     /// First move wins: the note points at where it happened first. A
@@ -665,6 +743,13 @@ pub class MoveState {
                 }
             }
 
+            for var f: usize = 0; f < self.dead_defaults.size(); ++f {
+                if self.dead_defaults[f] == d {
+                    self.dead_defaults.remove(f)
+                    break
+                }
+            }
+
             var m: usize = 0
             while m < self.disarmed.size() {
                 if self.disarmed[m] == d {
@@ -708,6 +793,16 @@ pub class MoveState {
             i += 1
         }
 
+        var u: usize = 0
+        while u < self.spec_unset.size() {
+            if self.spec_unset[u].d == d && path_within(self.spec_unset[u].path, path) {
+                self.spec_unset.remove(u)
+                continue
+            }
+
+            u += 1
+        }
+
         // A pending transfer out of the old value is that value's last use:
         // the new one is not the storage it read.
         var k: usize = 0
@@ -748,13 +843,13 @@ pub fn move_join(const a: MoveState, const b: MoveState) -> MoveState {
         out.mark(b.moved[i])
     }
 
+    for var i: usize = 0; i < b.spec_unset.size(); ++i {
+        out.mark_spec_unset(b.spec_unset[i])
+    }
+
     // Reported on either path stays reported: re-reporting after the join
     // would be the second error for the mistake one branch already named.
-    for var i: usize = 0; i < b.reported.size(); ++i {
-        if !out.was_reported(b.reported[i]) {
-            out.reported.push(b.reported[i])
-        }
-    }
+    out.add_reported(b)
 
     // Pending on either path: a read after the join demotes it either way.
     for var i: usize = 0; i < b.pend.size(); ++i {
@@ -789,6 +884,12 @@ pub fn move_join(const a: MoveState, const b: MoveState) -> MoveState {
     for var i: usize = 0; i < b.move_fns.size(); ++i {
         if !out.holds_move_fn(b.move_fns[i]) {
             out.move_fns.push(b.move_fns[i])
+        }
+    }
+
+    for d in b.dead_defaults {
+        if !(d in out.dead_defaults) {
+            out.dead_defaults.push(d)
         }
     }
 

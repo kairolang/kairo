@@ -1,25 +1,15 @@
 # Kairo compiler specification
 
-Document identifier: KS-TLC-0011
-
-Issue: 1.0-w01
-
-Date: 2026-12-23
-
-Quality state: draft
-
-Visibility: public
-
-Applicability: kairo 0.3.5 to 0.3.5, all targets
-
-Supersedes: none
-
-Author: D. Kartik,
-
-Kind: toolchain
-
-Page code: SPECINDEX
-
+Document identifier: KS-TLC-0011  
+Issue: 1.0-w01  
+Date: 2026-12-23  
+Quality state: draft  
+Visibility: public  
+Applicability: kairo 0.3.5 to 0.3.5, all targets  
+Supersedes: none  
+Author: D. Kartik,  
+Kind: toolchain  
+Page code: SPECINDEX  
 Status: partly implemented (kairo 0.3.5).
 
 ## 2 Scope
@@ -38,7 +28,7 @@ d. What C++ code sees of a Kairo declaration.
 
 e. The formats and command lines that other tools read or write.
 
-The language reference (see 3.3) defines what a Kairo program means. Where this specification and the language reference disagree, the language reference states the intended behaviour, and the disagreement is a defect.
+The language reference (see 3.3) defines what a Kairo program means. Where this specification and the language reference disagree, the language reference states the intended behavior, and the disagreement is a defect.
 
 ## 3 Requirements
 
@@ -98,7 +88,7 @@ TABLE 2. Semantic analysis
 | `Ownership` (KS-MEM-0002) | Copy and move, move-only types, safe pointers |
 | `ZeroSizedTypes` (KS-TYP-0007) | Which types have size 0, `void`, layout, addresses, what C++ sees |
 | `RuntimeArrays` (KS-TYP-0003) | Arrays with a run-time length: type, storage, stack limit, parameters |
-| `Generics` (KS-GEN-0002) | The instantiation model, specialisations, instances, generics across modules |
+| `Generics` (KS-GEN-0002) | The instantiation model, specializations, instances, generics across modules |
 | `Interfaces` (KS-GEN-0003) | Conformance, interface algebra, associated types |
 
 #### 3.2.3 Lowering
@@ -124,7 +114,7 @@ TABLE 4. Back end
 
 | Document | Contents |
 |---|---|
-| `Codegen` (KS-TLC-0001) | Model of code generation, decisions of the backend, optimisation passes of Kairo |
+| `Codegen` (KS-TLC-0001) | Model of code generation, decisions of the backend, optimization passes of Kairo |
 | `Witnesses` (KS-GEN-0004) | Calls through an interface bound |
 | `SemaAgreement` (KS-TLC-0012) | The check that the backend binds each call as Sema chose |
 | `Interop` (KS-FFI-0001) | FFI imports, type mapping, what C++ sees of Kairo, `kcc` |

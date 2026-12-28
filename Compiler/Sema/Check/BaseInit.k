@@ -36,7 +36,11 @@
 ///     Imported C++ bases are clang's to judge: their constructors are not
 ///     visible to this question (TypeUtil::default_record).
 ///
-///     SC180E (the call rules) and SC181E (a base left uninitialized).
+///     A `return` in an argument would leave the constructor before the
+///     base exists (CtorReturnFind).
+///
+///     SC180E (the call rules), SC181E (a base left uninitialized) and
+///     SC174E (the `return`).
 ///
 ///   Phase: CHECKS, after InitCheck, before CtorInitCheck (which skips the
 ///          statements this pass admits: they run before S_pre does).
@@ -80,12 +84,18 @@ import AST::Node::Declarations::{
     ParamDecl,
     TransferKind,
 }
-import AST::Node::Expressions::CallExpr
+import AST::Node::Expressions::{
+    CallExpr,
+    ClosureExpr,
+}
 import AST::Node::PrimaryExpressions::{
     ChainExpr,
     NamedIdentExpr,
 }
-import AST::Node::Statements::ExpressionStmt
+import AST::Node::Statements::{
+    ExpressionStmt,
+    ReturnStmt,
+}
 import AST::Visitor::RecursiveASTVisitor::RecursiveASTVisitor
 import Diagnostic::Code::DiagCode
 import Diagnostic::NoteText::named_declared_here
@@ -173,6 +183,78 @@ pub fn base_init_owner(f: *FunctionDecl) -> *Decl? {
     return NameLookup::representative(decl_pattern(unwrap!(dc)->dc_owner))
 }
 
+/// The constructors of `n` whose own text builds its bases and fields, each as
+/// its definition, into `out`: a deleted or virtual one runs nothing, and a
+/// defaulted copy or move takes them from its source. True when `n` declares a
+/// constructor at all.
+pub fn base_init_ctors(n: *ClassDecl, @inout out: [*FunctionDecl]) -> bool {
+    var any = false
+    for var i: usize = 0; i < n->methods.size(); ++i {
+        var *m = n->methods[i]
+        if is_null_addr(m) || m->is_poisoned() || !base_init_is_ctor(m) {
+            continue
+        }
+
+        any = true
+        var *def = m
+        if !m->has_body() {
+            def = unsafe (m->definition() as *FunctionDecl)
+        }
+
+        if is_null_addr(def) || def->is_poisoned() {
+            continue
+        }
+
+        if def->body_kind == FnBodyKind::Delete || def->body_kind == FnBodyKind::Virtual {
+            continue
+        }
+
+        if def->body_kind == FnBodyKind::Default && def->transfer != TransferKind::NotTransfer {
+            continue
+        }
+
+        out.push(def)
+    }
+
+    return any
+}
+
+/// What base_init_owner answers for the constructors of the class the base
+/// `t` names, null when it names no record.
+pub fn base_init_rep(tu: *TypeUtil, t: *Type?) -> *Decl? {
+    if t == &null || t->canonical == &null {
+        return &null
+    }
+
+    var *rd? = tu->record_decl(canon_unqual(t->canonical))
+    if rd == &null {
+        return &null
+    }
+
+    return NameLookup::representative(decl_pattern(rd))
+}
+
+/// Constructor `f` has a leading base initializer for `base` (base_init_owner).
+pub fn base_init_builds(f: *FunctionDecl, base: *Decl?) -> bool {
+    if f->body_kind != FnBodyKind::Block || f->body_block == &null {
+        return false
+    }
+
+    var stmts = unwrap!(f->body_block)->body
+    for var i: usize = 0; i < stmts.size(); ++i {
+        var *n? = base_init_stmt(stmts[i])
+        if n == &null {
+            break
+        }
+
+        if base_init_owner(unwrap!(base_init_ctor_of(n))) == base {
+            return true
+        }
+    }
+
+    return false
+}
+
 /// Any `self` under an expression.
 pub class BaseInitSelfFind derives RecursiveASTVisitor<BaseInitSelfFind> {
     pub var at:    SourceRange
@@ -187,6 +269,26 @@ pub class BaseInitSelfFind derives RecursiveASTVisitor<BaseInitSelfFind> {
         }
 
         return true
+    }
+}
+
+/// Every `return` under an expression or a statement that leaves the
+/// constructor around it. One in a closure or in a function declared there is
+/// that body's own.
+pub class CtorReturnFind derives RecursiveASTVisitor<CtorReturnFind> {
+    pub var at: [SourceRange]
+
+    fn visit_return_stmt(self, n: *ReturnStmt) -> bool {
+        self.at.push(n->range)
+        return true
+    }
+
+    fn visit_closure_expr(self, n: *ClosureExpr) -> bool {
+        return false
+    }
+
+    fn traverse_function_decl(self, n: *FunctionDecl) -> *FunctionDecl {
+        return n
     }
 }
 
@@ -219,33 +321,11 @@ pub class BaseInitCheck derives RecursiveASTVisitor<BaseInitCheck> {
             return true
         }
 
-        var cname    = self._tu.decl_name(n)
-        var any_ctor = false
-        for var i: usize = 0; i < n->methods.size(); ++i {
-            var *m = n->methods[i]
-            if is_null_addr(m) || m->is_poisoned() || !base_init_is_ctor(m) {
-                continue
-            }
-
-            any_ctor = true
-            var *def = m
-            if !m->has_body() {
-                def = unsafe (m->definition() as *FunctionDecl)
-            }
-
-            if is_null_addr(def) || def->is_poisoned() {
-                continue
-            }
-
-            if def->body_kind == FnBodyKind::Delete || def->body_kind == FnBodyKind::Virtual {
-                continue
-            }
-
-            // A defaulted transfer constructor copies or moves the bases.
-            if def->body_kind == FnBodyKind::Default && def->transfer != TransferKind::NotTransfer {
-                continue
-            }
-
+        var cname                    = self._tu.decl_name(n)
+        var defs:    [*FunctionDecl]
+        var any_ctor                 = base_init_ctors(n, &defs)
+        for var i: usize = 0; i < defs.size(); ++i {
+            var *def = defs[i]
             for var j: usize = 0; j < n->derives_list.size(); ++j {
                 var *e = n->derives_list.get(j)
                 if is_null_addr(e) || is_null_addr(e->base) {
@@ -257,7 +337,7 @@ pub class BaseInitCheck derives RecursiveASTVisitor<BaseInitCheck> {
                     continue
                 }
 
-                if self._inits(def, e->base) {
+                if base_init_builds(def, base_init_rep(&self._tu, e->base)) {
                     continue
                 }
 
@@ -399,41 +479,6 @@ pub class BaseInitCheck derives RecursiveASTVisitor<BaseInitCheck> {
         return self._tu.decl_name(decl_pattern(rd))
     }
 
-    /// Constructor `f` has a leading base initializer for base `t`.
-    priv fn _inits(self, f: *FunctionDecl, t: *Type) -> bool {
-        if f->body_kind != FnBodyKind::Block || f->body_block == &null {
-            return false
-        }
-
-        var *want? = self._base_rep(t)
-        var stmts  = unwrap!(f->body_block)->body
-        for var i: usize = 0; i < stmts.size(); ++i {
-            var *n? = base_init_stmt(stmts[i])
-            if n == &null {
-                break
-            }
-
-            if base_init_owner(unwrap!(base_init_ctor_of(n))) == want {
-                return true
-            }
-        }
-
-        return false
-    }
-
-    priv fn _base_rep(self, t: *Type?) -> *Decl? {
-        if t == &null || t->canonical == &null {
-            return &null
-        }
-
-        var *rd? = self._tu.record_decl(canon_unqual(t->canonical))
-        if rd == &null {
-            return &null
-        }
-
-        return NameLookup::representative(decl_pattern(rd))
-    }
-
     /// # one constructor: its leading base initializers
 
     fn traverse_function_decl(self, n: *FunctionDecl) -> *FunctionDecl {
@@ -536,6 +581,7 @@ pub class BaseInitCheck derives RecursiveASTVisitor<BaseInitCheck> {
 
             done.push(unwrap!(base))
             self._args(n, bname)
+            self._no_return(n, bname)
             self._ok.push(n)
         }
     }
@@ -596,6 +642,30 @@ pub class BaseInitCheck derives RecursiveASTVisitor<BaseInitCheck> {
         }
     }
 
+    /// The base is built from its arguments, so none of them may leave the
+    /// constructor.
+    priv fn _no_return(self, n: *CallExpr, const bname: string) {
+        var f = CtorReturnFind()
+        for var i: usize = 0; i < n->args.size(); ++i {
+            f.dispatch_expr(n->args[i])
+        }
+
+        for at in f.at {
+            var b = self.sc->diag->report(
+                DiagID::SC174E,
+                at.start,
+                f"a constructor cannot return before its base '{bname}' is built",
+            )
+
+            b.first(at)
+            b.note(
+                n->range.start,
+                f"'{bname}' is built here, once its arguments are evaluated; the object exists only after it",
+            )->child_first(n->callee->range)
+            b.emit()
+        }
+    }
+
     /// `base` is a direct base of `d`, or (`virt`) a virtual base above.
     priv fn _is_base(self, d: *Decl?, base: *Decl?, virt: bool, depth: u32) -> bool {
         if d == &null || depth > DERIVES_WALK_DEPTH_MAX || !isa<ClassDecl>(d) {
@@ -609,7 +679,7 @@ pub class BaseInitCheck derives RecursiveASTVisitor<BaseInitCheck> {
                 continue
             }
 
-            var *bd? = self._base_rep(e->base)
+            var *bd? = base_init_rep(&self._tu, e->base)
             if bd == &null {
                 continue
             }

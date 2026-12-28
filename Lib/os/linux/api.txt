@@ -5163,6 +5163,7 @@ fn faccessat(i32, unsafe *const c_char, i32) -> isize
 fn faccessat2(i32, unsafe *const c_char, i32, i32) -> isize
 fn fallocate(i32, i32, i64, i64) -> isize
 fn fchdir(i32) -> isize
+fn fchmod(i32, u32) -> isize
 fn fchmodat(i32, unsafe *const c_char, u32) -> isize
 fn fchownat(i32, unsafe *const c_char, u32, u32, i32) -> isize
 fn fcntl(i32, i32, usize) -> isize

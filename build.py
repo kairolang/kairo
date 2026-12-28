@@ -276,7 +276,7 @@ TARGETS = {
     # Analyzer for the language server's text-only modules (DocComment.k).
     "kunit":               ("Compiler/Tooling/UnitTests.k",           "kairo",  DEV, ["Analyzer"]),
     "katar":               ("Extras/KaTAR/KTCompress.k",              "kairo",  DEV, ["Extras/KaTAR"]),
-    "ktextract":           ("Extras/KaTAR/KTDecompress.k",            "kairo",  DEV, ["Extras/KaTAR"]),
+    "ktextract":           ("Extras/KaTAR/KTDecompress.k",            "ktextract",  DEV, ["Extras/KaTAR"]),
     "kfmt":                ("Extras/Formatter/Driver/kfmt.k",         "kairo",  DEV, ["Extras/Formatter"]),
     "ksys":                ("Linker/Sysroot/Driver/ksys.k",           "ksys",   DEV, []),
     "clang-diag-identity": ("Compiler/Tooling/GenClangDiagIdentity.k", "kairo", DEV, []),
@@ -287,9 +287,9 @@ NOT_MIGRATED = {
     "kbld": "Extras/BuildTool",
     "kpkg": "Extras/PackageManager",
 }
-# The tree is staged after these. kld, kfmt, ksys and kals ship in the
+# The tree is staged after these. kld, kfmt, ksys, kals and ktextract ship in the
 # staged tree beside kairo and kcc, so a build of it alone stages too.
-STAGED = {"kairo", "kcc", "kld", "kfmt", "ksys", "kals"}
+STAGED = {"kairo", "kcc", "kld", "kfmt", "ksys", "kals", "ktextract"}
 
 
 # --- kairo_compile.json (the language server's project file) ------------------
@@ -1342,6 +1342,19 @@ def link_sysroot(out: Path, triple: str, prog, compiler: Path = None) -> None:
         prog.log(f"sysroot: copied {src} ({e.__class__.__name__} on symlink)")
 
 
+def lto_cache_args(os_: str) -> list:
+    """The ThinLTO cache of the toolchain's own links, in the directory $KAIRO_BUILD_LTO_CACHE
+    names; none named, the per-user cache the compiler passes (4 GB, Linker/API/Flavor/ELF.k).
+    One link of LLVM is a set of about 0.4 GB for each target, CPU and optimization level, so a
+    machine that builds several of them in turn drops each set before its next use. lld takes
+    the last word, and only its ELF port has these two. The path is no word of build_id: the
+    cache does not change the output."""
+    d = os.environ.get("KAIRO_BUILD_LTO_CACHE")
+    if not d or os_ != "linux":
+        return []
+    return [f"--ld-flags=--thinlto-cache-dir={d}", "--ld-flags=--thinlto-cache-policy=cache_size_bytes=8g"]
+
+
 # --- reproducible builds ---------------------------------------------------------
 
 def source_epoch(src: Path, explicit):
@@ -1416,7 +1429,7 @@ def reproducible_args(os_: str, epoch: int, src: Path, out: Path, toolchain: Pat
 #
 # Any --out / --src / --print-jobs, or --single builds exactly one tree, as before.
 
-TOOLCHAIN = ["kairo", "kcc", "kld", "kfmt", "ksys", "kals"]   # grows as NOT_MIGRATED tools (kbld, kpkg) migrate
+TOOLCHAIN = ["kairo", "kcc", "kld", "kfmt", "ksys", "kals", "ktextract"]   # grows as NOT_MIGRATED tools (kbld, kpkg) migrate
 
 
 class PipelineError(Exception):
@@ -1990,6 +2003,9 @@ def main() -> int:
         # clang's real file system with no mapped reads (Native/UnmappedFS.hh);
         # its classes stay out of the header Kairo imports (UnmappedFS.cpp says why).
         unmapped_fs = src / "Compiler" / "Native" / "UnmappedFS.cpp"
+        # The shipped tools on Linux take no transparent huge pages (NoHugePages.c).
+        tos = CROSS[a.target][0] if a.target else os_
+        no_huge_pages = [str(src / "Compiler" / "Native" / "NoHugePages.c")] if t in STAGED and tos == "linux" else []
         if not (a.print_jobs or a.print_command) and not check_only:
             # No version define: cc1as_main.cpp does not read it, and it would key this
             # object per tool and per day.
@@ -1999,13 +2015,15 @@ def main() -> int:
                                   ROOT / "build" / ".native-objs" / tree_triple, prog,
                                   cache_root / "native")
         argv = [str(kairo), str(src / entry), str(meta), str(reg_o), str(cc1as), str(win32), str(unmapped_fs),
+                *no_huge_pages,
                 "-o", str(out / "bin" / f"{t}{target_exe(a.target)}"), *roots,
                 # The version is in the meta object (write_meta), not a define on every
                 # TU: the tools share one object cache (below), and a per-tool define is
                 # in every object key.
                 "--cxx-define", "KAIRO_VERSION_EXTERN=1",
                 "--threads", str(a.jobs),
-                "--cache-dir", str(tu_cache), *common]
+                "--cache-dir", str(tu_cache), *common,
+                *lto_cache_args(CROSS[a.target][0] if a.target else os_)]
         if a.print_command:
             print(f"# {t} (cwd {ROOT})")
             print(shlex.join(argv), flush=True)

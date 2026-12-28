@@ -86,6 +86,7 @@ import Sema::Check::Init::InitCheck
 import Sema::Check::InterfaceComposition::InterfaceComposition
 import Sema::Check::LaneLevel::LaneLevelCheck
 import Sema::Check::Memberwise::MemberwiseCheck
+import Sema::Check::MixinObject::MixinObjectCheck
 import Sema::Check::Move::MoveCheck::MoveCheck
 import Sema::Check::NamingFixIts::NamingFixIts
 import Sema::Check::OperatorSignature::OperatorSignatureCheck
@@ -93,6 +94,7 @@ import Sema::Check::Pack::PackChecking
 import Sema::Check::PanicEffect::PanicEffectChecking
 import Sema::Check::ParamNearMiss::BodilessNearMissCheck
 import Sema::Check::Pattern::PatternChecking
+import Sema::Check::QuadraticLoopLint::QuadraticLoopLint
 import Sema::Check::RangeBindingLint::RangeBindingLint
 import Sema::Check::ReturnPath::ReturnPathCheck
 import Sema::Check::RuntimeShape::RuntimeShapeCheck
@@ -112,6 +114,7 @@ import Sema::Expand::PrimitiveLimit::PrimitiveLimitDesugar
 import Sema::Expand::Requires::RequiresDesugar
 import Sema::Expand::ScopedAllocator::ScopedAllocatorExpand
 import Sema::Expand::ScopedArena::ScopedArenaMethods
+import Sema::Lower::Atomic::AtomicLowering
 import Sema::Lower::Call::CallLowering
 import Sema::Lower::Coalesce::CoalesceLowering
 import Sema::Lower::CopyMove::CopyMoveLowering
@@ -120,11 +123,13 @@ import Sema::Lower::ExprBodyDesugar::ExprBodyDesugar
 import Sema::Lower::Extension::ExtensionLowering
 import Sema::Lower::ExtentFold::ExtentFold
 import Sema::Lower::FString::FStringLowering
+import Sema::Lower::FieldForm::FieldForm
 import Sema::Lower::FieldInit::FieldInitLowering
 import Sema::Lower::Finally::FinallyLowering
 import Sema::Lower::ImplicitConv::ImplicitConvLowering
 import Sema::Lower::InitElision::InitElision
 import Sema::Lower::Iter::IterLowering
+import Sema::Lower::JumpPad::JumpPadLowering
 import Sema::Lower::Label::LabelLowering
 import Sema::Lower::ListLiteral::ListLiteralLowering
 import Sema::Lower::LowerStep::LowerStep
@@ -192,8 +197,8 @@ import std::io
 /// run, which leave the phase at TypesResolved), and a hard stop, after
 /// which the phase still names the stage that stopped.
 ///
-///        Running -> TypesPreDone -> FrontDone, in that order, and any of them
-///        -> Stopped, which is final: run_to refuses a Stopped Sema, because a
+///        Running -> TypesPreDone -> BodiesTyped -> FrontDone, in that order,
+///        and any of them -> Stopped, which is final: run_to refuses a Stopped Sema, because a
 ///        continuation would carry it on past its stop (into T over names N
 ///        could not bind, which is cascade noise by _hard_stop's policy).
 ///
@@ -203,6 +208,7 @@ import std::io
 pub enum SemaRun derives u8 {
     Running = 0,  ///< none of the below yet.
     TypesPreDone, ///< resolve_types_pre ran; ChainBinding may follow.
+    BodiesTyped,  ///< type_bodies ran; a check may read a callee's body.
     FrontDone,    ///< the typed checks before Conformance ran.
     Stopped,      ///< a stage's hard stop ended a run_to.
 }
@@ -269,7 +275,7 @@ pub class Sema {
     }
 
     /// The forward transitions, one step each: Running -> TypesPreDone ->
-    /// FrontDone. A skipped or repeated step is a driver schedule bug (a
+    /// BodiesTyped -> FrontDone. A skipped or repeated step is a driver schedule bug (a
     /// second T pre-pass would re-resolve every type; typed checks before it
     /// read types nothing resolved).
     priv fn _advance_run(self, to: SemaRun) {
@@ -743,7 +749,7 @@ pub class Sema {
     /// before the TU declaring `LabeledStmt derives Stmt` had resolved that
     /// edge, and the base's members were missing (R025E).
     pub fn resolve_types_pre(self) {
-        // Ran already (TypesPreDone, FrontDone), or stopped: a stop before T
+        // Ran already (TypesPreDone or later), or stopped: a stop before T
         // never reaches here (the lockstep asks first), one in T is after it.
         if self._run != SemaRun::Running {
             eval if !defined!(NDEBUG) {
@@ -810,6 +816,7 @@ pub class Sema {
         var _t = TimeRegion("Checks")
         self.sc.require_phase(SemaPhase::TypesResolved)
         if self._run != SemaRun::FrontDone {
+            self.type_bodies()
             self._typed_checks_front()
             self._advance_run(SemaRun::FrontDone)
             // The phase stays TypesResolved: run_to's Typed gate then stops
@@ -831,8 +838,19 @@ pub class Sema {
         return true
     }
 
-    /// Every typed check before ConformanceChecking, in schedule order.
-    priv fn _typed_checks_front(self) {
+    /// The typed checks up to the first that reads the body of a function
+    /// called in another file, in schedule order. Its own step for an import
+    /// cycle's lockstep (sema_lockstep): each TU of the group runs this before
+    /// any goes on, because a callee whose body is not typed yet looks as if
+    /// it keeps nothing it is given.
+    pub fn type_bodies(self) {
+        if self._run != SemaRun::TypesPreDone {
+            return
+        }
+
+        self.sc.require_phase(SemaPhase::TypesResolved)
+        var _deps = DepLogScope(unwrap!(self.sc.tu)->dep_log)
+
         // The methods of an `@allocator` class or struct, and of
         // every `extend` of one, open the object's arena: after T, which
         // knows each extension's target; before X, which types the guards
@@ -911,6 +929,10 @@ pub class Sema {
         // A loop that writes a module static (OPT004R). REQUIRES ExprTyper:
         // reads resolved uses.
         self._pass<StaticLoopWriteLint>("StaticLoopWriteLint")
+
+        // Loops quadratic by their form (OPT006W, -Wquadratic-loop). REQUIRES
+        // ExprTyper: reads resolved members and types.
+        self._pass<QuadraticLoopLint>("QuadraticLoopLint")
 
         // `var t = a[i..j]` that took a split subscript's place form and is
         // never written through (SC281W). REQUIRES ExprTyper: reads
@@ -1000,12 +1022,18 @@ pub class Sema {
         // REQUIRES ExprTyper (bindings, types) and ClassLifecycle (a MOVE
         // capture is moved in).
         self._pass<ClosureCaptures>("ClosureCaptures")
+        self._advance_run(SemaRun::BodiesTyped)
+    }
 
+    /// The typed checks after type_bodies and before ConformanceChecking, in
+    /// schedule order.
+    priv fn _typed_checks_front(self) {
         // A generator, or a closure capturing by pointer, kept past the life
         // of what it borrows (SC001E). REQUIRES ExprTyper: resolved callees,
         // `is_generator` and arg_map; ClosureCaptures: each closure's pointer
-        // captures. Before every lowering, which rewrites receiver
-        // temporaries and `for` headers.
+        // captures, both in every TU of the import cycle (type_bodies).
+        // Before every lowering, which rewrites receiver temporaries and
+        // `for` headers.
         self._pass<GeneratorEscapeCheck>("GeneratorEscape")
 
         // `@move` arguments: movability, and use-after-move over each body.
@@ -1103,6 +1131,11 @@ pub class Sema {
         // this one imports and Conformance's live instances.
         self._pass<ExtentInstanceCheck>("ExtentInstances")
 
+        // An object with a mixin base cast down to a class it is no part of.
+        // REQUIRES CastTyping's records of every TU this one imports,
+        // ClosureCaptures and Conformance's live instances.
+        self._pass<MixinObjectCheck>("MixinObjects")
+
         // Last: well-typed constructs the lowerings cannot render yet. An
         // error here keeps the schedule out of the lowerings, which ICE on
         // them, and that matters under --type-check-only too.
@@ -1160,6 +1193,10 @@ pub class Sema {
         // written, before any lowering rewrites a `for` or a subscript.
         self._pass<ExtentFold>("ExtentFold")
         self._pass<InitElision>("InitElision")
+
+        // A field's value typed for several number types becomes one
+        // expression. Ahead of every lowering: each has to meet them all.
+        self._pass<FieldForm>("FieldForm")
 
         // The head of the stage is VariantInitLowering, then
         // EnumLayoutLowering, then ExprBodyDesugar, FieldInitLowering,
@@ -1316,6 +1353,15 @@ pub class Sema {
         // is never narrowed); after it, as §5 lists them.
         self._lowering<NarrowedAccessLowering>("NarrowedAccessLowering")
 
+        // Every read, write and update of an `atomic T` place -> a backend
+        // helper's call. After NarrowedAccessLowering and every pass above
+        // it, which still make places and assignments (a `finally` body, a
+        // tuple assignment, the arm of a `?.`). Before OperatorLowering,
+        // which lowers an enum's operator in the loop of a compound
+        // assignment, and before SequenceLowering, which orders the helper
+        // calls' operands as any call's.
+        self._lowering<AtomicLowering>("AtomicLowering")
+
         // `T?` -> `::builtin::Null<T>`, and `null` -> its null (Compiler/Spec/Nullables.md
         // §5). After CopyMoveLowering: a transfer is decided from the value's
         // lifecycle, which ClassLifecycle answers for `T?` from T; the minted
@@ -1393,8 +1439,9 @@ pub class Sema {
         // call, so a pointer operator left here is the builtin one.
         self._lowering<ZstLowering>("ZstLowering")
 
-        // -finfer-purity: const / pure for the functions that keep the
-        // promise unwritten, by FnPurityCheck's own rules, as a greatest
+        // Inference: const / pure (in the emitted code only with
+        // -finfer-purity) for the functions that keep the promise
+        // unwritten, by FnPurityCheck's own rules, as a greatest
         // fixpoint over this TU's call graph (callees in TUs already done
         // count with their verdict). Then, with or without it, the
         // termination proof of every function with a level: the C++
@@ -1428,6 +1475,11 @@ pub class Sema {
         // calls anything those do not, and the helpers are bound to no
         // declaration either could read.
         self._lowering<RuntimeArrayLowering>("RuntimeArrayLowering")
+
+        // A jump out of an expression with temporaries is routed over a
+        // label ahead of its statement. On the final operands: a temporary
+        // any lowering mints or moves is seen.
+        self._lowering<JumpPadLowering>("JumpPadLowering")
 
         // The witness members a tuple or an enum with payloads has no member
         // for, built as Kairo on their rows for EmitWitness to print. After

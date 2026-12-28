@@ -38,7 +38,7 @@ def problem(tools, wine, name):
     with open("a.ktar", "wb") as f:
         f.write(("new\n" + archive).encode())
     p = subprocess.run(wine + [os.path.join(tools, "ktextract.exe"), "a.ktar", "dest"],
-                       capture_output=True, text=True)
+                       stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
     os.remove("a.ktar")
     if NAMES[name] == "written":
         want[os.path.join("dest", name)] = "new"

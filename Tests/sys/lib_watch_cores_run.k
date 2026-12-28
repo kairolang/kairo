@@ -42,15 +42,15 @@ fn main() -> i32 {
     var cur = ""
     for var i: i32 = 0; i < 3000; ++i {
         const k = (i * 1777) % 3000
-        old.push_str(f"f{k}:{k + 1} ")
+        old.push_string(f"f{k}:{k + 1} ")
         if k == 10 {
-            cur.push_str(f"moved:{k + 1} ")
+            cur.push_string(f"moved:{k + 1} ")
         } else if k != 20 {
-            cur.push_str(f"f{k}:{k + 1} ")
+            cur.push_string(f"f{k}:{k + 1} ")
         }
     }
 
-    cur.push_str("new:9999")
+    cur.push_string("new:9999")
     say(f"compare {watch::test_compare(old, cur)}")
     // FSEvents flags: unordered unions settled by whether the path exists
     say(f"settle {watch::test_settle("cr", true)} {watch::test_settle("cr", false)} {watch::test_settle("n", true)} {watch::test_settle("n", false)}")

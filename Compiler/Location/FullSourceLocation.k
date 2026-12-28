@@ -95,7 +95,7 @@ pub class FullSourceLocation {
     ///
     /// ### Returns
     /// formatted `"path:line:column"` string suitable for diagnostics.
-    fn op as (self) -> string {
+    pub fn op as (const self) -> string {
         return f"{self.path.full_path()}:{self.line}:{self.column}"
     }
 

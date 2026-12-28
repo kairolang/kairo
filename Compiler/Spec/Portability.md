@@ -1,25 +1,15 @@
 # Portability
 
-Document identifier: KS-TLC-0010
-
-Issue: 1.0-w01
-
-Date: 2026-12-23
-
-Quality state: draft
-
-Visibility: public
-
-Applicability: kairo 0.3.5 to 0.3.5, all targets
-
-Supersedes: none
-
-Author: D. Kartik,
-
-Kind: toolchain
-
-Page code: PORT
-
+Document identifier: KS-TLC-0010  
+Issue: 1.0-w01  
+Date: 2026-12-23  
+Quality state: draft  
+Visibility: public  
+Applicability: kairo 0.3.5 to 0.3.5, all targets  
+Supersedes: none  
+Author: D. Kartik,  
+Kind: toolchain  
+Page code: PORT  
 Status: partly implemented (kairo 0.3.5).
 
 ## 2 Scope
@@ -50,7 +40,7 @@ a. If `--target` is given, take the canonical form of its triple. Otherwise, tak
 
 b. If `-m32` or `-m64` is given, rewrite the architecture to its 32-bit or 64-bit variant.
 
-c. Normalise the result.
+c. Normalize the result.
 
 
 KS-TLC-0002 1.0-w01 3.3.5 specifies the canonical form of a triple. For example, `-m32` rewrites `x86_64` to `i386`.
@@ -87,7 +77,7 @@ PORT-9 The vendor of the default triple of a Linux host is always `unknown` and 
 
 The vendor of the host is `pc` on many distributions. The bundled sysroots and their directories of the compiler runtime have `unknown` in their names, the spelling that clang treats as canonical. Another build system that links for the target of Kairo therefore finds them.
 
-#### 3.1.3 `f80` and `long double`
+#### 3.1.3 Types f80 and long double
 
 PORT-10 The type `f80` is the `long double` of the C ABI of the target. It exists exactly where that `long double` is the x87 extended format.
 
@@ -338,7 +328,7 @@ TABLE 8. Flags for floating point
 | `--fp-contract` | PORT-70 states it | contracts as `off`, `on` or `fast` |
 | `--fast-math` | off | selects the fast-math set |
 
-PORT-69 The value `strict` of `--fp-model` allows no contraction and honours the rounding mode and the exception behaviour. The value `fast` selects the fast-math set.
+PORT-69 The value `strict` of `--fp-model` allows no contraction and honors the rounding mode and the exception behavior. The value `fast` selects the fast-math set.
 
 PORT-70 The default of `--fp-contract` is `on` where the target has a fused multiply-add for `f32` or `f64`, and `off` elsewhere.
 
@@ -432,12 +422,12 @@ d. The file names that a program carries: panic locations, crash messages and `f
 
 PORT-90 An object is LLVM bitcode in these two cases, and native in every other case:
 
-a. The build links with link-time optimisation, on a target of LINK-42 (see KS-TLC-0006 1.0-w01 3.2.6).
+a. The build links with link-time optimization, on a target of LINK-42 (see KS-TLC-0006 1.0-w01 3.2.6).
 
 b. The flag `--lto` is given with `-c`.
 
 
-In item a, the flag `-O3`, `-O4` or `--lto` selects link-time optimisation. KS-TLC-0006 1.0-w01 3.2.6 specifies link-time optimisation.
+In item a, the flag `-O3`, `-O4` or `--lto` selects link-time optimization. KS-TLC-0006 1.0-w01 3.2.6 specifies link-time optimization.
 
 #### 3.2.7 Source text
 

@@ -15,7 +15,7 @@ class Tick {
         self.v = v
     }
 
-    fn repr(const self) -> string {
+    pub fn repr(const self) -> string {
         LOG += 1
         return f"{self.v}@{LOG}"
     }

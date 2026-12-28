@@ -1,0 +1,12 @@
+# Tests/sema/incremental/replay_shared_pin.k: first.k and second.k pin the
+# module part, and first.k imports it, which is second.k.
+step body
+replace s/second.k:::return 2:::return 3
+step signature
+replace s/second.k:::fn two() -> i32 {\n    return 3:::fn two() -> bool {\n    return true
+step signature_back
+replace s/second.k:::fn two() -> bool {\n    return true:::fn two() -> i32 {\n    return 3
+step defined_twice
+replace s/first.k:::pub fn one:::pub fn two() -> i32 { return 1 }\n\npub fn one
+step defined_once
+replace s/first.k:::pub fn two() -> i32 { return 1 }\n\npub fn one:::pub fn one

@@ -6,13 +6,13 @@
 import std::io::println
 
 class Shown {
-    fn repr(const self) -> string {
+    pub fn repr(const self) -> string {
         return "R!"
     }
 }
 
 class Converted {
-    fn op as(const self) -> string {
+    pub fn op as(const self) -> string {
         return "as-C"
     }
 }

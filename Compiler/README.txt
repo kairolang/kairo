@@ -228,8 +228,9 @@ Compiler/
                     leaves out of an x86 target), UnmappedFS (the file system clang reads
                     through: files are read, never mapped), DebugLines.hh
                     (the line queries tokens are placed by under debug info,
-                    and the line note that gives a TU's helpers line 0), and
-                    the Win32 calls (Win32.hh/.cpp)
+                    and the line note that gives a TU's helpers line 0),
+                    the Win32 calls (Win32.hh/.cpp) and the Linux tools'
+                    madvise (NoHugePages.c: no transparent huge pages)
 
 The toolchain's other tools are outside Compiler/, built from the same tree
 by build.py:
@@ -707,8 +708,8 @@ foo.k.o (Compiler/Spec/Codegen.md#pipeline, EmitPlan(Include)).
   --incremental-sema    with --cache-dir: a record per module and a run
                         manifest; a run whose every input is unchanged skips
                         parse, Sema and codegen and links the recorded
-                        objects (Driver/ModuleRecords.k; also
-                        KAIRO_INCR_SEMA=1).
+                        objects (Driver/ModuleRecords.k, the input check
+                        in Driver/InputSet.k; also KAIRO_INCR_SEMA=1).
   --dump-interface,     each file's interface hashes and dependency rows
   --dump-deps           (Sema/Incremental/Facts.k, AST/Context/DepLog.k).
   --print-incr-plan     the modules the stored rows say must be re-checked

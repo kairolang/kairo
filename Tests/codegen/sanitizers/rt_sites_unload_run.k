@@ -5,7 +5,7 @@
 // unmapped memory. glibc alone unmaps a library here: musl keeps every one.
 //
 // --- lit wiring -----------------------------------------------------------
-// REQUIRES: tsan-runtime, run-x86_64-linux-gnu
+// REQUIRES: kcc, tsan-runtime, run-x86_64-linux-gnu
 // DEFINE: %{cc} = %kcc --target=x86_64-linux-gnu -O1 -g -fsanitize=thread -Xkairo --sanitizer-runtime-dir=%sanitizer_rt
 // DEFINE: %{rt} = %S/../../../Lib/rt/panic_sites.c
 // DEFINE: %{in} = %S/../rt_checks/inputs

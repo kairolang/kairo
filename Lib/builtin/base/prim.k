@@ -1,5 +1,6 @@
 /// builtin/base/prim.k
 
+import base::c_char::*
 import base::cmp::*
 import base::hash::*
 import base::intrinsics::*
@@ -7,11 +8,12 @@ import base::text_char::*
 import base::text_float::*
 import base::text_int::*
 import builtin::Null
+import fmt::fmt_buf::FmtBuf
 import string::*
 
 /// u8..u64, i8..i64, usize, isize, f32, f64, bool, char.
 /// No Hash for floats (NaN != NaN, -0.0 == 0.0). No Default for bool.
-/// u128 and i128 have no text conversions here.
+/// f16, bf16, f80, f128, i128 and u128 convert to string only.
 
 // One buffer size for every type the macros stamp: the longest text is an
 // f64's (F64_TEXT_MAX); a 64-bit integer needs 20, a char 4. It is
@@ -23,7 +25,7 @@ priv eval TEXT_BUF: usize = 24
 // their C++ spelling with a fixed-width type, so free overloads would
 // collide. Integers write right-aligned and the others left-aligned; all come
 // back as the TextRange of the bytes written. Every text but a non-ASCII
-// char's is ASCII, so `push_str` need not count it.
+// char's is ASCII, so `push_string` need not count it.
 // `word` is `v` for an unsigned type and `v as u64` for a signed one: the
 // hash of a signed value is that of its sign-extended bits.
 priv macro prim_int_core!(T, to_text, parse, word) {
@@ -141,11 +143,11 @@ priv macro prim_hash!(T) {
 }
 
 // `append_to` formats into a stack buffer and appends it with one
-// `push_block_` (ASCII text) or one `push_str` of a borrowed view: no
+// `push_block_` (ASCII text) or one `push_string` of a borrowed view: no
 // temporary string, no allocation beyond the destination's own growth. The
 // buffer is two TEXT_BUF long and the text lies in its first half, so a
 // read of TEXT_BUF bytes from the text's first byte stays inside it.
-// `from_str` and `try_from_str` run the same core, `parse_into`, so they
+// `from_string` and `try_from_string` run the same core, `parse_into`, so they
 // accept the same texts. A core writes `err` only on failure, so each caller
 // hands it a cleared local, whose initializer is the only store on the
 // success path. The cores never read at or past `s.size()`, so a view is a
@@ -171,14 +173,14 @@ priv macro prim_text!(T) {
                 if T::ascii_text(self) {
                     out.push_block_((b + r.start) as *const u8, r.len)
                 } else {
-                    out.push_str(string::view_of_((b + r.start) as *const u8, r.len))
+                    out.push_string(string::view_of_((b + r.start) as *const u8, r.len))
                 }
             }
         }
     }
 
-    extend T impl FromStr {
-        static inline fn from_str(const s: string) -> T? {
+    extend T impl FromString {
+        static inline fn from_string(const s: string) -> T? {
             var err = ParseError { at: 0, kind: ParseErrorKind::None }
             var v   = T::parse_into(unsafe (s.data() as unsafe *const u8), s.size(), &err)
 
@@ -189,7 +191,7 @@ priv macro prim_text!(T) {
             return v
         }
 
-        static inline fn try_from_str(const s: string) panic(ParseError) -> T {
+        static inline fn try_from_string(const s: string) panic(ParseError) -> T {
             var err = ParseError { at: 0, kind: ParseErrorKind::None }
             var v   = T::parse_into(unsafe (s.data() as unsafe *const u8), s.size(), &err)
 
@@ -262,3 +264,56 @@ prim_text!(f32)
 prim_text!(f64)
 prim_text!(bool)
 prim_text!(char)
+
+// The types with no text core take their text from FmtBuf, as an f-string
+// does, each where FmtBuf has the put.
+priv macro prim_fmt_text!(T, put) {
+    extend T impl ToString {
+        inline fn op as (const self) -> string {
+            var b = FmtBuf()
+            b.put(self, 0)
+            return b.finish()
+        }
+    }
+}
+
+prim_fmt_text!(i128, put_i128)
+prim_fmt_text!(u128, put_u128)
+prim_fmt_text!(i256, put_i256)
+prim_fmt_text!(u256, put_u256)
+prim_fmt_text!(i512, put_i512)
+prim_fmt_text!(u512, put_u512)
+prim_fmt_text!(byte, put_byte)
+
+eval if defined!(__FLT16_MAX__) {
+    prim_fmt_text!(f16, put_f16)
+}
+
+eval if defined!(__SSE2__) || defined!(__aarch64__) || defined!(__arm__)
+     || defined!(__riscv) || defined!(__loongarch__) || defined!(__wasm__) {
+    prim_fmt_text!(bf16, put_bf16)
+}
+
+eval if (defined!(__x86_64__) || defined!(__i386__)) && !defined!(_MSC_VER) && !defined!(__ANDROID__) && !defined!(__KAIRO_SOFT_FLOAT__) {
+    prim_fmt_text!(f80, put_f80)
+}
+
+eval if defined!(__SIZEOF_FLOAT128__) || defined!(__wasm__) {
+    prim_fmt_text!(f128, put_f128)
+}
+
+// C's character types write their number, as an f-string does. By the names of
+// base/c_char.k: ctypes.k would be one more file in every program.
+priv macro prim_c_char_text!(T) {
+    extend T impl ToString {
+        inline fn op as (const self) -> string {
+            var b = FmtBuf()
+            b.put_i64(self as i64, 0)
+            return b.finish()
+        }
+    }
+}
+
+prim_c_char_text!(__builtin_c_wchar)
+prim_c_char_text!(__builtin_c_char16)
+prim_c_char_text!(__builtin_c_char8)

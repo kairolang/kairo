@@ -55,6 +55,7 @@ import Json::{
 }
 import JsonRpc::Transport
 import Protocol::*
+import Resolution::ModulePath::kairo_dot_ext
 import Server::ClangdBridge::*
 import Server::CodeActions::*
 import Server::Completion::*
@@ -63,6 +64,7 @@ import Server::CompletionWords::{
     Word,
 }
 import Server::Diagnostics::*
+import Server::DiskWatch::DiskWatch
 import Server::DocComments::*
 import Server::Features::*
 import Server::Formatting::*
@@ -80,6 +82,7 @@ import Server::TextUtil::*
 import Server::Tokens::*
 import Server::Workers::*
 import Support::Ascii::utf8_ceil
+import Support::FileIO::AtomicFile::now_ns
 import Support::FileIO::Path::Path
 import TextScan::{
     InterfacePlan,
@@ -89,10 +92,7 @@ import TextScan::{
     spans,
 }
 import Tuning::*
-import Workspace::CompileCommandsLoader::{
-    Project,
-    project_file_name,
-}
+import Workspace::CompileCommandsLoader::Project
 import std::io
 
 pub fn server_main(const self_path: string) -> i32 {
@@ -126,6 +126,7 @@ pub enum Session derives u8 {
 pub class Server {
     pub var t:       Transport
     pub var docs:    DocumentStore
+    pub var disk:    DiskWatch     ///< the files on disk the entries were read from
     pub var project: Project
 
     pub var entries:   [Entry]
@@ -172,6 +173,8 @@ pub class Server {
     pub var br_ov_check_ms: i64      = 0 ///< when overlay.yaml was last looked at for another process's write
     pub var br_rank:        [usize] ///< per row: how recently a source including it was reported (0: never)
     pub var br_recent:      [string] ///< C/C++ sources reported changed, most recent last (BRIDGE_RECENT_SOURCES)
+    pub var br_known:       {string} ///< every source and header the last scan read
+    pub var br_told_ms:     i64      = 0 ///< when the editor last reported one changed on disk
     pub var br_cxx_w:       [string] ///< per row: kcc's driver words for a C++ source including it ('\n'-terminated)
     pub var br_c_w:         [string] ///< per row: the same for a C source
     pub var br_src_seen:    [string] ///< per source: the headers its last scan read, '\n'-terminated
@@ -473,9 +476,8 @@ pub class Server {
             self.load_project()
             self.sweep_bridge_temps_()
             self.br_rescan = true
-            // The clangd bridge needs to hear of C/C++ sources too, and a
-            // client watches only what its own configuration lists (Kairo
-            // files): ask for them here, so every client sends them.
+            // A client watches what its own configuration lists, and none
+            // lists it all: the same files for every client.
             if self.watch_ok {
                 self.request_with(M_REGISTER_CAPABILITY, WATCH_REGISTRATION)
             }
@@ -517,8 +519,13 @@ pub class Server {
             // A buffer opened with the text its entry's last run read from
             // the disk, and indexed by that run, changes nothing the
             // compiler sees: the index answers for it as it is. Only the
-            // buffer's own syntax pass is due.
-            var oei = self.unchanged_on_disk_(i)
+            // buffer's own syntax pass is due. A file that changed since is no
+            // such one, whatever its buffer equals now: the index is of the
+            // text before.
+            var path = self.docs.docs[i].path.copy()
+            self.disk.look(path, now_ms(), false)
+            var changed = path in self.disk.found
+            var oei = if (changed) => usize::MAX else => self.unchanged_on_disk_(i)
             if oei != usize::MAX {
                 self.docs.docs[i].changed_at = self.entries[oei].idx_rev
                 self.docs.docs[i].changed_ms = now_ms()
@@ -530,10 +537,15 @@ pub class Server {
                     self.entries[oei].entry,
                 )
             } else {
-                self.touch(self.docs.docs[i].path)
+                self.touch(path)
+                // The run of the buffer is the run for the change too.
+                if changed && path.ends_with(kairo_dot_ext()) {
+                    self.mark_(path, true)
+                    self.disk.found.swap_remove(path)
+                }
             }
 
-            self.ensure_entry(self.docs.docs[i].path)
+            self.ensure_entry(path)
             return
         }
 
@@ -565,8 +577,10 @@ pub class Server {
 
                 // The disk text is the truth again: a change only when the
                 // buffer was closed with edits it never saved.
+                var since = now_ns()
                 var saved = self.unchanged_on_disk_(i) != usize::MAX
                 self.docs.close(uri)
+                self.disk.reread(path, since)
                 if !saved {
                     self.touch(path)
                 }
@@ -577,40 +591,28 @@ pub class Server {
 
         if method == M_DID_SAVE {
             var path = self.path_of(text_document_uri(const &d, params))
-            if Path::filename_of(path) == project_file_name() {
-                self.rev += 1
-                self.load_project()
-            } else if (self.docs.index_of_path(path) == usize::MAX) || is_cxx_source(path) {
+            if is_cxx_source(path) {
+                self.touch(path)
+            } else {
                 // An open buffer overrides the disk (it is the worker's
                 // overlay), so saving it changes nothing the compiler sees:
-                // its text was analysed when it was typed.
-                self.touch(path)
+                // its text was analysed when it was typed. Unless no run
+                // has found the file yet.
+                self.disk_event_(path, false)
             }
 
             return
         }
 
         if method == M_DID_CHANGE_WATCHED {
-            var c      = d.first(d.get(params, K_CHANGES))
-            var reload = false
+            var c = d.first(d.get(params, K_CHANGES))
             while c != json_none() {
-                var path = self.path_of(d.get_str(c, K_URI))
-                if Path::filename_of(path) == project_file_name() {
-                    reload = true
-                } else if Path::filename_of(path) == "compile_commands.json" {
-                    self.br_rescan = true // the bridge's list of sources
-                } else if self.docs.index_of_path(path) == usize::MAX {
-                    // An open buffer overrides the disk, so a disk change to
-                    // it changes nothing the compiler sees.
-                    self.touch(path)
-                }
+                self.disk_event_(
+                    self.path_of(d.get_str(c, K_URI)),
+                    d.get_int(c, K_TYPE) != FILE_CHANGED,
+                )
 
                 c = d.next(c)
-            }
-
-            if reload {
-                self.rev += 1
-                self.load_project()
             }
 
             return
@@ -877,6 +879,7 @@ pub class Server {
     }
 
     fn run(self) -> i32 {
+        var turn_ms = now_ms() // the last time everything below ran
         while !self.quit {
             var got = self.wait_any(self.wait_ms())
             if got {
@@ -888,8 +891,14 @@ pub class Server {
                     self.syntax_kick()
                 }
 
-                continue // drain the queue before starting anything else
+                // Drain the queue before starting anything else, unless it
+                // never empties.
+                if self.quit || ((now_ms() - turn_ms) < LOOP_TURN_MAX_MS) {
+                    continue
+                }
             }
+
+            turn_ms = now_ms()
 
             if self.t.closed {
                 break // the editor went away without `exit`
@@ -970,7 +979,7 @@ pub class Server {
 
                 // The clangd bridge: on the same debounce as a run, one
                 // header job at a time.
-                if self.br_rescan {
+                if self.br_rescan && ((now - self.br_told_ms) >= self.debounce_ms) {
                     self.bridge_scan_()
                 }
 
@@ -993,6 +1002,8 @@ pub class Server {
                     self.bridge_overlay_()
                 }
             }
+
+            self.disk_watch_()
 
             if (!self.comp_wait.is_empty()) && (self.completions_in_flight_() == 0) {
                 var m = self.comp_wait.copy()

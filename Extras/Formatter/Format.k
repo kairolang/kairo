@@ -34,6 +34,8 @@
 ffi "c++" import "Native/Types.hh"
 ffi "c++" import "vector"
 
+import API::EnvNames::EnvNames
+import API::FS::LinkFS
 import AST::ASTSupport::*
 import AST::Context::ASTContext::*
 import AST::Context::DeclContext::*
@@ -287,8 +289,9 @@ pub fn prec_right_assoc(p: i32) -> bool {
 /// Rule 4.4 / 13.1: a line starting with `k` continues the statement on the
 /// line before it, so a `;` ending that line is not redundant. The parser's
 /// own sets: the member-access family (_parse_postfix_expr), any infix
-/// operator that cannot also open a statement (_parse_expr_prec), and the
-/// keywords that continue a head or an expression.
+/// operator that cannot also open a statement (_parse_expr_prec), the
+/// keywords that continue a head or an expression, and the `{` that is the
+/// body of a head on the line before it.
 pub fn continues_statement(k: TokenKind) -> bool {
     if k == TokenKind::OpDot
         || k == TokenKind::OpArrow
@@ -301,7 +304,8 @@ pub fn continues_statement(k: TokenKind) -> bool {
         return true
     }
 
-    return k == TokenKind::KwElse
+    return k == TokenKind::OpLBrace
+        || k == TokenKind::KwElse
         || k == TokenKind::KwCatch
         || k == TokenKind::OpFatArrow
         || k == TokenKind::KwWhere
@@ -533,7 +537,8 @@ pub class Formatter {
                         break
                     }
 
-                    if t == TokenKind::TkNewLine
+                    if (t == TokenKind::TkNewLine
+                        && self._kind_at(self._sig_after(self.toks[k].end)) != TokenKind::OpLBrace)
                         || Formatter::_is_close(t)
                         || t == TokenKind::OpComma
                         || t == TokenKind::OpSemicolon
@@ -1463,15 +1468,22 @@ pub class Formatter {
     /// P::{x}` without braces names the MODULE `P/x` when that file exists,
     /// so the braces stay. Checked against the file's directory, every
     /// directory above it (the tree roots are among them), their `Lib/`, and
-    /// the -I roots: more places checked only keeps more braces.
-    priv fn _module_exists(self, const segs: string) -> bool {
-        var rel: string = ""
-        var i:   usize  = 0
-        var run: usize  = 0  // start of the segment being copied
+    /// the -I roots: more places checked only keeps more braces. A file can
+    /// also be a module by its pin, wherever it lies, so a `plain` import
+    /// (no `self::` or `module::`, which a pin never answers) asks the
+    /// compiler's resolver too, over the checkout that holds the file. The home
+    /// directory is never walked: as a checkout (dotfiles) it is no project,
+    /// and reading it whole takes unbounded time.
+    priv fn _module_exists(self, const segs: string, plain: bool) -> bool {
+        var parts: [string]
+        var rel:   string   = ""
+        var i:     usize    = 0
+        var run:   usize    = 0  // start of the segment being copied
         while i < segs.size() {
             if i + 1 < segs.size()
                 && segs.data()[i] == (':' as u8)
                 && segs.data()[i + 1] == (':' as u8) {
+                parts.push(segs[run..i].copy())
                 rel += segs[run..i]
                 rel += "/"
                 i += 2
@@ -1482,11 +1494,22 @@ pub class Formatter {
             i += 1
         }
 
+        parts.push(segs[run..].copy())
         rel += segs[run..]
 
-        var bases: [string]
-        var d               = self.file_dir.copy()
+        var bases:   [string]
+        var d                 = self.file_dir.copy()
+        var project: string   = self.file_dir.copy()
+        var home     = Path::real_path_of(LinkFS::env(EnvNames::home()))
+        var checkout = false
         while d.size() > 0 {
+            if !checkout && Path::exists_at(Path::join_str(d, ".git")) {
+                checkout = true
+                if Path::real_path_of(d.copy()) != home {
+                    project = d.copy()
+                }
+            }
+
             bases.push(d.copy())
             bases.push(Path::join_str(d, "Lib"))
             var p = Path::parent_of(d)
@@ -1508,7 +1531,13 @@ pub class Formatter {
             }
         }
 
-        return false
+        if Path::real_path_of(project.copy()) == home {
+            project = ""
+        }
+
+        var *resolver? = self.ci->imp()
+        return plain && resolver != null
+            && unwrap!(resolver)->may_name_module(parts, Path(self.file_dir), project)
     }
 
     /// The import's text as kfmt prints it (rules 5.1, 5.2, 5.5), without
@@ -1560,8 +1589,18 @@ pub class Formatter {
             return ""
         }
 
-        if self._module_exists(im.path.copy() + "::" + base) {
-            return ""
+        // an unbraced path names the longest prefix of it that is a module,
+        // so a module at any prefix past the braces' base takes over the name
+        var path = im.path.copy()
+        var rest = base.copy()
+        while rest.size() > 0 {
+            var sep = find_str(rest, "::")
+            path += "::" + rest[0..sep].copy()
+            if self._module_exists(path, im.anchor.size() == 0) {
+                return ""
+            }
+
+            rest = if (sep < rest.size()) => rest[sep + 2..].copy() else => ""
         }
 
         return it
@@ -1739,13 +1778,28 @@ pub class Formatter {
     /// Lays out the elements of the region [lo, hi), with everything between
     /// them: comments, blank lines (rule 14.1), imports, and code no element
     /// covers. `opener` is the line of the region's `{`, or 0 at file scope.
-    priv fn _list(self, lo: u32, hi: u32, opener: usize, els: *[Elem]) -> ListOut {
+    priv fn _list(self,
+                  lo:       u32,
+                  hi:       u32,
+                  opener:   usize,
+                  els:      *[Elem],
+                  head_end: u32 = 0) -> ListOut {
         self._sort(els)
 
         var r            = ListOut{}
         var es:  [Entry]
         var cur          = lo
         var done         = lo
+
+        // the comments between a header and its `{` (which ends at `lo`),
+        // ahead of the block's own; the `{` they stood above is no blank line
+        if head_end != 0 {
+            self._between(head_end, lo - 1, self._line(head_end - 1), &es, &r)
+            if !es.is_empty() {
+                var *last = &es[es.size() - 1]
+                last->last = self._line(lo - 1)
+            }
+        }
 
         for var i: usize = 0; i < els->size(); ++i {
             var el = (*els)[i]
@@ -2613,14 +2667,32 @@ pub class Formatter {
 
     /// `{ ... }`. A block written on one line holding one simple statement
     /// stays on one line while it fits (rule 8.1).
-    priv fn _block(self, b: *CompoundStmt) -> Doc {
-        return self._block_as(b, false)
+    /// Where the header that runs to the `{` at `b` ends. A comment between
+    /// the two would swallow a brace joined to it, so it moves into the
+    /// block, and the header ends at its last code token. `b` otherwise.
+    priv fn _head_end(self, b: u32) -> u32 {
+        var p = self._sig_before(b)
+        if p >= self.toks.size() {
+            return b
+        }
+
+        var e = self.toks[p].end
+        if self._line(e - 1) == self._line(b) || !self._comment_in(e, b) {
+            return b
+        }
+
+        return e
+    }
+
+    /// `head_end` is _head_end of a header's `{`; 0 for a block with none.
+    priv fn _block(self, b: *CompoundStmt, head_end: u32 = 0) -> Doc {
+        return self._block_as(b, false, head_end)
     }
 
     /// `_block`; `oneline_only` asks for the one-line forms alone (`{ }`, or
     /// `{ stmt }` as a group that fits flat or breaks), and gives nothing
     /// for a block that must break (a match arm's choice, 8.4).
-    priv fn _block_as(self, b: *CompoundStmt, oneline_only: bool) -> Doc {
+    priv fn _block_as(self, b: *CompoundStmt, oneline_only: bool, head_end: u32 = 0) -> Doc {
         var ungroup = false
         if !oneline_only {
             ungroup            = self._ungroup_next
@@ -2642,10 +2714,11 @@ pub class Formatter {
             return self._v(a, z)
         }
 
-        var lo = self.toks[o].end
-        var hi = self.toks[c].start
+        var lo   = self.toks[o].end
+        var hi   = self.toks[c].start
+        var from = if head_end == 0 => lo else => head_end
 
-        if b->body.is_empty() && !self._comment_in(lo, hi) && !self._has_sig(lo, hi) {
+        if b->body.is_empty() && !self._comment_in(from, hi) && !self._has_sig(lo, hi) {
             return Doc::text("{ }")
         }
 
@@ -2654,7 +2727,7 @@ pub class Formatter {
         if (oneline_only || !rules().blocks_always_break)
             && self._line(a) == self._line(z - 1)
             && b->body.size() == 1
-            && !self._comment_in(lo, hi)
+            && !self._comment_in(from, hi)
             && !self._is_block_stmt(b->body[0])
             && !self._macro_in(lo, hi) {
             var *s0 = b->body[0]
@@ -2691,6 +2764,7 @@ pub class Formatter {
             self._line(self.toks[o].start),
             &els,
             false,
+            head_end,
         )
 
         // read after _braced: the blocks nested in it set the flag too
@@ -2701,14 +2775,15 @@ pub class Formatter {
     /// `head` ` {` members `}`. `oneline`: a type body written on one line
     /// (7.5), which stays on one line while it fits.
     priv fn _braced(self,
-                    head:    Doc,
-                    lo:      u32,
-                    hi:      u32,
-                    opener:  usize,
-                    els:     *[Elem],
-                    oneline: bool) -> Doc {
+                    head:     Doc,
+                    lo:       u32,
+                    hi:       u32,
+                    opener:   usize,
+                    els:      *[Elem],
+                    oneline:  bool,
+                    head_end: u32    = 0) -> Doc {
         self._depth += 1
-        var l = self._list(lo, hi, opener, els)
+        var l = self._list(lo, hi, opener, els, head_end)
         self._depth -= 1
 
         var open = if head.is_empty() => Doc::text("{") else => Doc::concat2(head, Doc::text(" {"))
@@ -2747,12 +2822,13 @@ pub class Formatter {
             return Doc::nothing()
         }
 
-        var h = self._span(a, blk->range.start.raw())
+        var he = self._head_end(blk->range.start.raw())
+        var h  = self._span(a, he)
         if h.is_empty() {
-            return self._block(blk)
+            return self._block(blk, he)
         }
 
-        return Doc::concat3(h, Doc::text(" "), self._block(blk))
+        return Doc::concat3(h, Doc::text(" "), self._block(blk, he))
     }
 
     /// `kw cond {` with the condition laid out from the tree (rules 3.3,
@@ -3167,7 +3243,8 @@ pub class Formatter {
             )
         }
 
-        var head = self._span(st, self.toks[o].start)
+        var he   = self._head_end(self.toks[o].start)
+        var head = self._span(st, he)
         var *sc  = s->scrutinee
         if rules().respace_headers
             && !self._comment_in(st, self.toks[o].start)
@@ -3190,6 +3267,7 @@ pub class Formatter {
             self._line(self.toks[o].start),
             &els,
             false,
+            he,
         )
     }
 
@@ -3209,8 +3287,9 @@ pub class Formatter {
         }
 
         if pad >= 0 {
-            var one = self._block_as(unwrap!(mc->body), true)
-            var h   = self._span(st, unwrap!(mc->body)->range.start.raw())
+            var he  = self._head_end(unwrap!(mc->body)->range.start.raw())
+            var one = self._block_as(unwrap!(mc->body), true, he)
+            var h   = self._span(st, he)
             if !one.is_empty() && !h.is_empty() && !h.hard {
                 self._folded = true
                 return Doc::concat4(
@@ -3736,7 +3815,7 @@ pub class Formatter {
 
         var c0 = self._calls
         if ty != &null {
-            var te = self._type_end(ty)
+            var te = self._type_end(ty, ty->range.start.raw())
             if te <= self.toks[k].end {
                 return self._v(st, en)
             }
@@ -3819,7 +3898,7 @@ pub class Formatter {
     priv fn _fn(self, f: *FunctionDecl, st: u32, en: u32) -> Doc {
         var be = en
         if f->body_kind == FnBodyKind::Block && f->body_block != &null {
-            be = unwrap!(f->body_block)->range.start.raw()
+            be = self._head_end(unwrap!(f->body_block)->range.start.raw())
         }
 
         // `= (a) < b`: the body's range starts inside its first operand's
@@ -3831,7 +3910,7 @@ pub class Formatter {
         var hd = self._fn_head(f, st, be)
 
         if f->body_kind == FnBodyKind::Block && f->body_block != &null {
-            return Doc::concat3(hd, Doc::text(" "), self._block(unwrap!(f->body_block)))
+            return Doc::concat3(hd, Doc::text(" "), self._block(unwrap!(f->body_block), be))
         }
 
         if f->body_kind == FnBodyKind::Expr && f->body_expr != &null {
@@ -4049,19 +4128,33 @@ pub class Formatter {
     /// start of whatever follows: a `)` closing the expression around it, the
     /// next line, an initializer), so it ends at the last token before an
     /// unbalanced closer, or a newline, `=` or `;` outside brackets.
+    ///
+    /// The range of `(T)?` and of `volatile T` starts at `T`: the parens and
+    /// the qualifiers stand before it. `t` is an operand here: what stands
+    /// before them is its operator.
     priv fn _type_doc(self, t: *Type) -> Doc {
-        return self._v(t->range.start.raw(), self._type_end(t))
+        var a = t->range.start.raw()
+        var p = self._sig_before(a)
+        while self._kind_at(p) == TokenKind::OpLParen
+            || self._kind_at(p) == TokenKind::KwUnsafe
+            || self._kind_at(p) == TokenKind::KwConst
+            || self._kind_at(p) == TokenKind::KwAtomic
+            || self._kind_at(p) == TokenKind::KwVolatile {
+            a = self.toks[p].start
+            p = self._sig_before(a)
+        }
+
+        return self._v(a, self._type_end(t, a))
     }
 
-    /// Where type `t`'s text ends (see _type_doc).
-    priv fn _type_end(self, t: *Type) -> u32 {
-        var a          = t->range.start.raw()
+    /// Where the text of type `t`, which starts at `a`, ends (see _type_doc).
+    priv fn _type_end(self, t: *Type, a: u32) -> u32 {
         var b          = t->range.end.raw()
         var depth: i32 = 0
         var last       = a
         for var i = self._lb(a); i < self.toks.size(); ++i {
             var x = self.toks[i]
-            if x.start >= b {
+            if x.start >= b && depth == 0 {
                 break
             }
 
@@ -4138,10 +4231,11 @@ pub class Formatter {
             return self._v(st, en) // forward declaration
         }
 
-        var head = self._span(st, self.toks[o].start)
+        var he   = self._head_end(self.toks[o].start)
+        var head = self._span(st, he)
         var one = typebody
             && self._line(self.toks[o].start) == self._line(self.toks[c].start)
-            && !self._comment_in(self.toks[o].end, self.toks[c].start)
+            && !self._comment_in(he, self.toks[c].start)
         return self._braced(
             head,
             self.toks[o].end,
@@ -4149,6 +4243,7 @@ pub class Formatter {
             self._line(self.toks[o].start),
             els,
             one,
+            he,
         )
     }
 
@@ -5014,7 +5109,11 @@ pub class Formatter {
 
         if isa<TypeCastExpr>(e) {
             var *c = cast<TypeCastExpr>(e)
-            if c->mode != CastMode::Default || is_null_addr(c->target) {
+            // A type's range starts after its attributes and the qualifiers
+            // behind them, so such a cast is kept as written.
+            if c->mode != CastMode::Default
+                || is_null_addr(c->target)
+                || c->target->has_attribute() {
                 return self._ev(e)
             }
 
@@ -5162,7 +5261,7 @@ pub class Formatter {
             return self._ev(c)
         }
 
-        var hz   = b->range.start.raw()
+        var hz   = self._head_end(b->range.start.raw())
         var head = self._span_glued(a, hz, self._head_colons(a, hz, true))
         // a closure sits inside a statement: the block flags belong to that
         // statement's own blocks, so this one leaves them as it found them
@@ -5175,7 +5274,7 @@ pub class Formatter {
         var body = Doc::nothing()
         if self._line(a) == self._line(z - 1)
             && b->body.size() == 1
-            && !self._comment_in(lo, hi)
+            && !self._comment_in(hz, hi)
             && !self._is_block_stmt(b->body[0])
             && !self._macro_in(lo, hi) {
             var *s0 = b->body[0]
@@ -5190,7 +5289,7 @@ pub class Formatter {
                 ),
             )
         } else {
-            body = self._block(b)
+            body = self._block(b, hz)
         }
 
         self._ungroup_next = ungroup

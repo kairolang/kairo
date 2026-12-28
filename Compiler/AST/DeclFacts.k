@@ -42,6 +42,7 @@ import AST::Context::DeclContext::{
 import AST::Context::TranslationUnit::TranslationUnit
 import AST::Kind::TypeKind::TypeKind
 import AST::LangItems::{
+    LowerTargets,
     WellKnownDecls,
     WellKnownType,
     cxx_root_name,
@@ -56,6 +57,7 @@ import AST::Mixin::TemplateParams::ForeignFill
 import AST::Node::Base::{
     Decl,
     Expr,
+    Stmt,
     Type,
 }
 import AST::Node::CanonicalNodes::{
@@ -84,7 +86,14 @@ import AST::Node::PrimaryExpressions::{
     ChainExpr,
     NamedIdentExpr,
 }
-import AST::Node::Statements::StaticAssertStmt
+import AST::Node::Statements::{
+    CompoundStmt,
+    ConditionalStmt,
+    DeclStmt,
+    IndexedForStmt,
+    RangedForStmt,
+    StaticAssertStmt,
+}
 import AST::Node::Types::{
     CXXLValueRefType,
     CXXRValueRefType,
@@ -93,6 +102,7 @@ import AST::Node::Types::{
     FunctionPointerType,
     GenericParamType,
     NullableType,
+    OpaqueFFIType,
     PackExpansionType,
     PointerType,
     TupleType,
@@ -146,6 +156,53 @@ pub fn scope_decls(d: *Decl?, @inout out: [*Decl]) {
     }
 
     out.push(d)
+}
+
+/// Every declaration in `s`, an `eval if` or `eval for` of a file, a module
+/// or an extension as the parser left it, pushed on `out` in source order:
+/// each branch's, whichever one the condition takes, and those of the
+/// statements nested in a branch. Such a declaration joins its scope's
+/// dc_decls only when EvalIfFolding hoists the branch.
+pub fn eval_stmt_decls(s: *Stmt?, @inout out: [*Decl]) {
+    if s == &null {
+        return
+    }
+
+    var *ds? = dyn_cast<DeclStmt>(s)
+    if ds != &null {
+        if !is_null_addr(ds->decl) {
+            out.push(ds->decl)
+        }
+
+        return
+    }
+
+    var *b? = dyn_cast<CompoundStmt>(s)
+    if b != &null {
+        for var i: usize = 0; i < b->body.size(); ++i {
+            eval_stmt_decls(b->body[i], &out)
+        }
+
+        return
+    }
+
+    var *c? = dyn_cast<ConditionalStmt>(s)
+    if c != &null && c->is_eval {
+        eval_stmt_decls(c->then_, &out)
+        eval_stmt_decls(c->else_, &out)
+        return
+    }
+
+    var *r? = dyn_cast<RangedForStmt>(s)
+    if r != &null && r->is_eval {
+        eval_stmt_decls(r->body, &out)
+        return
+    }
+
+    var *x? = dyn_cast<IndexedForStmt>(s)
+    if x != &null && x->is_eval {
+        eval_stmt_decls(x->body, &out)
+    }
 }
 
 /// The `eval assert` that `d` carries at file scope, in a module or in a
@@ -379,6 +436,21 @@ pub fn decl_pattern(d: *Decl?) -> *Decl? {
     return if (p != &null) => (p) else => d
 }
 
+/// A value of canonical type `c` is a C++ class object: a class, struct,
+/// union or ADT enum. An enum with no payload is a C++ `enum class`, an
+/// integer that copies as cheaply as it moves.
+pub fn is_class_object(c: *Type?) -> bool {
+    if c == &null || !isa<RecordType>(c) {
+        return false
+    }
+
+    var *en? = dyn_cast_if_present<Declarations::EnumDecl>(
+        decl_pattern(cast<RecordType>(c)->decl),
+    )
+
+    return en == &null || en->is_adt
+}
+
 /// `d`'s pattern has generic parameters. A record type naming it is an
 /// instance even with no arguments: the empty pack of an all-pack type
 /// (`Seq<>`) is the registry instance, never the pattern.
@@ -551,6 +623,25 @@ pub fn decl_written_type(d: *Decl?) -> *Type? {
 /// Function, Variable, Struct, Class, Interface, Enum, Union, TypeAlias,
 /// Import.
 
+/// `d` lives in a body: a parameter, a body local, a binder, a generic
+/// parameter or a statement-scope declaration. Everything with no
+/// symbol-table home.
+pub fn decl_is_local(d: *Decl) -> bool {
+    if isa<Declarations::ParamDecl>(d) || isa<Declarations::GenericParamDecl>(d) {
+        return true
+    }
+
+    if !isa<Declarations::VariableDecl>(d) {
+        return false
+    }
+
+    var *dc? = d->semantic_dc
+    return dc == &null
+        || dc->is_function()
+        || dc->dc_kind == DeclContextKind::Block
+        || dc->dc_kind == DeclContextKind::Lambda
+}
+
 pub fn decl_is_imported(d: *Decl?) -> bool {
     if d == &null {
         return false
@@ -686,6 +777,17 @@ pub fn decl_origin_fid(d: *Decl?) -> u32 {
 
     ffi_linkage_of!(d, return, ->origin_fid)
     return 0
+}
+
+/// `d` is an imported record declared in an `extern "C"` context
+/// (FFILinkage::ffi_c_record).
+pub fn decl_is_c_record(d: *Decl?) -> bool {
+    if d == &null {
+        return false
+    }
+
+    ffi_linkage_of!(d, return, ->ffi_c_record)
+    return false
 }
 
 pub fn decl_cxx_spelling(d: *Decl?) -> string {
@@ -1317,6 +1419,14 @@ pub fn representative(d: *Decl?) -> *Decl? {
     return c
 }
 
+/// The declaration of `f` whose parameters' runtime extents count: the
+/// definition, or the first declaration of a function this build does not
+/// define. Another one may write a parameter's extent differently.
+pub fn extents_decl(f: *Declarations::FunctionDecl) -> *Declarations::FunctionDecl {
+    var *r? = dyn_cast_if_present<Declarations::FunctionDecl>(representative(f))
+    return if (r == &null || r->is_imported()) => (f) else => unwrap!(r)
+}
+
 /// `t` is lang item `k`'s record: its canonical record's decl and `k`'s
 /// are one entity. False when `k` is unbound (`--no-builtins`).
 pub fn is_lang_record(wk: *WellKnownDecls?, t: *Type?, k: WellKnownType) -> bool {
@@ -1523,6 +1633,24 @@ pub fn decl_layout(d: *Decl?) -> *ForeignLayout? {
     }
 
     return &null
+}
+
+/// Copying or destroying a value of record `d` runs code: clang's answer
+/// for an imported one, ClassLifecycle's (StructDecl::own_copy) for any
+/// other. False for a union and a plain enum, whose values are bytes.
+pub fn record_own_copy(d: *Decl?) -> bool {
+    var *l? = decl_layout(d)
+    if l != &null && l->known {
+        return !l->trivially_copyable || !l->trivial_dtor
+    }
+
+    var *cd? = dyn_cast_if_present<Declarations::ClassDecl>(d)
+    if cd != &null {
+        return cd->own_copy
+    }
+
+    var *sd? = dyn_cast_if_present<Declarations::StructDecl>(d)
+    return sd != &null && sd->own_copy
 }
 
 /// True when `f`, a field with no initializer, gets a `{}` default member
@@ -1914,17 +2042,23 @@ fn _ctorless_kairo_record(rd: *Decl?) -> bool {
         return false
     }
 
+    return !record_declares_ctor(rd)
+}
+
+/// The class or struct `rd` declares a constructor of any kind, a transfer
+/// or a deleted one included; an enum's own are none.
+pub fn record_declares_ctor(rd: *Decl?) -> bool {
     var ms = decl_methods(rd)
     for var i: usize = 0; i < ms.size(); ++i {
         var *m = ms[i]
         if !is_null_addr(m)
             && m->adt_role == Declarations::AdtRole::None
             && decl_is_ctor_of(m, rd) {
-            return false
+            return true
         }
     }
 
-    return true
+    return false
 }
 
 /// `depth` bounds the walk: a by-value cycle is TypeCycleCheck's error,
@@ -2010,6 +2144,16 @@ pub fn field_has_init(f: *Declarations::FieldDecl) -> bool {
         || f->init_fold != Declarations::FieldFold::None
 }
 
+/// `f` is the method FieldInitLowering made of an instance field's
+/// initializer, or of one element of it; false for a static field's, which
+/// takes no `self`.
+pub fn is_field_init_thunk(f: *Declarations::FunctionDecl) -> bool {
+    return f->is_implicit
+        && f->params.size() == 1
+        && f->params[0]->is_self
+        && LowerTargets::is_field_init_thunk(decl_name(f))
+}
+
 /// The Kairo enum with payloads `t` names (its pattern), else null. No
 /// variant is its default, so nothing builds one from nothing, and its
 /// backend form has no default constructor.
@@ -2078,9 +2222,21 @@ pub fn union_first_default(f: *Declarations::FieldDecl) -> bool {
         return false
     }
 
-    var *t? = f->type_
-    var *c? = if (unwrap!(t)->canonical != &null) => (unwrap!(t)->canonical) else => t
-    c = canon_unqual(c)
+    return stores_default(f->type_)
+}
+
+/// A value of type `t` with no initializer starts as a stored zero, null or
+/// first variant, and no code runs for it: a scalar, a pointer, a nullable
+/// or a plain enum.
+pub fn stores_default(t: *Type?) -> bool {
+    if t == &null {
+        return false
+    }
+
+    var *c? = canon_unqual(
+        if (t->canonical != &null) => (t->canonical) else => t,
+    )
+
     if c == &null {
         return false
     }
@@ -2576,6 +2732,41 @@ pub fn is_global_storage(v: *Declarations::VariableDecl?) -> bool {
         || dc->is_type_scope()
 }
 
+/// `d` is a global or a static: a VariableDecl outside every function
+/// body, or one declared `static` in one. Any call may write it.
+pub fn null_flow_is_global(d: *Decl?) -> bool {
+    if d == &null {
+        return false
+    }
+
+    if isa<Declarations::ParamDecl>(d) {
+        return false
+    }
+
+    if !isa<Declarations::VariableDecl>(d) {
+        return true
+    }
+
+    // A `thread` binding is Static storage with is_thread, so it lands here
+    // too: code on the same thread can write it during any call.
+    if cast<Declarations::VariableDecl>(d)->is_static() {
+        return true
+    }
+
+    // A local is never tabled, so it has no semantic context (ASTParse
+    // indexes only scopes with symbol tables); a global sits in its file's
+    // or module's.
+    var *dc? = d->semantic_dc
+    if dc == &null {
+        return false
+    }
+
+    var k = dc->dc_kind
+    return k != DeclContextKind::Function
+        && k != DeclContextKind::Lambda
+        && k != DeclContextKind::Block
+}
+
 /// `v` is a local whose fields delayed init follows from its construction
 /// to their first read (MoveCheck): no static storage, no `eval` constant.
 /// A record value it holds may leave a field unset
@@ -2615,6 +2806,31 @@ pub fn peel_ref(t: *Type?) -> *Type? {
     }
 
     return t
+}
+
+/// The raw function type `t` that is `@unwind(never)` itself or takes a
+/// function pointer that is; null for any other type.
+pub fn never_raw_fn(t: *Type?) -> *FunctionPointerType? {
+    var *f? = dyn_cast_if_present<FunctionPointerType>(canon_unqual(t))
+    if f == &null || !f->is_raw {
+        return &null
+    }
+
+    if f->is_noexcept {
+        return f
+    }
+
+    for var i: usize = 0; i < f->params.size(); ++i {
+        var *p? = dyn_cast_if_present<FunctionPointerType>(
+            canon_unqual(f->params[i]),
+        )
+
+        if p != &null && p->is_noexcept {
+            return f
+        }
+    }
+
+    return &null
 }
 
 /// The template parameter `S` when `t` is a C++ forwarding reference of
@@ -2722,7 +2938,20 @@ pub fn pack_pattern(t: *Type?) -> *Type? {
         return cast<VariadicPackType>(c)->param
     }
 
-    return if isa<GenericParamType>(c) && cast<GenericParamType>(c)->is_pack => c else => &null
+    var *g? = dyn_cast<GenericParamType>(c)
+    return if g != &null && g->is_pack && g->element_of == &null => c else => &null
+}
+
+/// The type a value of the type argument `t` has: the pack's name for one
+/// element of it (GenericParamType::element_of), which is how the loop's
+/// binding is typed, and `t` itself for any other argument.
+pub fn argument_value_type(t: *Type) -> *Type {
+    var *g? = dyn_cast<GenericParamType>(t)
+    if g == &null || g->element_of == &null {
+        return t
+    }
+
+    return unwrap!(g->element_of)
 }
 
 /// `...xs: T` with T a TYPE pack (`fn <...T> f(...xs: T)`): a C++
@@ -2737,6 +2966,96 @@ pub fn pack_pattern(t: *Type?) -> *Type? {
 /// such a parameter; Kairo spells no C++ reference.
 pub fn param_is_type_pack(p: *Declarations::ParamDecl?) -> bool {
     return param_type_pack_param(p) != &null
+}
+
+/// A value passed to `p` is only read: by value (a copy), `const`, or a
+/// C++ `const T&`. False for `@move`, a `self` that is not `const`, a
+/// pack, and a parameter with no type.
+pub fn param_only_reads(p: *Declarations::ParamDecl?) -> bool {
+    if p == &null || p->is_pack || param_is_type_pack(p) {
+        return false
+    }
+
+    if p->is_self {
+        return p->is_const
+    }
+
+    if p->mode == ParamMode::Move {
+        return false
+    }
+
+    if p->is_const {
+        return true
+    }
+
+    if p->mode != ParamMode::Value || p->type_ == &null {
+        return false
+    }
+
+    var *t = unwrap!(p->type_)
+    var *c? = canon_unqual(
+        if (t->canonical != &null) => (t->canonical) else => t,
+    )
+
+    if c == &null || isa<CXXRValueRefType>(c) {
+        return false
+    }
+
+    if isa<CXXLValueRefType>(c) {
+        var *ref = cast<CXXLValueRefType>(c)->referee
+        return !is_null_addr(ref)
+            && canon_has_const(
+                if (ref->canonical != &null) => (ref->canonical) else => ref,
+            )
+    }
+
+    return true
+}
+
+/// `t` is a C++ `T&` that is not const: what it refers to can be written.
+pub fn is_mutable_lref(t: *Type?) -> bool {
+    var *c? = canon_unqual(t)
+    return c != &null
+        && isa<CXXLValueRefType>(c)
+        && !canon_has_const(cast<CXXLValueRefType>(c)->referee)
+}
+
+/// A call of `f` may write the lvalue it is given for `p`: an `@inout`
+/// parameter, a `self` that is not `const`, a C++ `T&`, or a forwarding
+/// `T&&`, which an lvalue binds as `T&`. Any other `T&&` takes no lvalue, a
+/// Kairo pack takes copies, and a `@move` is a move, not a write. A C++ type
+/// kept as text may be a reference, so it may write.
+pub fn param_may_write(f: *Declarations::FunctionDecl?, p: *Declarations::ParamDecl?) -> bool {
+    if p == &null || param_only_reads(p) || p->mode == ParamMode::Move {
+        return false
+    }
+
+    if p->is_self {
+        return f == &null || !f->is_const()
+    }
+
+    if p->mode == ParamMode::Inout {
+        return true
+    }
+
+    if p->type_ == &null {
+        return false
+    }
+
+    var *w = unwrap!(p->type_)
+    var *t? = canon_unqual(
+        if (w->canonical != &null) => (w->canonical) else => w,
+    )
+
+    if t != &null && isa<PackExpansionType>(t) {
+        t = canon_unqual(cast<PackExpansionType>(t)->pattern)
+    }
+
+    if t == &null {
+        return false
+    }
+
+    return is_mutable_lref(t) || forwarding_param(f, t) != &null || isa<OpaqueFFIType>(t)
 }
 
 /// The pack-expanded variant of ADT `en` (`Err { e: E }...`), or null.

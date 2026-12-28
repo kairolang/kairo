@@ -1,0 +1,5 @@
+backend linux         hosted        defined!(__linux__)
+backend wasi          wasi          defined!(__wasip1__)
+backend freestanding  freestanding  else
+
+lost fs freestanding: a bare machine has no file system

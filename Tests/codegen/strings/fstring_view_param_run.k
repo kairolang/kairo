@@ -9,7 +9,7 @@ struct Pt {
 }
 
 extend Pt {
-    fn repr(self) -> string {
+    pub fn repr(const self) -> string {
         return f"({self.x}, {self.y})"
     }
 }
@@ -24,7 +24,7 @@ fn same(const s: string, const want: string) -> i32 {
 
 fn both(const a: string, const b: string) -> string {
     var out = a.copy()
-    out.push_str(b)
+    out.push_string(b)
     return out
 }
 
@@ -39,8 +39,8 @@ fn main() -> i32 {
 
     for var k: i32 = 0; k < 20; ++k {
         var want = string()
-        want.push_str("k")
-        want.push_str(if k < 10 => "0" else => "1")
+        want.push_string("k")
+        want.push_string(if k < 10 => "0" else => "1")
         r += same(f"k{k / 10}", want)
     }
 

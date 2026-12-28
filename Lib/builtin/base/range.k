@@ -8,7 +8,9 @@ import base::cmp::*
 /// `cxx::std::string_view`, `cxx::llvm::StringRef` all meet it as they are.
 /// It is how `string` takes a C++ string without the library naming one.
 pub interface ByteRange {
+    /// The first char.
     fn data(const self) -> unsafe *const __builtin_c_char
+    /// The number of bytes.
     fn size(const self) -> usize
 }
 
@@ -18,7 +20,9 @@ pub interface ByteRange {
 /// `cxx::llvm::SmallVector<T>` meet it as they are (`std::vector<bool>` has
 /// no `data()` and does not).
 pub interface <T> ElemRange {
+    /// The first element.
     fn data(const self) -> unsafe *const T
+    /// The number of elements.
     fn size(const self) -> usize
 }
 
@@ -46,9 +50,20 @@ pub struct <T> Range {
 }
 
 extend <T impl Ord> Range<T> {
-    /// `x in a..b` and `x in a..=b`: `a <= x`, and `x < b` (`x <= b` when
-    /// inclusive). Only compares, never steps, so `a..a` and a range with
-    /// `b < a` hold nothing, `a..=a` holds `a`, and `T` needs no `++`.
+    /// `x in (a..b)` and `x in (a..=b)`: `a <= x`, and `x < b` (`x <= b` when
+    /// inclusive). The parentheses are needed, since `in` binds tighter than
+    /// `..`. Only compares, never steps, so `a..a` and a range with `b < a` hold
+    /// nothing, `a..=a` holds `a`, and `T` needs no `++`.
+    ///
+    /// \example
+    /// ```kairo
+    /// import std::io::println
+    ///
+    /// fn main() {
+    ///     var x = 4
+    ///     println(f"{x in (0..4)} {x in (0..=4)}")   // false true
+    /// }
+    /// ```
     pub fn op in (const self, const x: T) -> bool {
         if !(self.begin <= x) {
             return false
@@ -64,6 +79,7 @@ extend <T impl Ord> Range<T> {
 pub interface <T> Step {
     /// Steps to the next value (prefix increment).
     fn op l++ (self) -> Self
+    /// Whether the value is `other`, the bound a range stops at.
     fn op == (const self, const other: T) -> bool
 }
 

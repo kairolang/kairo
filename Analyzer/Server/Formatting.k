@@ -20,6 +20,7 @@ ffi "c++" import "string"
 ffi "c++" import "llvm/ADT/SmallVector.h"
 ffi "c++" import "chrono"
 
+import API::EnvNames::EnvNames
 import API::FS::LinkFS
 import DocumentStore::{
     DocumentStore,
@@ -149,7 +150,9 @@ extend Server {
     }
 
     /// Formatting is kfmt's, run as the same binary a terminal would run, so
-    /// the editor and `kfmt --write` can never disagree.
+    /// the editor and `kfmt --write` can never disagree. It formats a copy of
+    /// the buffer in the scratch directory, so it is told which file the copy
+    /// stands for and which directories that file's build searches.
     fn formatting(self, d: *const JsonDoc, params: u32, const id: string) {
         // Scans the whole text: materialise the edited buffers (O(document),
         // once per request, never per keystroke).
@@ -173,40 +176,61 @@ extend Server {
 
         var src = self.scratch(kairo_dot_ext())
         var out = self.scratch(".fmt")
+        var err = self.scratch(".err")
         LinkFS::write(src, self.docs.docs[i].text)
 
         var argv: [string]
         argv.push(kfmt.copy())
         argv.push("--stdout")
         argv.push(src.copy())
-        var rc = self.run_and_wait(argv, out)
+
+        // a buffer that was never saved stands for no file
+        var path: string = ""
+        if text_document_uri(d, params).starts_with("file://") {
+            path = self.docs.docs[i].path.copy()
+            var dirs = self.search_dirs(path)
+            for *dir in dirs {
+                argv.push("-I")
+                argv.push(dir->copy())
+            }
+        }
+
+        // in kals's own environment only while the child takes its copy
+        LinkFS::set_env(EnvNames::kfmt_source_path(), path)
+        var rc = self.run_and_wait(argv, out, err)
+        LinkFS::set_env(EnvNames::kfmt_source_path(), "")
 
         var text: string = ""
+        var said: string = ""
         var read         = LinkFS::read(out, &text)
+        LinkFS::read(err, &said)
         Path::remove_file(src)
         Path::remove_file(out)
+        Path::remove_file(err)
 
         if (rc != 0) || (!read) {
             // kfmt refuses a file that does not parse, and says where: its
-            // first line is the reason, with the scratch name taken out.
-            var why_end: usize = 0
-            while (why_end < text.size())
-                && (text.data()[why_end] != ('\n' as u8))
-                && (why_end < 300) {
+            // first line is the reason, taken from after the scratch name.
+            var from = find_from(said, src, 0)
+            from = if (from < said.size()) => from + src.size() else => 0
+
+            var why_end = from
+            while (why_end < said.size())
+                && (said.data()[why_end] != ('\n' as u8))
+                && (why_end < from + 300) {
                 why_end += 1
             }
 
             // Never cut inside a multibyte character.
-            while (why_end > 0)
-                && (why_end < text.size())
-                && ((text.data()[why_end] & 0xC0) == 0x80) {
+            while (why_end > from)
+                && (why_end < said.size())
+                && ((said.data()[why_end] & 0xC0) == 0x80) {
                 why_end -= 1
             }
 
-            var why: string = text[0..why_end].copy()
-
-            if why.starts_with(src) {
-                why = why[src.size()..].copy()
+            var why: string = said[from..why_end].copy()
+            if from == 0 && !why.is_empty() {
+                why = ": " + why
             }
 
             self.say(

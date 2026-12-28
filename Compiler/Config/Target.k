@@ -224,6 +224,32 @@ pub class TargetOptions {
     /// (LangOptions::cxx_exceptions). A bare-metal triple has none.
     pub var has_os: bool = true
 
+    /// The bytes of the widest atomic operation the target does without a
+    /// lock (widest_atomic_of). Only `atomic T` reads it.
+    pub var widest_atomic: u64 = 8
+
+    /// widest_atomic of the architecture `arch`, a triple's first component.
+    /// A table and not a question to the backend: a type-check alone and the
+    /// language server need the same answer, and neither starts it.
+    pub static fn widest_atomic_of(const arch: string) -> u64 {
+        // No exclusive load and store at all.
+        if arch.starts_with("thumbv6m") || arch.starts_with("armv6m") {
+            return 0
+        }
+
+        // One 32-bit register at a time: no pair instruction.
+        for m in [
+            "riscv32", "thumbv7m", "armv7m", "thumbv7em", "armv7em",
+            "thumbv8m", "armv8m", "thumbv8.1m", "armv8.1m",
+        ] {
+            if arch.starts_with(m) {
+                return 4
+            }
+        }
+
+        return 8
+    }
+
     /// The resolved triple names no OS: a bare-metal target, whatever the
     /// flags say. False until the triple is resolved.
     pub fn no_os(const self) -> bool {

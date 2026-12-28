@@ -58,12 +58,12 @@ import API::Text::LinkText
 import std::c_char
 
 pub struct LLDRun {
-    var ret:          i32    = 1
-    var in_process:   bool   = true
-    var poisoned_now: bool   = false ///< this run latched the poison flag
-    var stdout_text:  string
-    var stderr_text:  string
-    var spawn_error:  string         ///< set only when nothing ran
+    pub var ret:          i32    = 1
+    var     in_process:   bool   = true
+    var     poisoned_now: bool   = false ///< this run latched the poison flag
+    pub var stdout_text:  string
+    pub var stderr_text:  string
+    pub var spawn_error:  string         ///< set only when nothing ran
 }
 
 pub class LLDRunner {
@@ -114,7 +114,32 @@ pub class LLDRunner {
             || argv0 == "wasm-component-ld"
     }
 
-    static fn flavor_of(const argv0: string) -> string {
+    /// kld's own word, right after its flavor: Link::run_lld compares the
+    /// objects of this link, so kld does not.
+    pub static fn compared_word() -> string {
+        return "--kairo-abi-compared"
+    }
+
+    /// lld's name for the flavor `word`, a value of -flavor or the name kld runs
+    /// under; "" for one that lld does not know.
+    pub static fn argv0_of(const word: string) -> string {
+        var w = word.to_ascii_lower()
+        if w in ["gnu", "ld", "ld.lld"] {
+            return "ld.lld"
+        }
+
+        if w in ["darwin", "ld64", "ld64.lld"] {
+            return "ld64.lld"
+        }
+
+        if w in ["link", "lld-link"] {
+            return "lld-link"
+        }
+
+        return if (w in ["wasm", "ld-wasm", "wasm-ld"]) => ("wasm-ld") else => ""
+    }
+
+    pub static fn flavor_of(const argv0: string) -> string {
         // wasm-component-ld takes wasm-ld's flags and response files
         if LLDRunner::is_wrapper(argv0) {
             return "wasm"
@@ -133,6 +158,33 @@ pub class LLDRunner {
         }
 
         return "gnu"
+    }
+
+    /// `words` with each response file among them replaced by its words, as the
+    /// lld named `argv0` reads it. A file it cannot read keeps its word.
+    pub static fn read_words(const argv0: string, const words: [string]) -> [string] {
+        // pointers into keep's bytes, which outlives them
+        var keep:  [CString]
+        var cargv: llvm::SmallVector<kairo::std::ConstPtr<c_char>, 8>
+        for var i: usize = 0; i < words.size(); ++i {
+            keep.push(words[i].c_str())
+            cargv.push_back(keep[i])
+        }
+
+        var name = argv0.c_str()
+        var read = kld_words(words.size() as i32, cargv.data(), 0, name)
+
+        var out: [string]
+        for var i: usize = 0; i < read.size(); ++i {
+            out.push(
+                string::from_bytes_unchecked(
+                    unsafe ((read[i].data() as unsafe *const u8) as *const u8),
+                    read[i].size(),
+                ),
+            )
+        }
+
+        return out
     }
 
     /// # in process
@@ -157,7 +209,7 @@ pub class LLDRunner {
         // of a view's: lld keeps them for the whole link, and both outlive it.
         // Indexed, not `for a in`: a by-value loop variable would hand lld a
         // pointer into a copy that dies at the end of each iteration.
-        var keep:  [CStr]
+        var keep:  [CString]
         var cargv: llvm::SmallVector<kairo::std::ConstPtr<c_char>, 8>
         cargv.reserve(argv.size())
         for var i: usize = 0; i < argv.size(); ++i {
@@ -181,12 +233,12 @@ pub class LLDRunner {
         err_os.flush()
 
         res.ret = r.retCode
-        res.stdout_text = string(
+        res.stdout_text = string::from_bytes_unchecked(
             unsafe ((out_buf.data() as unsafe *const u8) as *const u8),
             out_buf.size(),
         )
 
-        res.stderr_text = string(
+        res.stderr_text = string::from_bytes_unchecked(
             unsafe ((err_buf.data() as unsafe *const u8) as *const u8),
             err_buf.size(),
         )
@@ -246,6 +298,7 @@ pub class LLDRunner {
         if !wrapper {
             args.push("-flavor")
             args.push(flavor.copy())
+            args.push(LLDRunner::compared_word())
         }
 
         for *a in rest {
@@ -270,13 +323,14 @@ pub class LLDRunner {
             if !wrapper {
                 args.push("-flavor")
                 args.push(flavor.copy())
+                args.push(LLDRunner::compared_word())
             }
 
             // quote_rsp escapes backslashes GNU-style. lld-link defaults to
             // Windows tokenization, which would keep both of them. lld's
             // MinGW driver has no --rsp-quoting and rejects it; it reads a
             // response file GNU-style on every host but Windows.
-            var mingw = flavor == "gnu" && LLDRunner::_names_pe_emulation(rest)
+            var mingw = flavor == "gnu" && LLDRunner::names_pe_emulation(rest)
             if (flavor == "gnu" && !mingw) || flavor == "wasm" || flavor == "link" {
                 args.push("--rsp-quoting=posix")
             }
@@ -306,7 +360,7 @@ pub class LLDRunner {
 
     /// True when a GNU-flavor argv names a PE emulation: lld then hands the
     /// link to its MinGW driver (lld's isPETargetName).
-    priv static fn _names_pe_emulation(const args: [string]) -> bool {
+    static fn names_pe_emulation(const args: [string]) -> bool {
         for var i: usize = 0; (i + 1) < args.size(); ++i {
             if args[i] == "-m" {
                 var e = args[i + 1].copy()

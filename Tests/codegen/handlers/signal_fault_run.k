@@ -41,7 +41,7 @@ fn main(argc: i32) -> i32 {
         }
     } else if argc == 3 {
         unsafe {
-            raise(SIGNAL::SIGFPE as i32)
+            raise(SignalNumber::SIGFPE as i32)
         }
     } else if argc == 4 {
         return deep(argc)

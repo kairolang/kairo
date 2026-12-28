@@ -1,0 +1,62 @@
+name: Spec page
+
+# The compiler specification as one HTML file (Scripts/gen_spec_html.py), kept as the
+# `compiler-spec` artifact. The same file goes to GitHub Pages only when the repository
+# variable SPEC_PAGES is `true`, Pages has to be enabled for the repository first.
+on:
+  push:
+    branches: [main, "release/**"]
+    paths:
+      - Compiler/Spec/**
+      - Scripts/gen_spec_html.py
+      - .github/workflows/spec-html.yml
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Merge the spec into one page
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      # the runner's system Python refuses pip installs, this one takes them
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install markdown-it-py
+        run: python -m pip install --quiet markdown-it-py==4.0.0
+      - name: Build the page
+        run: python Scripts/gen_spec_html.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: compiler-spec
+          path: build/spec/kairo-spec.html
+          if-no-files-found: error
+      - name: Lay the page out as a site
+        if: vars.SPEC_PAGES == 'true'
+        run: mkdir site && cp build/spec/kairo-spec.html site/index.html
+      - uses: actions/upload-pages-artifact@v3
+        if: vars.SPEC_PAGES == 'true'
+        with:
+          path: site
+
+  pages:
+    name: Publish to GitHub Pages
+    needs: build
+    if: vars.SPEC_PAGES == 'true'
+    runs-on: ubuntu-24.04
+    permissions:
+      pages: write
+      id-token: write
+    # one deploy at a time, Pages refuses a second one
+    concurrency:
+      group: pages
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - id: deploy
+        uses: actions/deploy-pages@v4

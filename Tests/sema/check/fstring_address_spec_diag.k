@@ -7,7 +7,7 @@ class Bare {
 
 struct WithOpAs {
     var n: i32
-    fn op as(self) -> string {
+    fn op as(const self) -> string {
         return "opas"
     }
 }

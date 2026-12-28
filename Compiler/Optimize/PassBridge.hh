@@ -38,6 +38,7 @@
 #include <llvm/IR/PassManager.h>
 #include <llvm/Passes/OptimizationLevel.h>
 #include <llvm/Passes/PassBuilder.h>
+#include <llvm/Support/CommandLine.h>
 #include <llvm/Transforms/Utils/ModuleUtils.h>
 
 #include <cstdint>
@@ -303,6 +304,23 @@ inline bool kairo_init_order(llvm::Module *M, std::uint32_t library_priority, ll
     if (M->getTargetTriple().isOSBinFormatMachO())
         changed |= kairo_macho_init_table(M);
     return changed;
+}
+
+/// Turns on the option LLVM's arm64 backend follows `nonlazybind` under on
+/// Mach-O. As its default, so a later parse of -mllvm words keeps it; a word
+/// of the user's that names it was parsed before any pass ran, and stands.
+/// Once: codegen threads call this side by side, and each reads the option
+/// only after its own call returned.
+inline void kairo_macho_got_calls() {
+    static const bool Set = [] {
+        auto &All = llvm::cl::getRegisteredOptions();
+        auto It = All.find("aarch64-macho-enable-nonlazybind");
+        if (It == All.end() || It->second->getNumOccurrences() != 0)
+            return false;
+        static_cast<llvm::cl::opt<bool> *>(It->second)->setInitialValue(true);
+        return true;
+    }();
+    (void)Set;
 }
 
 /// A registry entry's run function (KairoPassInfo::run).

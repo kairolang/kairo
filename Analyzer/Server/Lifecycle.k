@@ -56,6 +56,7 @@ import Server::TextUtil::*
 import Server::Tokens::*
 import Server::Workers::*
 import Support::FileIO::AtomicFile::{
+    now_ns,
     sweep_leftover_temps_tree,
     sweep_temps_of,
 }
@@ -75,7 +76,6 @@ import Workspace::CompileCommandsLoader::{
 import std::io
 
 extend Server {
-    /// (Re)reads the project file and rebuilds the entry list from it.
     /// Removes the temporaries a publish left when its process died between
     /// the write and the rename. Only files older than ten minutes go: a
     /// publish of one file takes well under a second, so anything that old
@@ -102,9 +102,16 @@ extend Server {
         }
     }
 
+    /// (Re)reads the project file and rebuilds the entry list from it.
     fn load_project(self) {
         self.memo_drop_()
+        var since = now_ns()
         self.project.load(self.root)
+        self.disk.stale = true
+        for const p in self.project_inputs_() {
+            self.disk.seek(p, since, now_ms())
+        }
+
         if !self.project.error.is_empty() {
             self.show(MSG_WARNING, self.project.error)
         }

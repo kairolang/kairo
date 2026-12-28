@@ -1,25 +1,15 @@
 # Member lookup
 
-Document identifier: KS-TYP-0008
-
-Issue: 1.0-w01
-
-Date: 2026-12-23
-
-Quality state: draft
-
-Visibility: public
-
-Applicability: kairo 0.3.5 to 0.3.5, all targets
-
-Supersedes: none
-
-Author: D. Kartik,
-
-Kind: language
-
-Page code: MEMBER
-
+Document identifier: KS-TYP-0008  
+Issue: 1.0-w01  
+Date: 2026-12-23  
+Quality state: draft  
+Visibility: public  
+Applicability: kairo 0.3.5 to 0.3.5, all targets  
+Supersedes: none  
+Author: D. Kartik,  
+Kind: language  
+Page code: MEMBER  
 Status: partly implemented (kairo 0.3.5).
 
 ## 2 Scope
@@ -57,9 +47,9 @@ MEMBER-3 The lookup finds the members of an anonymous struct or union of an impo
 
 MEMBER-4 An extension of the primary, such as `extend <T> Vec<T>`, contributes to each implicit instance, such as `Vec<i32>`.
 
-MEMBER-5 An extension of the primary does not contribute to an explicit specialisation. A name that only such an extension declares is `R025E` on the specialisation.
+MEMBER-5 An extension of the primary does not contribute to an explicit specialization. A name that only such an extension declares is `R025E` on the specialization.
 
-MEMBER-6 An implicit instance has the names of the primary, or of the partial specialisation that is selected for it (see KS-GEN-0002 1.0-w01 3.2.5).
+MEMBER-6 An implicit instance has the names of the primary, or of the partial specialization that is selected for it (see KS-GEN-0002 1.0-w01 3.2.5).
 
 MEMBER-7 The lookup visits every base once, virtual or not.
 
@@ -218,7 +208,7 @@ MEMBER-58 On a const array, a mutating member is the `R025E` of the const slice.
 
 MEMBER-59 A name that nothing declares is `R025E` with no such note.
 
-#### 3.1.6 The `copy` fallback
+#### 3.1.6 The copy fallback
 
 MEMBER-60 A lookup of `copy` on a COPY type that declares no `copy` finds the requirement of the Copyable lang item (see KS-GEN-0003 1.0-w01 3.1.2).
 

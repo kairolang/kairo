@@ -1,0 +1,9 @@
+# Tests/sema/incremental/replay_create_added.k, over inputs/plan in s/: no
+# file of the project writes @create, so the first one that does needs a file
+# of the builtin library the graph does not hold.
+step create_added
+replace s/util.k:::return y * 3:::var *p = @create i32(y)\n    var r = *p * 3\n    @destroy p\n    return r
+step body_after
+replace s/util.k:::var r = *p * 3:::var r = 3 * *p
+step create_removed
+replace s/util.k:::var *p = @create i32(y)\n    var r = 3 * *p\n    @destroy p\n    return r:::return y * 3

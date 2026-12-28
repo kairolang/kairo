@@ -14,7 +14,10 @@
 ///     an error here, before typing, so no later pass meets a pack in a
 ///     position it cannot render:
 ///
-///       a field, variable, return or plain parameter typed by a bare pack
+///       a field, variable, return or plain parameter typed by a bare pack;
+///         in the body of `for x in xs` the pack `T` of `...xs: T` is the
+///         type of the one argument the body runs for, so a variable there
+///         may have it
 ///       a pack named, unexpanded, inside a type argument list (`Box<T>`)
 ///       a pattern over a pack (`Box<T>...`, `...xs: Box<T>`): only a bare
 ///         pack expands, so this one is "not yet supported"
@@ -37,6 +40,7 @@
 ///   Errors: SC203E (a type pack where one type is needed), SC204E (a mode on a pack), SC205E (pack-expanded
 ///   variant rules), SC206E (a pack expansion in the wrong place), SC207E (a pack of different types),
 ///   SC116E (a pattern over a pack; T asks this one while it resolves an expansion or a pack parameter's type).
+///   Warning: SC514W (a loop over a type pack not marked `eval`; the libraries are not reported).
 ///
 ///   Phase: CHECK, before ExprTyper: it reads only resolved names and
 ///   types (N and T), and typing a pack where it means nothing would only
@@ -55,6 +59,10 @@ import AST::DeclFacts::{
     decl_generic_params,
     param_is_type_pack,
 }
+import AST::ExprFacts::{
+    strip_parens,
+    typeof_side,
+}
 import AST::LangItems::LangAttrs
 import AST::Node::Base::{
     Decl,
@@ -64,7 +72,6 @@ import AST::Node::Base::{
 import AST::Node::CanonicalNodes::canon_unqual
 import AST::Node::Casting::{
     cast,
-    dyn_cast,
     dyn_cast_if_present,
     isa,
 }
@@ -73,12 +80,15 @@ import AST::Node::Declarations::{
     EnumVariantDecl,
     FieldDecl,
     FunctionDecl,
+    GenericParamDecl,
     ParamDecl,
     VariableDecl,
 }
 import AST::Node::Expressions::{
+    BinaryOperatorExpr,
     CallExpr,
     PackExpansionExpr,
+    TypeOfExpr,
 }
 import AST::Node::PrimaryExpressions::NamedIdentExpr
 import AST::Node::Statements::RangedForStmt
@@ -95,6 +105,7 @@ import AST::Visitor::RecursiveASTVisitor::{
 import Diagnostic::Code::DiagCode
 import Diagnostic::Registry::DiagID
 import Location::SourceRange::SourceRange
+import Sema::Resolve::NameLookup::NameLookup
 import Sema::SemaContext::SemaContext
 import Sema::Type::TypeUtil::TypeUtil
 import Support::NullAddr::is_null_addr
@@ -103,8 +114,21 @@ import Support::NullAddr::is_null_addr
 /// expanding it; an expansion's pattern is not looked into.
 pub class BarePackFinder derives RecursiveASTVisitor<BarePackFinder> {
     pub var found: *Type? = null
+    /// The packs whose `for x in xs` bodies are open around the type: each
+    /// is one argument's type there.
+    pub var open: [*Type]
 
     fn BarePackFinder(self) { }
+
+    /// `n` is a type pack's name, not expanded.
+    priv static fn _is_pack(n: *Type) -> bool {
+        if is_null_addr(n) || isa<PackExpansionType>(n) || isa<VariadicPackType>(n) {
+            return false
+        }
+
+        var *c? = canon_unqual(n->canonical)
+        return c != &null && isa<GenericParamType>(c) && cast<GenericParamType>(c)->is_pack
+    }
 
     fn visit_type(self, n: *Type) -> bool {
         if is_null_addr(n) || self.found != &null {
@@ -115,14 +139,20 @@ pub class BarePackFinder derives RecursiveASTVisitor<BarePackFinder> {
             return false
         }
 
-        var *c? = canon_unqual(n->canonical)
-        if c != &null && isa<GenericParamType>(c) && cast<GenericParamType>(c)->is_pack {
-            self.found = n
-            self.stop  = true
-            return false
+        if !BarePackFinder::_is_pack(n) {
+            return true
         }
 
-        return true
+        var *c = unwrap!(canon_unqual(n->canonical))
+        for var i: usize = 0; i < self.open.size(); ++i {
+            if self.open[i] == c {
+                return true
+            }
+        }
+
+        self.found = n
+        self.stop  = true
+        return false
     }
 }
 
@@ -136,6 +166,8 @@ pub class PackChecking derives RecursiveASTVisitor<PackChecking> {
     /// Inside an enum variant's payload: its fields are judged by the enum
     /// rules, not as fields.
     priv var _in_variant: bool = false
+    /// BarePackFinder::open for a variable's type.
+    priv var _open: [*Type]
 
     fn PackChecking(self, sc: *SemaContext) {
         self.sc  = sc
@@ -153,12 +185,16 @@ pub class PackChecking derives RecursiveASTVisitor<PackChecking> {
 
     /// # types in declarations
 
-    priv fn _bare(self, t: *Type?) -> *Type? {
+    priv fn _bare(self, t: *Type?, one: bool = false) -> *Type? {
         if t == &null {
             return &null
         }
 
         var f = BarePackFinder()
+        for var i: usize = 0; one && i < self._open.size(); ++i {
+            f.open.push(self._open[i])
+        }
+
         f.dispatch_type(t)
         return f.found
     }
@@ -174,9 +210,14 @@ pub class PackChecking derives RecursiveASTVisitor<PackChecking> {
     }
 
     /// A bare pack in a declaration's written type `t`; `what` names the
-    /// position ("a field", "a return type", ...).
-    priv fn _check_type(self, t: *Type?, const what: string, owner: *Decl?) -> bool {
-        var *b? = self._bare(t)
+    /// position ("a field", "a return type", ...). `one`: the position may
+    /// name the type of the argument an open pack loop is on.
+    priv fn _check_type(self,
+                        t:          *Type?,
+                        const what: string,
+                        owner:      *Decl?,
+                        one:        bool = false) -> bool {
+        var *b? = self._bare(t, one)
         if b == &null {
             return true
         }
@@ -249,7 +290,7 @@ pub class PackChecking derives RecursiveASTVisitor<PackChecking> {
 
     fn traverse_variable_decl(self, n: *VariableDecl) -> *VariableDecl {
         if !is_null_addr(n) && n->type_ != &null && unwrap!(n->type_)->range.is_valid() {
-            self._check_type(n->type_, "a variable", n)
+            self._check_type(n->type_, "a variable", n, true)
         }
 
         return RecursiveASTVisitor<PackChecking>::traverse_variable_decl(
@@ -289,10 +330,21 @@ pub class PackChecking derives RecursiveASTVisitor<PackChecking> {
             }
         }
 
-        return RecursiveASTVisitor<PackChecking>::traverse_function_decl(
+        // A function declared in a loop's body is one function, not one per
+        // argument.
+        var held: [*Type]
+        for var i: usize = 0; i < self._open.size(); ++i {
+            held.push(self._open[i])
+        }
+
+        self._open.clear()
+        var *out = RecursiveASTVisitor<PackChecking>::traverse_function_decl(
             self,
             n,
         )
+
+        self._open = held
+        return out
     }
 
     /// `@inout ...xs: T` / `@move ...xs: T`: a passing mode on a pack has no
@@ -562,7 +614,7 @@ pub class PackChecking derives RecursiveASTVisitor<PackChecking> {
         var ok_pos = self._arg_ok == here
         self._arg_ok = &null
         var *opnd = n->operand
-        var *pk? = if (!is_null_addr(opnd)) => (self._type_pack_param(opnd)) else => &null
+        var *pk? = if (!is_null_addr(opnd)) => (self._tu.type_pack_ref(opnd)) else => &null
         if !ok_pos {
             var d = self.sc->diag->report(
                 DiagID::SC206E,
@@ -600,15 +652,42 @@ pub class PackChecking derives RecursiveASTVisitor<PackChecking> {
         return n // the operand is the pack's own name: nothing more to check.
     }
 
+    /// `for x in xs` over a type pack has one copy of its body per argument,
+    /// made at compile time, which its header has to say.
+    priv fn _warn_plain_for(self, n: *RangedForStmt, pk: *ParamDecl) {
+        var nm = self._tu.param_name(pk)
+        var d = self.sc->diag->report(
+            DiagID::SC514W,
+            n->range.start,
+            f"the arguments of '{nm}' have different types, so this loop is unrolled at compile time; write 'eval for'",
+        )
+
+        d.first(SourceRange::from_bounds(n->range.start, 3 as u32))
+        d.note(
+            DiagCode(DiagID::SC514N),
+            pk->range.start,
+            "declared as a pack here",
+        )->child_first(pk->range)
+        d.insert(n->range.start, "eval ", "mark the loop 'eval'")
+        d.emit()
+    }
+
     fn traverse_ranged_for_stmt(self, n: *RangedForStmt) -> *RangedForStmt {
         if is_null_addr(n) {
             return n
         }
 
         // `for x in xs`: the pack is iterated, once per element.
-        if n->iterable != &null && self._type_pack_param(n->iterable) != &null {
+        var *pk? = self._tu.type_pack_ref(n->iterable)
+        if pk != &null {
+            if !n->is_eval && !self.sc->in_library() {
+                self._warn_plain_for(n, unwrap!(pk))
+            }
+
             if !is_null_addr(n->body) {
+                self._open.push(unwrap!(canon_unqual(unwrap!(pk->type_)->canonical)))
                 self.dyn()->traverse_block(n->body)
+                self._open.pop()
             }
 
             return n
@@ -618,6 +697,64 @@ pub class PackChecking derives RecursiveASTVisitor<PackChecking> {
             self,
             n,
         )
+    }
+
+    /// `T == i32` outside a loop over `T`'s arguments: a pack is no one type
+    /// to compare.
+    fn visit_binary_operator_expr(self, n: *BinaryOperatorExpr) -> bool {
+        if !self._tu.compares_types(n) {
+            return true
+        }
+
+        return self._compared_side(n, n->lhs) && self._compared_side(n, n->rhs)
+    }
+
+    /// False, `n` reported and poisoned, when its side `side` names a pack
+    /// that no open loop is on.
+    priv fn _compared_side(self, n: *BinaryOperatorExpr, side: *Expr?) -> bool {
+        var *e?  = typeof_side(side)
+        var *to? = dyn_cast_if_present<TypeOfExpr>(e)
+        if to != &null {
+            e = strip_parens(to->operand)
+        }
+
+        var *id? = dyn_cast_if_present<NamedIdentExpr>(e)
+        if id == &null {
+            return true
+        }
+
+        var *gp? = dyn_cast_if_present<GenericParamDecl>(id->resolved_decl)
+        if gp == &null || !gp->is_pack || gp->is_const_param || gp->owner == &null {
+            return true
+        }
+
+        var *t? = self.sc->types->generic_param(
+            NameLookup::representative(gp->owner),
+            gp->index,
+            true,
+        )
+
+        for var i: usize = 0; i < self._open.size(); ++i {
+            if self._open[i] == t {
+                return true
+            }
+        }
+
+        var nm = self._tu.decl_name(gp)
+        var d = self.sc->diag->report(
+            DiagID::SC203E,
+            id->range.start,
+            f"'{nm}' is a type pack and stands for several types; it cannot be compared with one type",
+        )
+
+        d.first(
+            id->range,
+            "compare it in a loop over the pack, where it is one argument's type",
+        )
+
+        d.emit()
+        n->poison()
+        return false
     }
 
     fn visit_named_ident_expr(self, n: *NamedIdentExpr) -> bool {
@@ -641,19 +778,5 @@ pub class PackChecking derives RecursiveASTVisitor<PackChecking> {
         d.emit()
         n->poison()
         return true
-    }
-
-    /// `e` names a type pack parameter, or null.
-    priv fn _type_pack_param(self, e: *Expr?) -> *ParamDecl? {
-        var *u? = self._tu.strip_parens(e)
-        if u == &null || !isa<NamedIdentExpr>(u) {
-            return &null
-        }
-
-        var *p? = dyn_cast_if_present<ParamDecl>(
-            cast<NamedIdentExpr>(u)->resolved_decl,
-        )
-
-        return if (param_is_type_pack(p)) => (p) else => &null
     }
 }

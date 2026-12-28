@@ -114,8 +114,10 @@ import AST::DeclFacts::{
     decl_is_ctor,
     param_is_type_pack,
 }
+import AST::ExprFacts::callee_binds_receiver
 import AST::LangItems::{
     LowerTargets,
+    PreambleHelper,
     WellKnownType,
 }
 import AST::Mixin::Annotation::VisibilityKind
@@ -131,17 +133,21 @@ import AST::Node::Casting::{
     dyn_cast,
     dyn_cast_if_present,
     isa,
+    isa_and_present,
 }
 import AST::Node::Declarations::{
     CxxDefaultKind,
+    FieldDecl,
     FunctionDecl,
     ParamDecl,
 }
 import AST::Node::Expressions::{
     CallExpr,
+    CastMode,
     ListLiteralExpr,
     ListStorage,
     NamedArgExpr,
+    NamedInitializerExpr,
     ParenExpr,
     StmtExpr,
 }
@@ -156,13 +162,18 @@ import AST::Node::Statements::{
     ExpressionStmt,
     ReturnStmt,
 }
-import AST::Node::Types::GenericParamType
+import AST::Node::Types::{
+    FunctionPointerType,
+    GenericParamType,
+    strip_nullables,
+}
 import AST::VisibilityFacts::pin_stem
 import AST::Visitor::ASTWriter::{
     ASTWriter,
     ListBuilder,
 }
 import Location::FullSourceLocation::FullSourceLocation
+import Sema::Check::BaseInit::base_init_ctor_of
 import Sema::Lower::LowerStep::LowerStep
 import Sema::Lower::LowerSynth::LowerSynth
 import Sema::Lower::Sequence::{
@@ -205,6 +216,21 @@ pub class PlanSlot {
     pub var index: usize       = 0
     pub var len:   usize       = 0
     fn PlanSlot(self) { }
+}
+
+/// `a` is a raw function and `declared` is a bare `T` or `T?` of the callee's:
+/// what `T` is at the use decides whether a `fn` value is made of it.
+fn _open_fn_value(a: *Expr?, declared: *Type?) -> bool {
+    if a == &null || declared == &null || declared->canonical == &null {
+        return false
+    }
+
+    var *h? = dyn_cast_if_present<FunctionPointerType>(canon_unqual(a->type_))
+    return h != &null
+        && h->is_raw
+        && isa_and_present<GenericParamType>(
+            canon_unqual(strip_nullables(canon_unqual(declared->canonical))),
+        )
 }
 
 pub class CallLowering derives ASTWriter<CallLowering> {
@@ -594,13 +620,21 @@ pub class CallLowering derives ASTWriter<CallLowering> {
 
         var *f? = self._callee(n)
         if n->arg_map.size() == 0 {
-            if f != &null && !n->is_instantiation_dependent() {
-                if self._check_positional(n, f) {
-                    return self._rewrite(n, f)
-                }
+            if f == &null {
+                return out
             }
 
+            if !n->is_instantiation_dependent() && self._check_positional(n, f) {
+                out = self._rewrite(n, f)
+            }
+
+            self._fn_args(n, f)
             return out
+        }
+
+        // A helper's arguments, in the order written (AtomicLowering::_method_call).
+        if n->helper_call != PreambleHelper::None {
+            return self._rewrite(n, &null)
         }
 
         if f == &null {
@@ -609,7 +643,79 @@ pub class CallLowering derives ASTWriter<CallLowering> {
             )
         }
 
-        return self._rewrite(n, f)
+        out = self._rewrite(n, f)
+        self._fn_args(n, f)
+        return out
+    }
+
+    /// `Slot<fn(i32) -> i32> { v: twice }`: a field takes a function as a
+    /// parameter does (_fn_value).
+    fn transform_named_initializer_expr(self, n: *NamedInitializerExpr) -> *Expr {
+        var *out = ASTWriter<CallLowering>::transform_named_initializer_expr(
+            self,
+            n,
+        )
+
+        for var i: usize = 0; i < n->fields.size(); ++i {
+            var *fi  = n->fields.get(i)
+            var *fd? = dyn_cast_if_present<FieldDecl>(fi->field_decl)
+            if fi->value == &null || fd == &null || !_open_fn_value(fi->value, fd->type_) {
+                continue
+            }
+
+            var sub = Substitution(self.sc)
+            sub.bind_from_record(canon_unqual(n->type_))
+            fi->value = self._fn_value(
+                unwrap!(fi->value),
+                sub.substitute(canon_unqual(unwrap!(fd->type_)->canonical)),
+            )
+        }
+
+        return out
+    }
+
+    /// The arguments of `n`, in `f`'s parameter order, that _fn_value
+    /// converts.
+    priv fn _fn_args(self, n: *CallExpr, f: *FunctionDecl) {
+        // a base constructor called by name is given its `self`
+        var bound = self._receiver_bound(n) && base_init_ctor_of(n) == &null
+        var at: usize = 0
+        for var i: usize = 0; i < f->params.size() && at < n->args.size(); ++i {
+            var *p = f->params[i]
+            if is_null_addr(p) || p->is_self && bound {
+                continue
+            }
+
+            // a type pack's run is one argument per element
+            if p->is_pack {
+                return
+            }
+
+            var *a = n->args[at]
+            if _open_fn_value(a, p->type_) {
+                (*n->args.get(at)) = self._fn_value(a, self._param_at(n, f, p))
+            }
+
+            at += 1
+        }
+    }
+
+    /// `a`, a raw function (a name, a closure with no capture, an `unsafe
+    /// fn` value), cast to `want` when that is a nullable `fn`; `a` itself for
+    /// any other `want`. C++ takes one conversion at an argument, and raw to
+    /// `fn` to nullable is two.
+    priv fn _fn_value(self, a: *Expr, want: *Type?) -> *Expr {
+        var *w? = canon_unqual(self.tu.nullable_inner(want))
+        if w == &null || !isa<FunctionPointerType>(w) || cast<FunctionPointerType>(w)->is_raw {
+            return a
+        }
+
+        return self.synth.cast_to(
+            a->range,
+            a,
+            canon_unqual(want),
+            CastMode::Default,
+        )
     }
 
     priv fn _callee(self, n: *CallExpr) -> *FunctionDecl? {
@@ -661,14 +767,8 @@ pub class CallLowering derives ASTWriter<CallLowering> {
             return true
         }
 
-        var *ch? = dyn_cast<ChainExpr>(n->callee)
-        if ch == &null || ch->steps.size() == 0 {
-            return false
-        }
-
-        return ch->steps.get(ch->steps.size() - 1)->access_kind != ChainExpr::AccessKind::ColonColon
+        return callee_binds_receiver(n->callee)
     }
-
 
     /// A call an earlier lowering minted is positional and must be whole.
     /// A call no overload resolution typed (the callee of an array length or
@@ -750,8 +850,9 @@ pub class CallLowering derives ASTWriter<CallLowering> {
         return false
     }
 
-    priv fn _rewrite(self, n: *CallExpr, f: *FunctionDecl) -> *Expr {
-        var np = f->params.size()
+    /// `f` is null for a helper, which has neither packs nor defaults.
+    priv fn _rewrite(self, n: *CallExpr, f: *FunctionDecl?) -> *Expr {
+        var np = if (f != &null) => (f->params.size()) else => n->arg_map.size()
         if n->arg_map.size() != np {
             kairo::std::ice_fail(
                 "CallLowering: arg_map is not parallel to the callee's parameters",
@@ -777,15 +878,19 @@ pub class CallLowering derives ASTWriter<CallLowering> {
         var identity            = !named
         var next:    i32        = 0
         for var i: usize = 0; i < np; ++i {
-            var *p = f->params[i]
-            var m  = n->arg_map[i]
+            var *p? = &null as *ParamDecl?
+            if f != &null {
+                p = f->params[i]
+            }
+
+            var m = n->arg_map[i]
             if m == (-2 as i32) {
                 continue
             }
 
             var s = PlanSlot()
             s.param = p
-            if p->is_pack {
+            if p != &null && p->is_pack {
                 identity = false
                 s.kind   = PlanKind::Pack
                 if m != (-1 as i32) {
@@ -797,7 +902,7 @@ pub class CallLowering derives ASTWriter<CallLowering> {
                 }
             } else if m == (-1 as i32) {
                 identity = false
-                s.kind = if (self._imported_default(f, i)) => (PlanKind::Omit)
+                s.kind = if (self._imported_default(unwrap!(f), i)) => (PlanKind::Omit)
                          else => PlanKind::Thunk
                 s.index = i
             } else {
@@ -822,7 +927,7 @@ pub class CallLowering derives ASTWriter<CallLowering> {
             var *s = &plan[i - 1]
             if s->kind == PlanKind::Omit {
                 if !tail {
-                    var *pd? = self.tu.param_default(f, s->index)
+                    var *pd? = self.tu.param_default(unwrap!(f), s->index)
                     if pd == &null || unwrap!(pd)->cxx_default.kind == CxxDefaultKind::None {
                         kairo::std::ice_fail(
                             "CallLowering: an argument follows an omitted C++ default that did not fold; OverloadResolution should have rejected it (SC107E)",
@@ -887,6 +992,16 @@ pub class CallLowering derives ASTWriter<CallLowering> {
         var stmts = self.list_builder<*Stmt>()
         var wrap  = need_bind && self._sequenceable(n)
         if wrap {
+            // One past the last value that can move the storage a place ahead
+            // of it lies in: every value that runs code is bound here, so
+            // such a place is formed in the call (SeqPlan::late).
+            var moves: usize = 0
+            for var k: usize = 0; k < vals.size(); ++k {
+                if vals[k]->type_ != &null && !self.seq.quiet(vals[k]) {
+                    moves = k + 1
+                }
+            }
+
             // Operand zero is the receiver: it evaluates first as written, so it
             // is bound first if it has effects.
             var *ch? = dyn_cast<ChainExpr>(n->callee)
@@ -903,22 +1018,38 @@ pub class CallLowering derives ASTWriter<CallLowering> {
                     false,
                     self.seq.recv_place(b),
                     "carg",
+                    moves > 0,
                 )
             }
 
             // Whether each argument's parameter takes it by reference; a
             // pack element and a C `...` argument are values.
+            // `lends`: the parameter only refers to it (SeqPlan::passed).
             var lrefs: [u8]
+            var lends: [u8]
             for var k: usize = 0; k < vals.size(); ++k {
                 lrefs.push(0)
+                lends.push(0)
             }
+
+            var points = self.seq.leaves_address(n)
 
             for var i: usize = 0; i < plan.size(); ++i {
                 var *s = &plan[i]
                 if s->kind == PlanKind::Arg
                     && s->param != &null
-                    && self.seq.lref_param(unwrap!(s->param), false) {
+                    && (self.seq.lref_param(unwrap!(s->param), false)
+                        || self.seq.fills(vals[s->index])) {
                     lrefs[s->index] = 1
+                }
+
+                if (s->kind == PlanKind::Arg || s->kind == PlanKind::Pack)
+                    && s->param != &null
+                    && self.seq.refers(unwrap!(s->param), true, points) {
+                    var run = if (s->kind == PlanKind::Pack) => s->len else => 1
+                    for var k: usize = 0; k < run; ++k {
+                        lends[s->index + k] = 1
+                    }
                 }
             }
 
@@ -928,13 +1059,17 @@ pub class CallLowering derives ASTWriter<CallLowering> {
                     continue
                 }
 
+                var array = self.seq.only_lent(vals[k])
                 vals[k] = self.seq.hoist_value(
                     vals[k],
                     &stmts,
                     true,
                     self.seq.arg_place(vals[k], lrefs[k] != 0),
                     "carg",
+                    k + 1 < moves,
                 )
+
+                self.seq.passed(vals[k], array || lends[k] != 0)
             }
         }
 
@@ -948,11 +1083,11 @@ pub class CallLowering derives ASTWriter<CallLowering> {
                 case PlanKind::Arg {
                     out.push(vals[s->index])
                 } case PlanKind::Thunk {
-                    out.push(self._thunk_call(n, f, s))
+                    out.push(self._thunk_call(n, unwrap!(f), s))
                 } case PlanKind::Omit {
                     0
                 } case PlanKind::Folded {
-                    out.push(self._folded_arg(n, f, s))
+                    out.push(self._folded_arg(n, unwrap!(f), s))
                 } case PlanKind::Pack {
                     // A type pack is a C++ parameter pack: its run stays one
                     // argument per element, in place (param_is_type_pack).
@@ -961,7 +1096,7 @@ pub class CallLowering derives ASTWriter<CallLowering> {
                             out.push(vals[s->index + k])
                         }
                     } else {
-                        out.push(self._pack(n, f, s, vals))
+                        out.push(self._pack(n, unwrap!(f), s, vals))
                     }
                 }
             }
@@ -1180,21 +1315,43 @@ pub class CallLowering derives ASTWriter<CallLowering> {
             return n->qualifier
         }
 
+        // `s(a)` through `op ()`: the callee is the receiver.
+        if n->functor_op != &null {
+            return self._object(n->callee->type_)
+        }
+
         var *ch? = dyn_cast<ChainExpr>(n->callee)
-        if ch == &null || ch->steps.size() == 0 || !self._receiver_bound(n) {
+        if ch == &null || ch->steps.size() == 0 {
             return &null
         }
 
         var last = ch->steps.size() - 1
-        var *rt? = if (last == 0) => (unwrap!(ch->base)->type_)
-                         else => ch->steps.get(last - 1)->resolved_type
-        rt = self.tu.strip_nullable(self.tu.as_value(rt))
-        var *pe? = self.tu.pointee(rt)
-        if pe != &null {
-            rt = pe
+        if ch->steps.get(last)->access_kind == ChainExpr::AccessKind::ColonColon {
+            // `Base<i32>::m(self)`, `Base<i32>::Base(self)`: the first
+            // argument, as the base that declares the member.
+            var *f? = self._callee(n)
+            if f == &null || !f->is_method() || n->args.size() == 0 {
+                return &null
+            }
+
+            return Substitution(self.sc).declaring_record(
+                self._object(n->args[0]->type_),
+                f,
+            )
         }
 
-        return canon_unqual(rt)
+        return self._object(
+            if (last == 0) => (unwrap!(ch->base)->type_)
+            else => ch->steps.get(last - 1)->resolved_type,
+        )
+    }
+
+    /// The object type a receiver of type `t` reaches: through a reference,
+    /// a nullable and one pointer.
+    priv fn _object(self, t: *Type?) -> *Type? {
+        var *rt? = self.tu.strip_nullable(self.tu.as_value(t))
+        var *pe? = self.tu.pointee(rt)
+        return canon_unqual(if (pe != &null) => (pe) else => rt)
     }
 
     /// The pack run as a `Slice<E>` literal; ListLiteralLowering builds it.
@@ -1221,7 +1378,7 @@ pub class CallLowering derives ASTWriter<CallLowering> {
         b.freeze_into(&lit->elements)
         lit->type_          = pt
         lit->value_category = Expr::ValueCategory::RValue
-        lit->storage        = ListStorage::FullExpr
+        lit->storage        = ListStorage::Pack
         lit->slice_ctor     = self._slice(unwrap!(pt))
         lit->owner_ctor = &null
         return lit
@@ -1237,6 +1394,14 @@ pub class CallLowering derives ASTWriter<CallLowering> {
             return pt
         }
 
+        var *sl? = self.tu.slice_of(self._param_at(n, f, p))
+        return if (sl != &null) => unwrap!(sl) else => pt
+    }
+
+    /// The type of `f`'s parameter `p` at this call, through what the
+    /// call's instance (or, in a generic body, the arguments it still names)
+    /// and the receiver's record bind; null when they leave it open.
+    priv fn _param_at(self, n: *CallExpr, f: *FunctionDecl, p: *ParamDecl) -> *Type? {
         var args: [*Type]
         var *ie?          = n->instance
         if ie != &null {
@@ -1249,7 +1414,7 @@ pub class CallLowering derives ASTWriter<CallLowering> {
 
         var *rec? = self._owner_record(n, f)
         if args.size() == 0 && rec == &null {
-            return pt
+            return &null
         }
 
         var sub = Substitution(self.sc)
@@ -1261,9 +1426,7 @@ pub class CallLowering derives ASTWriter<CallLowering> {
             sub.bind_from_record(rec)
         }
 
-        var *el? = sub.substitute(canon_unqual(unwrap!(p->type_)->canonical))
-        var *sl? = self.tu.slice_of(el)
-        return if (sl != &null) => unwrap!(sl) else => pt
+        return sub.substitute(canon_unqual(unwrap!(p->type_)->canonical))
     }
 
     /// `Slice(data, len)` of the slice type `slice_ty`: a const element's is

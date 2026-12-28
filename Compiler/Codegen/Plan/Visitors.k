@@ -229,6 +229,9 @@ pub class EarlyNeeds derives RecursiveASTVisitor<EarlyNeeds> {
     pub var items:       [*Decl]
     pub var const_items: [*Decl]
     pub var recs:        [*Decl]
+    /// The run-time namespace-scope functions and variables it names: C++
+    /// looks each up where the body is written, so it is declared ahead.
+    pub var decls: [*Decl]
     /// > 0 inside an eval local's initializer: what it reads is a const item.
     priv var _const: u32 = 0
 
@@ -295,6 +298,13 @@ pub class EarlyNeeds derives RecursiveASTVisitor<EarlyNeeds> {
 
         var *it? = EarlyNeeds::item_of(d)
         if it == &null {
+            if dc != &null
+                && (dc->dc_kind == DeclContextKind::TranslationUnit
+                    || dc->dc_kind == DeclContextKind::Module)
+                && (isa<FunctionDecl>(d) || isa<VariableDecl>(d)) {
+                EarlyNeeds::_once(&self.decls, unwrap!(Speller::rep(d)))
+            }
+
             return
         }
 

@@ -44,11 +44,6 @@ pub class DiagConsumer {
         0
     }
 
-    /// Flush buffered diagnostics to `path`, overwriting any existing file.
-    virtual fn finalize_to_file(self, const path: string) {
-        0
-    }
-
     /// Flush buffered diagnostics into a returned string.
     virtual fn finalize_to_string(self) -> string {
         return ""

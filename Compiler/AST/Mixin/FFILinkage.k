@@ -41,13 +41,20 @@ pub enum LinkageKind derives u8 {
 /// ClassLifecycle (polymorphism and triviality of an imported record) and
 /// EnumLayoutLowering (its size and alignment).
 pub class ForeignLayout {
-    pub var known:                bool = false ///< false: dependent or incomplete; nothing below is valid.
-    pub var size_bytes:           u64  = 0
-    pub var align_bytes:          u64  = 0
-    pub var has_vfptr:            bool = false
-    pub var polymorphic:          bool = false
-    pub var abstract_:            bool = false
-    pub var trivially_copyable:   bool = false
+    pub var known:              bool = false ///< false: dependent or incomplete; nothing below is valid.
+    pub var size_bytes:         u64  = 0
+    pub var align_bytes:        u64  = 0
+    pub var has_vfptr:          bool = false
+    pub var polymorphic:        bool = false
+    pub var abstract_:          bool = false
+    pub var trivially_copyable: bool = false
+    /// Every copy, move and assignment of one object from another of its
+    /// type is the trivial one, by clang's own overload resolution: a
+    /// trivially copyable class may still have a constructor or `operator=`
+    /// template that takes an lvalue or an rvalue of it before the trivial
+    /// member does. True for a C record; false when no clang Sema could be
+    /// asked about a class with such a template.
+    pub var plain_transfer:       bool = false
     pub var trivial_dtor:         bool = false
     pub var trivial_default_ctor: bool = false
     /// Certainly not default-constructible: clang's default-constructor
@@ -57,7 +64,8 @@ pub class ForeignLayout {
     /// `T t = {};` is well-formed: clang's copy-list-initialization from
     /// an empty list. An aggregate copy-list-initializes every member (an
     /// array every element) from `{}`, so a member whose chosen default
-    /// constructor is explicit refuses it where `T t;` is fine. True for a
+    /// constructor is explicit refuses it where `T t;` is fine, and one with
+    /// a const number takes it where `T t;` does not. True for a
     /// C record; false when no clang Sema could be asked.
     pub var empty_list_init: bool = false
     /// Not assignable even from a derived class: clang's lookup finds no
@@ -112,8 +120,8 @@ pub class <T> FFILinkage {
     /// # Imported-from-clang facts (null/zero on Kairo-authored decls)
 
     /// The clang decl this was imported from, in the owning HeaderSet's
-    /// ASTContext. LIVE only while that set's phase-A instance is alive
-    /// (until every importer passes Checked); nulled by HeaderSet::release.
+    /// ASTContext. Valid only until HeaderSetCache::release_all, which does
+    /// not null it: only Sema and the passes that end before that may read it.
     /// Typed *void: this mixin cannot name clang.
     pub var clang_decl: unsafe *void = &null
     /// Unified Symbol Resolution string. Stable across clang instances: the
@@ -140,6 +148,9 @@ pub class <T> FFILinkage {
     pub var ffi_c_variadic:      bool               = false ///< C `...` after the last declared parameter.
     pub var ffi_explicit:        bool               = false ///< `explicit` ctor / conversion.
     pub var ffi_noexcept:        bool               = false
+    /// ForeignInstantiate::decl_c_unspecified as the import found it, for
+    /// EmitIR, which runs after `clang_decl` is gone.
+    pub var ffi_c_unspecified: bool = false
     /// A Kairo definition of a function a header declares with C linkage and no
     /// exception specification: the header's declaration is nounwind, so the
     /// definition terminates a C++ exception at its own frame (EmitIR) rather
@@ -148,6 +159,7 @@ pub class <T> FFILinkage {
     pub var ffi_header_twin:   bool = false
     pub var ffi_deleted:       bool = false ///< `= delete` as written in the header; a member C++ deleted (a defaulted or implicit one it could not generate) is FnBodyKind::Delete without it.
     pub var ffi_constexpr:     bool = false ///< a `constexpr` / `consteval` function, or a `constexpr` variable: a compile-time value to an eval context, which C++ computes.
+    pub var ffi_first_use:     bool = false ///< a `thread_local` whose initializer clang saw and found no constant: its first use in each thread runs code.
     pub var ffi_virtual:       bool = false
     pub var ffi_pure_virtual:  bool = false
     pub var ffi_static_member: bool = false ///< static member function (no receiver).
@@ -167,6 +179,10 @@ pub class <T> FFILinkage {
     pub var layout:       ForeignLayout
     pub var ffi_is_union: bool          = false
     pub var ffi_is_final: bool          = false
+    /// Declared in an `extern "C"` context: a C header's record, whose function
+    /// pointers are C's. Written when the record is made (DeclImport), since
+    /// EmitIR reads it after `clang_decl` is gone.
+    pub var ffi_c_record: bool = false
     /// `struct` / `class` / `union` / `enum` when this tag's name is HIDDEN
     /// by an ordinary name in its scope (`struct timezone` beside `extern
     /// long timezone`, C++ [basic.scope.hiding]); "" otherwise. C++ then
@@ -245,10 +261,5 @@ pub class <T> FFILinkage {
     fn clear_ffi_linkage(self) {
         self.ffi_linkage        = LinkageKind::None
         self._ffi_linkage_range = SourceRange::invalid()
-    }
-
-    /// HeaderSet::release: the phase-A ASTContext is gone.
-    fn drop_clang_decl(self) {
-        self.clang_decl = &null
     }
 }

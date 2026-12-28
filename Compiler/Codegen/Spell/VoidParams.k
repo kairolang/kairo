@@ -836,7 +836,7 @@ extend Speller {
             &null,
             &null,
             false,
-            0,
+            Speller::pack_start(of),
             of,
         )
     }

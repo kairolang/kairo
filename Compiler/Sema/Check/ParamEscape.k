@@ -39,6 +39,20 @@
 ///     argument of an element type in the container: its body writes
 ///     through raw pointers the walk does not follow.
 ///
+///     A string by value brings the view it may be along to where the
+///     function stores it, unless the function writes to it first, which
+///     gives it bytes of its own.
+///
+///     \par Text of its own
+///     The summary also says whether a returned string holds bytes of its
+///     own (own_text), which end with the call's result: at least one
+///     `return` gives text built in the function (`a + b`, an f-string, a
+///     copy, a local that holds only such text), and every other gives that
+///     or a literal, whose bytes outlive everything. One `return` of a
+///     parameter, a view, a field, a local whose address was taken or what
+///     a call of an unknown function returned, and the function says
+///     nothing.
+///
 ///   Phase: CHECK (after ExprTyper: reads resolved callees, `arg_map`,
 ///          `is_generator` and expression types; before every lowering, so
 ///          it sees only what the user wrote)
@@ -60,11 +74,15 @@ import AST::DeclFacts::{
     decl_is_instance,
     decl_pattern,
     is_global_storage,
+    param_is_type_pack,
 }
 import AST::ExprFacts::{
     CalleeOpt,
     callee_decl,
+    object_arg,
+    strip_parens,
     strip_place,
+    value_arms_of,
 }
 import AST::LangItems::WellKnownType
 import AST::Node::Base::{
@@ -92,15 +110,23 @@ import AST::Node::Declarations::{
 }
 import AST::Node::Expressions::{
     AssignOperatorExpr,
+    BinaryOperatorExpr,
     CallExpr,
     CaptureMode,
     ClosureExpr,
     NamedInitializerExpr,
+    PackExpansionExpr,
+    RangeExpr,
     SubscriptExpr,
+    TypeCastExpr,
+    UnaryOperatorExpr,
+    UnwrapExpr,
 }
 import AST::Node::PrimaryExpressions::{
     ChainExpr,
     NamedIdentExpr,
+    NullLiteralExpr,
+    StringLiteralExpr,
 }
 import AST::Node::Statements::ReturnStmt
 import AST::Node::Types::{
@@ -120,8 +146,10 @@ import Sema::Check::ScopePlace::{
     PlaceRoot,
     PlaceRules,
     address_operand,
+    is_deref,
     place_home,
     pointee_home,
+    points,
 }
 import Sema::SemaContext::SemaContext
 import Sema::Type::TypeUtil::TypeUtil
@@ -140,6 +168,12 @@ pub eval SINK_STATIC: i32 = -2
 eval SUM_BUSY:  u8 = 0
 eval SUM_PURE:  u8 = 1
 eval SUM_LOCAL: u8 = 2
+
+/// Whose bytes a string holds, the higher the less is known: a literal's or
+/// none, its own, or perhaps another's.
+eval TEXT_STATIC:  u8 = 0
+eval TEXT_OWN:     u8 = 1
+eval TEXT_UNKNOWN: u8 = 2
 
 /// The most parameters a summary shared on its FunctionDecl has: a byte
 /// each in FunctionDecl::escape_rows.
@@ -164,6 +198,9 @@ pub struct ParamFlow {
     /// A borrow of the argument object (param_borrows) is stored to a static
     /// or `thread` variable past the call (`keep = &self`).
     pub var obj_static: bool = false
+    /// The returned string holds bytes of its own. Said by the row after
+    /// the last parameter's, which says nothing else.
+    pub var own_text: bool = false
 }
 
 /// Where a store lands, as ParamFlow::sink / sink_via read it.
@@ -185,6 +222,13 @@ struct Carried {
 struct CarryLocal {
     pub var decl: *Decl?  = null
     pub var held: Carried = Carried {}
+}
+
+/// A string local of the summarized function: the least known of the texts
+/// it is given anywhere (TEXT_*).
+struct TextLocal {
+    pub var decl: *Decl? = null
+    pub var text: u8     = TEXT_STATIC
 }
 
 /// One ParamFlow as a byte of FunctionDecl::escape_rows: bits 0-3 the
@@ -243,8 +287,9 @@ pub fn called_fn(c: *CallExpr?) -> *FunctionDecl? {
 
 /// The argument call `c` binds to parameter `i` of `f`, the value of a
 /// named one. For a method's `self`, which no argument names, the callee
-/// chain of `x.m()` with `*receiver` set: its base is the receiver. Null
-/// for a defaulted parameter and a pack.
+/// chain of `x.m()` with `*receiver` set: its base is the receiver. In a call
+/// that expands a pack, _beside_expansion answers. Null for a defaulted
+/// parameter and a pack.
 pub fn call_param_arg(c: *CallExpr, f: *FunctionDecl, i: usize, receiver: *bool) -> *Expr? {
     *receiver = false
     if i >= f->params.size() {
@@ -271,12 +316,81 @@ pub fn call_param_arg(c: *CallExpr, f: *FunctionDecl, i: usize, receiver: *bool)
         return arg
     }
 
-    if p->is_self {
+    var passed = object_arg(c, f) != &null
+    if p->is_self && !passed {
         *receiver = true
         return c->callee
     }
 
-    return &null
+    return _beside_expansion(c, f, i, passed)
+}
+
+/// The argument parameter `i` of `f` gets from call `c`, whose arguments hold
+/// one expansion `xs...`: those before it take the first parameters and those
+/// after it the last ones, whatever the pack's length. A parameter between
+/// them gets an element, which is named by `xs` where that is a `const` type
+/// pack: its elements are the function's own copies. A plain pack refers to
+/// the caller's objects. Null for one of those, and where a named argument, a
+/// default, a pack of `f` or a second expansion leaves the parameter to the
+/// instance. `self` takes an argument as well when the object is `passed` as
+/// one (`Type::m(obj, xs...)`).
+fn _beside_expansion(c: *CallExpr, f: *FunctionDecl, i: usize, passed: bool) -> *Expr? {
+    var at = usize::MAX
+    for var k: usize = 0; k < c->args.size(); ++k {
+        var *a? = c->args[k]
+        if a == &null || named_call_arg_value(a) != &null {
+            return &null
+        }
+
+        if isa_and_present<PackExpansionExpr>(strip_parens(a)) {
+            if at != usize::MAX {
+                return &null
+            }
+
+            at = k
+        }
+    }
+
+    if at == usize::MAX {
+        return &null
+    }
+
+    var nth:   usize = 0
+    var count: usize = 0
+    for var k: usize = 0; k < f->params.size(); ++k {
+        var *p? = f->params[k]
+        if p == &null || p->is_pack || p->has_default || p->default_val != &null {
+            return &null
+        }
+
+        if !p->is_self || passed {
+            nth += (k < i) as usize
+            count += 1
+        }
+    }
+
+    if nth < at {
+        return c->args[nth]
+    }
+
+    if nth + c->args.size() - at - 1 >= count {
+        return c->args[nth + c->args.size() - count]
+    }
+
+    var *xs? = strip_parens(
+        cast<PackExpansionExpr>(unwrap!(strip_parens(c->args[at])))->operand,
+    )
+
+    var *id? = dyn_cast_if_present<NamedIdentExpr>(xs)
+    var *pk? = dyn_cast_if_present<ParamDecl>(
+        if (id != &null) => (id->resolved_decl) else => &null,
+    )
+
+    if pk == &null || !pk->is_const || !param_is_type_pack(pk) {
+        return &null
+    }
+
+    return xs
 }
 
 /// The index of `f`'s `self` parameter; 64 when it has none (or it is
@@ -290,6 +404,23 @@ pub fn self_index(f: *FunctionDecl) -> usize {
     }
 
     return 64
+}
+
+/// The `v` of a range `v[i..j]`; null for any other expression.
+pub fn range_base(e: *Expr?) -> *Expr? {
+    var *sub? = dyn_cast_if_present<SubscriptExpr>(e)
+    if sub == &null
+        || is_null_addr(sub->index)
+        || !isa_and_present<RangeExpr>(strip_parens(sub->index)) {
+        return &null
+    }
+
+    return strip_parens(sub->base)
+}
+
+/// The less known of two texts (TEXT_*).
+fn _less_known(a: u8, b: u8) -> u8 {
+    return if (a > b) => (a) else => b
 }
 
 /// A parameter the callee may store to, where the store reaches the
@@ -345,6 +476,12 @@ pub class ParamEscapes derives RecursiveASTVisitor<ParamEscapes> {
     priv var _f:      *FunctionDecl? = null
     priv var _cur:    [ParamFlow]
     priv var _locals: [CarryLocal]
+    /// Its string locals, the ones it returns, and what else it returns; and
+    /// the parameters it writes to, a bit each.
+    priv var _texts:    [TextLocal]
+    priv var _returns:  [*Decl?]
+    priv var _ret_text: u8          = TEXT_STATIC
+    priv var _written:  u64         = 0
 
     /// The walks running inside each other, and whether the innermost is one
     /// of a list (_walk_listed): it is given up where it meets a function
@@ -369,6 +506,96 @@ pub class ParamEscapes derives RecursiveASTVisitor<ParamEscapes> {
 
         var at = self._summary(unwrap!(f))
         return if (at == 0) => (ParamFlow {}) else => self._flows[(at - 1) as usize + i]
+    }
+
+    /// The string `f` returns holds bytes of its own, which end with it.
+    /// False when that is not known.
+    pub fn own_text(self, f: *FunctionDecl?) -> bool {
+        if f == &null || !self._returns_text(f) {
+            return false
+        }
+
+        var at = self._summary(f)
+        return at != 0 && self._flows[(at - 1) as usize + f->params.size()].own_text
+    }
+
+    /// `e_in` makes a string that holds bytes of its own: `a + b`, an
+    /// f-string with a hole, `s.copy()`, a call that is known to. A name
+    /// is not followed, and neither are the arms of a branch (text_arms).
+    pub fn makes_text(self, e_in: *Expr?) -> bool {
+        return self._text(e_in) == TEXT_OWN
+    }
+
+    /// The expressions `e` is one of: the arms of an `if`, `match` or
+    /// `try`, both sides of `??`, or what an unwrap opens. False, with none,
+    /// for any other expression.
+    pub fn text_arms(self, e: *Expr, arms: *[*Expr?]) -> bool {
+        if isa<UnwrapExpr>(e) {
+            arms->push(cast<UnwrapExpr>(e)->operand)
+            return true
+        }
+
+        var *bin? = dyn_cast_if_present<BinaryOperatorExpr>(e)
+        if bin != &null && bin->op_token.kind == TokenKind::OpQuestionQuestion {
+            arms->push(bin->lhs)
+            arms->push(bin->rhs)
+            return true
+        }
+
+        return value_arms_of(e, arms)
+    }
+
+    /// `f` is a method of the builtin string.
+    pub fn text_method(self, f: *FunctionDecl?) -> bool {
+        return self._tu.is_lang_decl(
+            self._tu.method_record(f),
+            WellKnownType::String,
+        )
+    }
+
+    /// The string whose bytes the result of call `e` views: the receiver of
+    /// `view`, `trim` and the other string methods that return a part of
+    /// it. No declaration says so, so they are named here. Null for any other
+    /// expression.
+    pub fn viewed_text(self, e: *Expr?) -> *Expr? {
+        var *c? = dyn_cast_if_present<CallExpr>(e)
+        var *f? = called_fn(c)
+        if c == &null || f == &null || !self.text_method(f) {
+            return &null
+        }
+
+        var fd: *Decl = f
+        var nm        = self._tu.decl_name(fd)
+        var views = nm == "view"
+            || nm == "trim"
+            || nm == "trim_start"
+            || nm == "trim_end"
+            || nm == "trim_matches"
+            || nm == "strip_prefix"
+            || nm == "strip_suffix"
+        var *ch? = dyn_cast_if_present<ChainExpr>(c->callee)
+        if !views || ch == &null || ch->steps.size() != 1 {
+            return &null
+        }
+
+        return ch->base
+    }
+
+    /// The string call `n` writes to through a method of its own, which
+    /// gives a view or a literal bytes of its own first; null for any other.
+    pub fn written_text(self, n: *CallExpr) -> *Expr? {
+        var *f? = called_fn(n)
+        if f == &null || !self.text_method(f) {
+            return &null
+        }
+
+        var *ch? = dyn_cast_if_present<ChainExpr>(n->callee)
+        var k    = self_index(f)
+        if ch == &null || ch->steps.size() != 1 || k >= f->params.size() || f->params[k]->is_const {
+            return &null
+        }
+
+        return ch->base
     }
 
     /// A slot of type `t` can hold a borrow: anything but a scalar and an
@@ -399,7 +626,7 @@ pub class ParamEscapes derives RecursiveASTVisitor<ParamEscapes> {
         var it  = self._at.find(key)
         if it != self._at.end() {
             var found = it->second
-            if f->params.size() > 0 && self._kind[(found - 1) as usize] != SUM_PURE {
+            if self._kind[(found - 1) as usize] != SUM_PURE {
                 self._local_dep = true
             }
 
@@ -412,18 +639,18 @@ pub class ParamEscapes derives RecursiveASTVisitor<ParamEscapes> {
 
         var n  = f->params.size()
         var at = (self._flows.size() + 1) as u64
-        for var i: usize = 0; i < n; ++i {
+        for var i: usize = 0; i <= n; ++i {
             self._flows.push(ParamFlow {})
             self._kind.push(SUM_BUSY)
         }
 
         self._at[key] = at
         var shared = self._shareable(f)
-        if shared && self._load(f, at) {
+        if shared && !self._own_tu(f) && self._load(f, at) {
             return at
         }
 
-        if n == 0 || f->is_poisoned() || !ParamEscapes::followed(f) {
+        if !self._says_more(f) || f->is_poisoned() || !ParamEscapes::followed(f) {
             self._container_stores(f, at)
             self._settle(f, at, shared)
             return at
@@ -439,9 +666,15 @@ pub class ParamEscapes derives RecursiveASTVisitor<ParamEscapes> {
         var *s_f?    = self._f
         var s_cur    = move(self._cur)
         var s_locals = move(self._locals)
+        var s_texts  = move(self._texts)
+        var s_rets   = move(self._returns)
+        var s_ret    = self._ret_text
+        var s_wrote  = self._written
         var s_dep    = self._local_dep
-        self._cur    = []
-        self._locals = []
+        self._cur     = []
+        self._locals  = []
+        self._texts   = []
+        self._returns = []
         self._depth += 1
         if self._depth < WALK_DEPTH {
             self._walk(f)
@@ -455,6 +688,10 @@ pub class ParamEscapes derives RecursiveASTVisitor<ParamEscapes> {
         self._f         = s_f
         self._cur       = s_cur
         self._locals    = s_locals
+        self._texts     = s_texts
+        self._returns   = s_rets
+        self._ret_text  = s_ret
+        self._written   = s_wrote
         self._local_dep = s_dep
         self._settle(f, at, pure)
         return at
@@ -502,6 +739,10 @@ pub class ParamEscapes derives RecursiveASTVisitor<ParamEscapes> {
         self._f         = f
         self._cur       = []
         self._locals    = []
+        self._texts     = []
+        self._returns   = []
+        self._ret_text  = TEXT_STATIC
+        self._written   = 0
         self._local_dep = false
         for var i: usize = 0; i < n; ++i {
             var fl = ParamFlow {}
@@ -525,6 +766,14 @@ pub class ParamEscapes derives RecursiveASTVisitor<ParamEscapes> {
     /// The rows at `at` get what the finished walk of `f` found.
     priv fn _record(self, f: *FunctionDecl, at: u64) {
         var n = f->params.size()
+        for var i: usize = 0; i < n && i < 64; ++i {
+            if (self._written & ((1 as u64) << (i as u64))) != 0
+                && self._is_text(f->params[i]->type_) {
+                self._cur[i].held_val = false
+                self._cur[i].sink     = SINK_NONE
+            }
+        }
+
         // A constructor's `self` is the object it builds: what it stores
         // there, the call's result holds.
         if decl_is_ctor(f, self._tu.sc->ctx) {
@@ -541,21 +790,49 @@ pub class ParamEscapes derives RecursiveASTVisitor<ParamEscapes> {
             self._flows[(at - 1) as usize + i] = self._cur[i]
         }
 
+        for var i: usize = 0; i < self._returns.size(); ++i {
+            self._ret_text = _less_known(
+                self._ret_text,
+                self._local_text(self._returns[i]),
+            )
+        }
+
+        self._flows[(at - 1) as usize + n].own_text = self._ret_text == TEXT_OWN
+
         self._container_stores(f, at)
     }
 
     /// # sharing across TUs
     ///
     /// A summary reads only its function's own tree, the summaries of what
-    /// it calls, and build-wide tables (lang items, canonical types), so
-    /// once the function's TU has finished Sema it is the same from every
-    /// TU, except where it took an empty summary for a call back into a
-    /// walk still running: that one depends on which function the walk
-    /// started from, and so does everything that reads it (SUM_LOCAL).
+    /// it calls, and build-wide tables (lang items, canonical types), so it
+    /// is the same from every TU, except where it took an empty summary for
+    /// a call back into a walk still running: that one depends on which
+    /// function the walk started from, and so does everything that reads it
+    /// (SUM_LOCAL).
 
-    /// `f`'s tree changes no more: its TU ran Sema to Complete, or is C or
-    /// C++ (no Kairo body). Not an instance, nor a function inside one,
-    /// whose body the TU that minted it fills after its home TU finished.
+    /// Summarizes `f`, a function of the TU being checked, for the TUs that
+    /// call it. They are checked once `f` is lowered, and a lowered body hides
+    /// what a store carries behind the calls and casts that move it.
+    /// shortcut: a SUM_LOCAL one is not published and its caller still walks
+    /// the lowered body, publish what a group of recursive functions agrees on
+    /// when that hides a store
+    pub fn publish(self, f: *FunctionDecl) {
+        if self._shareable(f) {
+            self._summary(f)
+        }
+    }
+
+    /// `f` is written in the TU being checked, which no lowering has run on.
+    priv fn _own_tu(self, f: *FunctionDecl) -> bool {
+        var *c? = decl_ctx(f)
+        return c != &null && c->tu != &null && c->tu == self._tu.sc->tu
+    }
+
+    /// `f`'s tree is the one to summarize: its TU is the one being checked,
+    /// ran Sema to Complete, or is C or C++ (no Kairo body). Not an instance,
+    /// nor a function inside one, whose body the TU that minted it fills
+    /// after its home TU finished.
     priv fn _shareable(self, f: *FunctionDecl) -> bool {
         var *c? = decl_ctx(f)
         if c == &null || unwrap!(c)->tu == &null {
@@ -563,7 +840,9 @@ pub class ParamEscapes derives RecursiveASTVisitor<ParamEscapes> {
         }
 
         var *tu = unwrap!(unwrap!(c)->tu)
-        if !tu->is_foreign && __builtin_atomic_load(&tu->sema_complete, MemoryOrder::Acquire) == 0 {
+        if !tu->is_foreign
+            && !self._own_tu(f)
+            && __builtin_atomic_load(&tu->sema_complete, MemoryOrder::Acquire) == 0 {
             return false
         }
 
@@ -589,7 +868,8 @@ pub class ParamEscapes derives RecursiveASTVisitor<ParamEscapes> {
     /// on `f` for every other TU.
     priv fn _settle(self, f: *FunctionDecl, at: u64, pure: bool) {
         var n = f->params.size()
-        if n == 0 {
+        if !self._says_more(f) {
+            self._kind[(at - 1) as usize] = SUM_PURE
             return
         }
 
@@ -597,6 +877,15 @@ pub class ParamEscapes derives RecursiveASTVisitor<ParamEscapes> {
         if !pure {
             self._local_dep = true
             return
+        }
+
+        // A file checked again replaces what its last check published.
+        if self._own_tu(f) {
+            __builtin_atomic_store(
+                &f->escape_state,
+                0 as u8,
+                MemoryOrder::Relaxed,
+            )
         }
 
         // shortcut: more than 8 parameters is never shared, rare enough
@@ -618,19 +907,29 @@ pub class ParamEscapes derives RecursiveASTVisitor<ParamEscapes> {
             rows = rows | (_pack(self._flows[(at - 1) as usize + i]) << ((8 * i) as u64))
         }
 
+        var own: u8 = if (self._flows[(at - 1) as usize + n].own_text) => 3 else => 2
         f->escape_rows = rows
-        __builtin_atomic_store(&f->escape_state, 2 as u8, MemoryOrder::Release)
+        __builtin_atomic_store(&f->escape_state, own, MemoryOrder::Release)
     }
 
     /// Fill the rows at `at` from what another TU published on `f`; false
     /// when nothing is published yet.
     priv fn _load(self, f: *FunctionDecl, at: u64) -> bool {
         var n = f->params.size()
-        if n == 0
-            || n > SHARED_ROWS
-            || __builtin_atomic_load(&f->escape_state, MemoryOrder::Acquire) != 2 {
+        if n > SHARED_ROWS {
             return false
         }
+
+        var state = __builtin_atomic_load(
+            &f->escape_state,
+            MemoryOrder::Acquire,
+        )
+
+        if state < 2 {
+            return false
+        }
+
+        self._flows[(at - 1) as usize + n].own_text = state == 3
 
         var rows = f->escape_rows
         for var i: usize = 0; i < n; ++i {
@@ -694,11 +993,44 @@ pub class ParamEscapes derives RecursiveASTVisitor<ParamEscapes> {
     }
 
     fn visit_closure_expr(self, n: *ClosureExpr) -> bool {
+        // What a closure does to a string it holds is not known either.
+        if !is_null_addr(n) && n->caps_resolved {
+            for var i: usize = 0; i < n->held.size(); ++i {
+                self._gives(n->held[i].decl, TEXT_UNKNOWN)
+            }
+        } else {
+            self._ret_text = TEXT_UNKNOWN
+        }
+
         return false
     }
 
+    /// The address of a string is taken: what is stored through it is not
+    /// followed.
+    fn visit_unary_operator_expr(self, n: *UnaryOperatorExpr) -> bool {
+        if !is_null_addr(n) {
+            self._gives(self._named(address_operand(n)), TEXT_UNKNOWN)
+        }
+
+        return true
+    }
+
     fn visit_variable_decl(self, n: *VariableDecl) -> bool {
-        if is_null_addr(n) || n->init == &null {
+        if is_null_addr(n) {
+            return true
+        }
+
+        var *vt? = if (n->type_ != &null || n->init == &null) => (n->type_) else => unwrap!(n->init)->type_
+        if self._is_text(vt)
+            && !is_global_storage(n)
+            && n->storage != StorageClass::Static
+            && !n->is_thread {
+            var text = if (n->init == &null) => (TEXT_STATIC) else => self._text(n->init)
+            var sd: *Decl = n
+            self._texts.push(TextLocal { decl: sd, text: text })
+        }
+
+        if n->init == &null {
             return true
         }
 
@@ -719,18 +1051,35 @@ pub class ParamEscapes derives RecursiveASTVisitor<ParamEscapes> {
     }
 
     fn visit_assign_operator_expr(self, n: *AssignOperatorExpr) -> bool {
-        if is_null_addr(n) || n->op_token.kind != TokenKind::OpEqual {
+        if is_null_addr(n) {
             return true
         }
 
-        var held = self._carried(n->rhs)
-        if (held.vals | held.objs) == 0 || !self.may_borrow(n->lhs->type_) {
+        var plain = n->op_token.kind == TokenKind::OpEqual
+        if self._is_text(n->lhs->type_) {
+            self._gives(
+                self._named(n->lhs),
+                if (plain) => (self._text(n->rhs)) else => TEXT_OWN,
+            )
+        }
+
+        if !plain {
+            return true
+        }
+
+        var held = self._landed(n->rhs, n->lhs->type_)
+        if (held.vals | held.objs) == 0 {
             return true
         }
 
         var sk = self._place_sink(n->lhs)
         if sk.at != SINK_NONE {
             self._stored(held, sk)
+            return true
+        }
+
+        // A string local may be written to before it is stored.
+        if !self.may_borrow(n->lhs->type_) {
             return true
         }
 
@@ -760,34 +1109,45 @@ pub class ParamEscapes derives RecursiveASTVisitor<ParamEscapes> {
             return true
         }
 
+        self._gives(self._named(self.written_text(n)), TEXT_OWN)
         for var j: usize = 0; j < g->params.size(); ++j {
             var fl = self.flow(g, j)
             // The object handed to a parameter whose object g keeps in a
             // static: one of ours is kept there too.
             if fl.obj_static {
                 var orecv  = false
-                var *oarg? = call_param_arg(n, g, j, &orecv)
+                var *oarg? = self._arg(n, g, j, &orecv)
                 var q      = self._object_param(oarg, orecv)
                 if q < self._cur.size() {
                     self._cur[q].obj_static = true
                 }
             }
 
-            if fl.sink == SINK_NONE || !self.may_borrow(g->params[j]->type_) {
+            if fl.sink == SINK_NONE {
                 continue
             }
 
             var recv  = false
-            var *arg? = call_param_arg(n, g, j, &recv)
+            var *arg? = self._arg(n, g, j, &recv)
             if arg == &null || recv {
                 continue
             }
 
+            // A string leaves a `const` parameter only as a copy: the key a map
+            // looks up is not one it keeps.
+            if g->params[j]->is_const && self._is_text(arg->type_) {
+                continue
+            }
+
             var *v? = address_operand(arg)
-            var h   = self._carried(if (v != &null) => (v) else => arg)
+            var h = self._landed(
+                if (v != &null) => (v) else => arg,
+                g->params[j]->type_,
+            )
+
             // `&x` for a parameter that is not `@inout` is x's address: a
             // borrow of x's object.
-            if v != &null && !param_by_ref(g->params[j]) {
+            if v != &null && !param_by_ref(g->params[j]) && self.may_borrow(g->params[j]->type_) {
                 h.objs = h.objs | self._carried(arg).objs
             }
 
@@ -801,7 +1161,7 @@ pub class ParamEscapes derives RecursiveASTVisitor<ParamEscapes> {
             }
 
             var trecv = false
-            var *tgt? = call_param_arg(n, g, fl.sink as usize, &trecv)
+            var *tgt? = self._arg(n, g, fl.sink as usize, &trecv)
             var sk    = Sink {}
             if trecv {
                 if !fl.sink_via {
@@ -856,6 +1216,18 @@ pub class ParamEscapes derives RecursiveASTVisitor<ParamEscapes> {
         return self._root_sink(
             place_home(&self._tu, target, none, PlaceRules {}),
         )
+    }
+
+    /// call_param_arg, with nothing for the `self` of a construction: that is
+    /// the object the call builds, not the walked function's own.
+    priv fn _arg(self, c: *CallExpr, g: *FunctionDecl, i: usize, receiver: *bool) -> *Expr? {
+        var *arg? = call_param_arg(c, g, i, receiver)
+        if *receiver && c->ctor_decl != &null {
+            *receiver = false
+            return &null
+        }
+
+        return arg
     }
 
     /// The object of the receiver `chain` (the callee chain of `x.m()`):
@@ -920,7 +1292,12 @@ pub class ParamEscapes derives RecursiveASTVisitor<ParamEscapes> {
             return
         }
 
-        var *f   = unwrap!(self._f)
+        var *f = unwrap!(self._f)
+        if self._returns_text(f) {
+            self._returned_text(e)
+            return
+        }
+
         var *to? = if (f->return_type != &null) => (f->return_type) else => unwrap!(e)->type_
         if !self.may_borrow(to)
             || self._tu.is_unsafe_ptr(self._tu.strip_nullable(self._canon(to))) {
@@ -940,7 +1317,170 @@ pub class ParamEscapes derives RecursiveASTVisitor<ParamEscapes> {
         }
     }
 
+    /// A returned string is one of its arms. What a local holds is known at
+    /// the end of the walk.
+    priv fn _returned_text(self, e_in: *Expr?) {
+        var *e?            = self._tu.strip_parens(e_in)
+        var arms: [*Expr?] = []
+        if e != &null && self.text_arms(e, &arms) {
+            for var i: usize = 0; i < arms.size(); ++i {
+                self._returned_text(arms[i])
+            }
+
+            return
+        }
+
+        var *d? = self._named(e)
+        if d != &null {
+            self._returns.push(d)
+        } else {
+            self._ret_text = _less_known(self._ret_text, self._text(e))
+        }
+    }
+
     /// # queries
+
+    /// `t` is a string, or a nullable one.
+    priv fn _is_text(self, t: *Type?) -> bool {
+        return self._tu.is_string(
+            self._canon(self._tu.strip_nullable(self._canon(t))),
+        )
+    }
+
+    priv fn _returns_text(self, f: *FunctionDecl) -> bool {
+        return !f->is_generator && self._is_text(f->return_type)
+    }
+
+    /// There is something to say about `f`: it has a parameter, or returns a
+    /// string.
+    priv fn _says_more(self, f: *FunctionDecl) -> bool {
+        return f->params.size() > 0 || self._returns_text(f)
+    }
+
+    /// Whose bytes string `e_in` holds (TEXT_*), a name aside.
+    priv fn _text(self, e_in: *Expr?) -> u8 {
+        var *e? = self._tu.strip_parens(e_in)
+        if e == &null {
+            return TEXT_UNKNOWN
+        }
+
+        if isa<NullLiteralExpr>(e) {
+            return TEXT_STATIC
+        }
+
+        if !self._is_text(e->type_) {
+            return TEXT_UNKNOWN
+        }
+
+        if isa<StringLiteralExpr>(e) {
+            var *lit = cast<StringLiteralExpr>(e)
+            return if (lit->is_format() && lit->parts.size() > 0) => (TEXT_OWN) else => TEXT_STATIC
+        }
+
+        if isa<BinaryOperatorExpr>(e) {
+            var plus = cast<BinaryOperatorExpr>(e)->op_token.kind == TokenKind::OpPlus
+            return if (plus) => (TEXT_OWN) else => TEXT_UNKNOWN
+        }
+
+        if isa<TypeCastExpr>(e) {
+            var *conv? = dyn_cast_if_present<FunctionDecl>(
+                cast<TypeCastExpr>(e)->resolved_op,
+            )
+
+            var own = !self.text_method(conv) && self.own_text(conv)
+            return if (own) => (TEXT_OWN) else => TEXT_UNKNOWN
+        }
+
+        var *c? = dyn_cast_if_present<CallExpr>(e)
+        var *f? = called_fn(c)
+        if c == &null || f == &null {
+            return TEXT_UNKNOWN
+        }
+
+        // The string's own methods stand in its file, not in an `extend` of
+        // another.
+        if !self.text_method(f) || decl_ctx(f) != decl_ctx(self._tu.method_record(f)) {
+            return if (self.own_text(f)) => (TEXT_OWN) else => TEXT_UNKNOWN
+        }
+
+        // `string()` is empty, and every other construction but a move
+        // copies what it is given.
+        if decl_is_ctor(f, self._tu.sc->ctx) {
+            if c->args.size() == 0 {
+                return TEXT_STATIC
+            }
+
+            return if (self._is_text(c->args[0]->type_)) => (TEXT_UNKNOWN) else => TEXT_OWN
+        }
+
+        // The copy of a literal is that literal still. A method that returns
+        // no view builds its result.
+        var fd:  *Decl = f
+        var *ch?       = dyn_cast_if_present<ChainExpr>(c->callee)
+        if self._tu.decl_name(fd) == "copy" && ch != &null && self._text(ch->base) == TEXT_STATIC {
+            return TEXT_STATIC
+        }
+
+        return if (self.viewed_text(e) == &null) => (TEXT_OWN) else => TEXT_UNKNOWN
+    }
+
+    /// The local or parameter `e_in` names whole; null when none.
+    priv fn _named(self, e_in: *Expr?) -> *Decl? {
+        var *id? = dyn_cast_if_present<NamedIdentExpr>(
+            self._tu.strip_parens(e_in),
+        )
+
+        return if (id != &null) => (id->resolved_decl) else => &null
+    }
+
+    /// String `d` of the walk is given `text`: noted for a local, and a
+    /// parameter is written to.
+    priv fn _gives(self, d: *Decl?, text: u8) {
+        if d == &null {
+            return
+        }
+
+        var pi = self._param_index(d)
+        if pi < unwrap!(self._f)->params.size() && pi < 64 {
+            self._written = self._written | ((1 as u64) << (pi as u64))
+        }
+
+        for var i: usize = 0; i < self._texts.size(); ++i {
+            if self._texts[i].decl == d {
+                self._texts[i].text = _less_known(self._texts[i].text, text)
+            }
+        }
+    }
+
+    priv fn _local_text(self, d: *Decl?) -> u8 {
+        for var i: usize = 0; i < self._texts.size(); ++i {
+            if self._texts[i].decl == d {
+                return self._texts[i].text
+            }
+        }
+
+        return TEXT_UNKNOWN
+    }
+
+    /// What `e` carries into a slot of type `to`. A string lands as the view
+    /// it may be, and only a parameter named whole is followed there; any
+    /// other owning slot takes a copy.
+    priv fn _landed(self, e: *Expr?, to: *Type?) -> Carried {
+        if self.may_borrow(to) {
+            return self._carried(e)
+        }
+
+        var *d? = self._named(e)
+        var pi  = self._param_index(d)
+        if !self._is_text(to)
+            || pi >= unwrap!(self._f)->params.size()
+            || pi >= 64
+            || !self._is_text(unwrap!(self._f)->params[pi]->type_) {
+            return Carried {}
+        }
+
+        return Carried { vals: (1 as u64) << (pi as u64) }
+    }
 
     /// The parameters of the summarized function `e_in` carries.
     priv fn _carried(self, e_in: *Expr?) -> Carried {
@@ -957,6 +1497,15 @@ pub class ParamEscapes derives RecursiveASTVisitor<ParamEscapes> {
             if q < 64 {
                 return Carried { objs: (1 as u64) << (q as u64) }
             }
+        }
+
+        // So is a range of one (`self.items[1..]`).
+        var *part? = range_base(e)
+        if part != &null
+            && (self._tu.is_vector_like(part->type_)
+                || self._tu.viewable_array(part->type_) != &null) {
+            var q = if (self.owned_part(part)) => (self._object_param(part, false)) else => 64
+            return if (q < 64) => (Carried { objs: (1 as u64) << (q as u64) }) else => Carried {}
         }
 
         if isa<NamedIdentExpr>(e) {
@@ -1023,10 +1572,14 @@ pub class ParamEscapes derives RecursiveASTVisitor<ParamEscapes> {
             }
 
             var recv  = false
-            var *arg? = call_param_arg(c, g, j, &recv)
-            if fl.held_val && arg != &null && !recv && self.may_borrow(g->params[j]->type_) {
+            var *arg? = self._arg(c, g, j, &recv)
+            if fl.held_val && arg != &null && !recv {
                 var *v? = address_operand(arg)
-                var h   = self._carried(if (v != &null) => (v) else => arg)
+                var h = self._landed(
+                    if (v != &null) => (v) else => arg,
+                    g->params[j]->type_,
+                )
+
                 out.vals = out.vals | h.vals
                 out.objs = out.objs | h.objs
             }
@@ -1085,8 +1638,13 @@ pub class ParamEscapes derives RecursiveASTVisitor<ParamEscapes> {
     /// a vector, a map or an array, not through a slice or a pointer.
     /// `in_place`: the bytes are the root's frame storage, so no vector or
     /// map buffer (a move of the container keeps that alive) and no
-    /// reference, whose referent lives elsewhere.
-    pub fn owned_part(self, e_in: *Expr?, in_place: bool = false) -> bool {
+    /// reference, whose referent lives elsewhere. `through`, with `in_place`:
+    /// or what a pointer or a slice on the way refers to, as long as no
+    /// operator of a class is on the way.
+    pub fn owned_part(self,
+                      e_in:     *Expr?,
+                      in_place: bool   = false,
+                      through:  bool   = false) -> bool {
         var *e? = strip_place(e_in)
         while e != &null {
             if isa<NamedIdentExpr>(e) {
@@ -1094,10 +1652,16 @@ pub class ParamEscapes derives RecursiveASTVisitor<ParamEscapes> {
             }
 
             if isa<ChainExpr>(e) {
-                var *ch = cast<ChainExpr>(e)
+                var *ch    = cast<ChainExpr>(e)
+                var *b?    = ch->base
+                var *from? = if (b != &null) => (b->type_) else => &null
                 for var i: usize = 0; in_place && i < ch->steps.size(); ++i {
                     var *st = ch->steps.get(i)
-                    if st->access_kind != ChainExpr::AccessKind::Dot
+                    var arrow = through
+                        && st->access_kind == ChainExpr::AccessKind::Arrow
+                        && points(&self._tu, from)
+                    from = st->resolved_type
+                    if !arrow && st->access_kind != ChainExpr::AccessKind::Dot
                         || st->hop_type != &null
                         || !isa_and_present<FieldDecl>(st->resolved_decl)
                         || self._refers(st->resolved_decl) {
@@ -1109,6 +1673,15 @@ pub class ParamEscapes derives RecursiveASTVisitor<ParamEscapes> {
                 continue
             }
 
+            if through && is_deref(unwrap!(e)) {
+                e = strip_place(cast<UnaryOperatorExpr>(e)->operand)
+                if e == &null || !points(&self._tu, e->type_) {
+                    return false
+                }
+
+                continue
+            }
+
             if !isa<SubscriptExpr>(e) {
                 return false
             }
@@ -1117,6 +1690,10 @@ pub class ParamEscapes derives RecursiveASTVisitor<ParamEscapes> {
             if b == &null
                 || !(!in_place && self._tu.is_vector_like(b->type_)
                     || !in_place && self._tu.is_map_like(b->type_)
+                    || through && self._tu.is_slice(b->type_)
+                    || through
+                        && points(&self._tu, b->type_)
+                        && cast<SubscriptExpr>(e)->resolved_op == &null
                     || self._tu.viewable_array(b->type_) != &null) {
                 return false
             }

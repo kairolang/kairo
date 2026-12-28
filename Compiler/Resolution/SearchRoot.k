@@ -12,6 +12,10 @@
 /// ------------------------------------------------------------------------ ///
 
 ffi "c++" import "Native/Types.hh"
+ffi "c++" import "llvm/ADT/ArrayRef.h"
+ffi "c++" import "llvm/ADT/Twine.h"
+ffi "c++" import "llvm/Support/Error.h"
+ffi "c++" import "llvm/Support/FileSystem.h"
 ffi "c++" import "vector"
 
 import Location::SourceManager::SourceManager
@@ -25,6 +29,7 @@ import Support::Ascii::{
 }
 import Support::FileIO::Path::Path
 import std
+import std::c_char
 
 pub class SearchRoot {
     pub var base_path: Path
@@ -159,22 +164,41 @@ pub fn split_module_name(const name: string) -> [string] {
     return out
 }
 
+/// `a::b::c` from its segments.
+pub fn join_import_segments(const segs: [string]) -> string {
+    var s = ""
+    for var i: usize = 0; i < segs.size(); ++i {
+        if i > 0 {
+            s += "::"
+        }
+
+        s += segs[i]
+    }
+
+    return s
+}
+
 /// The MODULE ROOT of a file in directory `dir`: the nearest directory at
 /// or above it that holds a `module.k` (pinned or not), or "" when none
 /// does. One walk for both of its readers, so `import module::x` resolves
 /// from exactly the directory whose files share `prot` (AST/VisibilityFacts.k):
 /// a module is one thing to the import and to the access check. Walked on
 /// the real path, so a symlinked tree and its target agree, and bounded by
-/// the filesystem root.
-pub fn module_dir_at_or_above(const dir: string) -> string {
+/// the filesystem root. `missed` gets each module.k that was not there.
+pub fn module_dir_at_or_above(const dir: string, missed: *[string]? = null) -> string {
     if dir.is_empty() || dir.starts_with("<") {
         return ""
     }
 
     var cur = Path::real_path_of(dir.copy())
     while cur.size() > 0 {
-        if Path::exists_at(Path::join_str(cur, "module.k")) {
+        var mod_k = Path::join_str(cur, "module.k")
+        if Path::exists_at(mod_k) {
             return cur
+        }
+
+        if missed != null {
+            missed->push(mod_k)
         }
 
         // Stop BEFORE an empty parent: joining "" with module.k is a
@@ -366,15 +390,80 @@ pub class ModulePinScanner {
     }
 }
 
-pub fn read_module_pin(file: string) -> [string] {
-    var buf = MappedFileBuffer()
-    buf.load(&file)
-    if !buf.is_valid() {
-        return Vector<string>()
+/// How much of a file read_module_pin reads before it reads the whole: the
+/// license header and first declaration of nearly every file.
+eval PIN_HEAD_BYTES: usize = 4096
+
+/// The path pinned by the first declaration of `file`, or empty. `read_ok`,
+/// when given, is whether the file could be read: a file that could not has
+/// no pin only for this call.
+pub fn read_module_pin(file: string, read_ok: *bool? = &null) -> [string] {
+    if read_ok != &null {
+        *unwrap!(read_ok) = false
     }
 
-    var mem = buf.bytes()
-    return read_module_pin_bytes(mem.data(), mem.size())
+    var none: [string]
+    var fd = llvm::sys::fs::openNativeFileForRead(
+        llvm::Twine(kairo::sref(file)),
+    )
+
+    if !(fd as bool) {
+        llvm::consumeError(fd.takeError())
+        return none
+    }
+
+    var head: [u8; PIN_HEAD_BYTES]
+    var n:    usize                = 0
+    var ok                         = true
+    while n < PIN_HEAD_BYTES {
+        var got = llvm::sys::fs::readNativeFile(
+            fd.get(),
+            llvm::MutableArrayRef<c_char>(
+                unsafe ((unsafe &head[n]) as unsafe *c_char),
+                PIN_HEAD_BYTES - n,
+            ),
+        )
+
+        if !(got as bool) {
+            llvm::consumeError(got.takeError())
+            ok = false
+            break
+        }
+
+        if got.get() == 0 {
+            break
+        }
+
+        n += got.get() as usize
+    }
+
+    llvm::sys::fs::closeFile(&fd.get())
+    if !ok {
+        return none
+    }
+
+    // A scan that stops short of the end of the head, with the two bytes it
+    // may look ahead, reads nothing the rest of the file could change.
+    var sc = ModulePinScanner{}
+    sc.d = unsafe (&head[0] as kairo::std::ConstPtr<u8>)
+    sc.n = n
+    var pin = sc.scan()
+    if n == PIN_HEAD_BYTES && sc.i + 2 >= n {
+        var buf = MappedFileBuffer()
+        buf.load(&file)
+        if !buf.is_valid() {
+            return none
+        }
+
+        var mem = buf.bytes()
+        pin = read_module_pin_bytes(mem.data(), mem.size())
+    }
+
+    if read_ok != &null {
+        *unwrap!(read_ok) = true
+    }
+
+    return pin
 }
 
 /// The library name pinned by the first declaration of the text

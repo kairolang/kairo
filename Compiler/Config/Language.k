@@ -65,9 +65,12 @@ pub class LangOptions {
     pub var unwind: i32 = -1
     /// -finfer-purity: FnPurityCheck::settle stamps const / pure on the
     /// functions that keep the promise unwritten (Compiler/Spec/
-    /// SemanticChecks.md, FnPurityCheck). On unless 0 (-fno-infer-purity),
-    /// as `const` parameters are inferred unasked: the
-    /// rules are the written promise's, so what they admit is sound.
+    /// SemanticChecks.md, FnPurityCheck). Three states in user files (the
+    /// library is always as 1): 1, const and pure reach the emitted code;
+    /// 0 (-fno-infer-purity), no inference; unset, inference answers the
+    /// check of a written promise. Unless 1, no function of a user file is
+    /// spelled const or pure, written or inferred. With several Kairo inputs,
+    /// or one that a C++ file includes, 1 is as unset (CompilerInstance::execute).
     pub var infer_purity: i32 = -1
     /// -fdestructive-moves (hidden): a real transfer out of a local of a
     /// destructive type skips the moved-from object's destructor
@@ -126,6 +129,11 @@ pub class LangOptions {
     /// aarch64 and loongarch64 find their console through the system table
     /// or the firmware's tables, which only the start code keeps.
     pub var crash_silent: bool = false
+    /// The run compiles Kairo in more than one action: several Kairo inputs,
+    /// or the library ahead of one. An action is checked and compiled before
+    /// the next one's files are parsed, so what those hold is not known in it.
+    /// The driver's (CompilerInstance::execute).
+    pub var several_actions: bool = false
 
     /// # compiler test hooks (Compiler/Spec/Panic.md#type-ids)
 

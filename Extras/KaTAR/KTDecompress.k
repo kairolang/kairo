@@ -12,9 +12,7 @@
 ///
 /// ------------------------------------------------------------------------ ///
 
-ffi "c++" import "fstream"
-ffi "c++" import "ios"
-ffi "c++" import "string"
+ffi "c++" import "Version.hh" // ktextract_version
 
 import TableEntry::*
 import std::c_char
@@ -26,11 +24,131 @@ import sys::handle
 import sys::os_str::*
 import sys::rand
 
-// The f-string formatter knows Kairo strings, not a C string: given one it
-// prints the type and address. Every path from the command line or the
-// filesystem reaches a message through this.
-fn ctext(p: unsafe *const c_char) -> string {
-    return string(unsafe ((p as unsafe *const u8) as *const u8))
+// The bytes as they are: pushing them one by one would encode each above 0x7f.
+fn of_bytes(bytes: [const u8;]) -> string {
+    if bytes.size() == 0 {
+        return ""
+    }
+
+    return string::from_bytes_unchecked(const &bytes[0], bytes.size())
+}
+
+// A path's bytes, for messages and for joining entry names onto it.
+fn text(path: OsStr) -> string {
+    return of_bytes(path.bytes())
+}
+
+// Fills 'buf' from 'offset' on, or false when the file ends first or cannot be
+// read.
+fn read_exact(h: handle::RawHandle, @inout buf: [u8;], offset: usize) -> bool {
+    try {
+        var done: usize = 0
+        while done < buf.size() {
+            var rest: [u8;] = buf[done..buf.size()]
+            var got:  usize = handle::read_at(h, &rest, (offset + done) as u64)
+            if got == 0 {
+                return false
+            }
+
+            done += got
+        }
+    } catch {
+        return false
+    }
+
+    return true
+}
+
+// The decimal line of the trailer or the table at 'pos', which is moved past its
+// newline. Null unless a number and a newline stand there.
+fn number(bytes: [const u8;], @inout pos: usize) -> usize? {
+    var digits: string = ""
+    // the longest usize has 20 digits
+    while pos < bytes.size() && digits.size() <= 20 {
+        var c: u8 = bytes[pos]
+        ++pos
+        if c == ('\n' as u8) {
+            return digits.parse<usize>()
+        }
+
+        digits.push(c)
+    }
+
+    return null
+}
+
+// Whether a code point drives the terminal, reorders the text around it or does
+// not show: the C0 and C1 controls, DEL, the direction marks, embeddings,
+// overrides and isolates, the zero width space and no-break space, and the line
+// and paragraph separators.
+fn is_hidden(cp: u32) -> bool {
+    return cp < 0x20
+        || (cp >= 0x7f && cp <= 0x9f)
+        || cp == 0x061c
+        || (cp >= 0x200e && cp <= 0x200f)
+        || (cp >= 0x2028 && cp <= 0x202e)
+        || (cp >= 0x2066 && cp <= 0x2069)
+        || cp == 0x200b
+        || cp == 0xfeff
+}
+
+// Entry names are the archive author's: one could drive the terminal, fake a
+// line or show a name backwards, so every message shows those characters, and
+// bytes that are no UTF-8, as \xNN.
+fn printable(const message: string) -> string {
+    var hex:   [const u8;] = b"0123456789abcdef"
+    var bytes: [const u8;] = message.bytes()
+    var out:   [u8]
+    var i:     usize       = 0
+    while i < bytes.size() {
+        var lead: u8    = bytes[i]
+        var n:    usize = 1
+        if lead >= 0xf0 {
+            n = 4
+        } else if lead >= 0xe0 {
+            n = 3
+        } else if lead >= 0xc0 {
+            n = 2
+        }
+
+        if n > bytes.size() - i {
+            n = 1
+        }
+
+        var hidden: bool = lead < 0x80 && is_hidden(lead)
+        if lead >= 0x80 {
+            var one? = string::from_utf8(bytes[i..i + n])
+            if !one? {
+                n      = 1
+                hidden = true
+            } else {
+                hidden = is_hidden(one[0])
+            }
+        }
+
+        for b in bytes[i..i + n] {
+            if hidden {
+                out.push('\\' as u8)
+                out.push('x' as u8)
+                out.push(hex[(b >> 4) as usize])
+                out.push(hex[(b & 0xf) as usize])
+            } else {
+                out.push(b)
+            }
+        }
+
+        i += n
+    }
+
+    return of_bytes(out)
+}
+
+fn say(const message: string) {
+    io::println(printable(message))
+}
+
+fn complain(const message: string) {
+    io::eprintln(printable(message))
 }
 
 // ASCII case-folded compare of the n bytes at start against an upper-case
@@ -161,6 +279,10 @@ fn unsafe_name_reason(const name: string) -> string {
                 return "'..' component"
             }
 
+            if at_end && len == 1 && bytes[i - 1] == ('.' as u8) {
+                return "names no file"
+            }
+
             // Windows drops trailing dots and spaces from a component, so
             // 'a.' and 'CON ' are 'a' and 'CON' there.
             var last: u8 = bytes[i - 1]
@@ -181,6 +303,53 @@ fn unsafe_name_reason(const name: string) -> string {
     return ""
 }
 
+// An entry's name as it is written: its components, the "." ones dropped.
+// Windows and macOS file systems take no notice of ASCII case. A NUL, which no
+// name holds, joins them, so in byte order a path follows the name it is under
+// before any other name that starts the same way.
+fn written_name(const name: string) -> string {
+    var bytes: [const u8;] = name.bytes()
+    var out:   [u8]
+    var start: usize       = 0
+    for var i: usize = 0; i <= bytes.size(); ++i {
+        if i < bytes.size() && !is_separator(bytes[i]) {
+            continue
+        }
+
+        var part: [const u8;] = bytes[start..i]
+        start = i + 1
+        if part == b"." {
+            continue
+        }
+
+        if out.size() > 0 {
+            out.push(0 as u8)
+        }
+
+        for c in part {
+            var b: u8 = c
+            eval if defined!(_WIN32) || defined!(__APPLE__) {
+                if b >= ('A' as u8) && b <= ('Z' as u8) {
+                    b = b + (32 as u8)
+                }
+            }
+
+            out.push(b)
+        }
+    }
+
+    return of_bytes(out)
+}
+
+struct Written {
+    var key:   string
+    var entry: usize
+}
+
+fn by_key(a: *const Written, b: *const Written) -> Ordering {
+    return a->key <=> b->key
+}
+
 // The OS opens a whole path and follows a link put into it after any check, so
 // output is reached one component at a time, each from its parent's handle and
 // never through a link.
@@ -194,7 +363,8 @@ fn is_separator(c: u8) -> bool {
 }
 
 // The destination is the caller's own path: links in it are followed. Null
-// after printing why it cannot be opened.
+// after printing why it cannot be opened. Its handles only reach what is in a
+// folder, so one that may not be read is extracted into all the same.
 fn open_destination(path: OsStr, const shown: string) -> handle::Handle? {
     const bytes: [const u8;] = path.bytes()
     for var i: usize = 1; i <= bytes.size(); ++i {
@@ -207,13 +377,11 @@ fn open_destination(path: OsStr, const shown: string) -> handle::Handle? {
     }
 
     try {
-        return fs::open(path, fs::OpenOptions { directory: true })
+        return fs::open(path, fs::OpenOptions { read: false, directory: true })
     } catch e: PermissionDenied {
-        io::println(
-            f"Error: cannot open '{shown}': reading the folder is not permitted",
-        )
+        complain(f"Error: cannot open '{shown}': permission denied")
     } catch {
-        io::println(f"Error: cannot create '{shown}'")
+        complain(f"Error: cannot create '{shown}'")
     }
 
     return null
@@ -230,7 +398,7 @@ fn enter_dir(parent: handle::RawHandle,
     return fs::open_at(
         parent,
         name,
-        fs::OpenOptions { nofollow: true, directory: true },
+        fs::OpenOptions { read: false, nofollow: true, directory: true },
     )
 }
 
@@ -255,9 +423,12 @@ fn escape_reason(const root:   string,
     try {
         fs::metadata(OsStr::of(target), true)
     } catch e: NotFound { } catch e: IoError {
-        if e.kind != ErrorKind::NotADirectory {
+        if e.kind != ErrorKind::NotADirectory && e.kind != ErrorKind::InvalidFilename {
             return "cannot resolve target"
         }
+    } catch e: PermissionDenied {
+        // a folder that may not be searched is no verdict: the link check says
+        // whether the step passed through one
     } catch {
         return "cannot resolve target"
     }
@@ -286,13 +457,26 @@ fn escape_reason(const root:   string,
     return "path passes through a symbolic link"
 }
 
+// What the system says about a name it does not take, or empty.
+fn name_error(parent: handle::RawHandle, name: OsStr) -> string {
+    try {
+        fs::metadata_at(parent, name, false)
+    } catch e: IoError {
+        if e.kind == ErrorKind::InvalidFilename {
+            return f": the name is too long or not valid here (system error {e.code})"
+        }
+    } catch { }
+
+    return ""
+}
+
 // The message for an entry that could not be placed: the refusal when there is
 // one, else 'failure'.
 fn report_step(const name: string, const why: string, const failure: string) {
     if why.size() != 0 {
-        io::println(f"Error: refusing unsafe entry '{name}': {why}")
+        complain(f"Error: refusing unsafe entry '{name}': {why}")
     } else {
-        io::println(failure)
+        complain(failure)
     }
 }
 
@@ -336,7 +520,10 @@ fn open_parent(top:          handle::RawHandle,
             report_step(
                 name,
                 escape_reason(root, target, link, dir, part, true),
-                f"Error: cannot create directory for '{name}'",
+                f"Error: cannot create directory for '{name}'" + name_error(
+                    dir,
+                    part,
+                ),
             )
 
             return null
@@ -346,11 +533,10 @@ fn open_parent(top:          handle::RawHandle,
     return dir
 }
 
-// The permission bits of the file that replaces 'leaf': those of the regular
-// file there now, without set-user-id, set-group-id and sticky. The open applies
-// the umask to them (0775 under umask 022 gives 0755), and no call sets a mode
-// through a handle. WASI reports no bits, so nothing is carried over there.
-fn mode_for(dir: handle::RawHandle, leaf: OsStr) -> u16 {
+// The permission bits of the regular file at 'leaf', which the file that
+// replaces it keeps, without set-user-id, set-group-id and sticky. Null when
+// there is none. WASI reports no bits, so nothing is carried over there.
+fn kept_mode(dir: handle::RawHandle, leaf: OsStr) -> u16? {
     eval if !defined!(__wasi__) {
         try {
             var old = fs::metadata_at(dir, leaf, false)
@@ -360,7 +546,7 @@ fn mode_for(dir: handle::RawHandle, leaf: OsStr) -> u16 {
         } catch { }
     }
 
-    return 0o666
+    return null
 }
 
 priv eval TEMP_TRIES: u32 = 4
@@ -400,12 +586,50 @@ fn create_temp(dir: handle::RawHandle, mode: u16, @inout temp: string) -> handle
     return null
 }
 
-// Writes all of 'data' and closes the file, so that a late error shows too.
-fn fill(@move out: handle::Handle, data: [const u8;]) -> bool {
+// Copies 'length' bytes of the archive from 'offset' through 'block', sets
+// 'mode' if there is one and closes the file, so that a late error shows too.
+// The open that made the file applied the umask to its bits, so the ones it
+// takes over are set again on the handle. 'unread' says that the failure was
+// the archive's.
+fn fill(@move out:     handle::Handle,
+        archive:       handle::RawHandle,
+        offset:        usize,
+        length:        usize,
+        @inout block:  [u8],
+        mode:          u16?,
+        @inout unread: bool) -> bool {
     try {
-        var done: usize = 0
-        while done < data.size() {
-            done += handle::write(out.raw(), data[done..data.size()])
+        var copied: usize = 0
+        while copied < length {
+            var n: usize = block.size()
+            if length - copied < n {
+                n = length - copied
+            }
+
+            var chunk: [u8;] = block[0..n]
+            if !read_exact(archive, &chunk, offset + copied) {
+                unread = true
+                return false
+            }
+
+            var done: usize = 0
+            while done < n {
+                done += handle::write(out.raw(), chunk[done..n])
+            }
+
+            copied += n
+        }
+
+        // Windows keeps no more than the read-only attribute, and a read-only
+        // file is refused there
+        eval if !defined!(__wasi__) && !defined!(_WIN32) {
+            if mode != null {
+                // a file system that cannot take the bits keeps what the open
+                // gave the file
+                try {
+                    fs::handle_set_mode(out.raw(), mode)
+                } catch { }
+            }
         }
 
         handle::close(out)
@@ -416,7 +640,7 @@ fn fill(@move out: handle::Handle, data: [const u8;]) -> bool {
     return true
 }
 
-// Puts 'data' at 'leaf' in 'dir'. What is there is never opened: the bytes go
+// Puts 'length' bytes of the archive at 'leaf' in 'dir'. What is there is never opened: the bytes go
 // into a new file beside it, renamed over the name once complete, so a hard link
 // there keeps its content. False after printing why.
 fn write_file(dir:          handle::RawHandle,
@@ -424,27 +648,36 @@ fn write_file(dir:          handle::RawHandle,
               const target: string,
               const name:   string,
               leaf:         OsStr,
-              data:         [const u8;]) -> bool {
+              archive:      handle::RawHandle,
+              offset:       usize,
+              length:       usize,
+              @inout block: [u8]) -> bool {
     var failure: string = f"Error: cannot create '{target}'"
-    if leaf.bytes() == b"." {
-        io::println(failure)
-        return false
-    }
 
+    var mode: u16?            = kept_mode(dir, leaf)
     var temp: string          = ""
-    var out:  handle::Handle? = create_temp(dir, mode_for(dir, leaf), &temp)
+    var out:  handle::Handle? = create_temp(dir, mode ?? 0o666, &temp)
 
     if out == null {
         report_step(
             name,
             escape_reason(root, target, target, dir, leaf, false),
-            failure,
+            f"{failure}{name_error(dir, leaf)}",
         )
 
         return false
     }
 
-    var written: bool = fill(out, data)
+    var unread: bool = false
+    var written: bool = fill(
+        out,
+        archive,
+        offset,
+        length,
+        &block,
+        mode,
+        &unread,
+    )
 
     // a link at the name is refused; renaming over it would not follow it
     var linked: bool = false
@@ -464,190 +697,250 @@ fn write_file(dir:          handle::RawHandle,
     } catch { }
 
     if !written && !linked {
-        io::println(f"Error: failed to write data for '{name}'")
+        if unread {
+            complain(f"Error: failed to read data for '{name}'")
+        } else {
+            complain(f"Error: failed to write data for '{name}'")
+        }
     } else {
         report_step(
             name,
             escape_reason(root, target, target, dir, leaf, false),
-            failure,
+            f"{failure}{name_error(dir, leaf)}",
         )
     }
 
     return false
 }
 
+priv eval USAGE: string = "usage: ktextract <archive_file> <output_folder>\n"
+    "       ktextract --help | --version\n"
+    "exit: 0 ok, 1 error"
+
 pub fn main(argc: i32, argv: unsafe *(unsafe *c_char)) -> i32 {
+    if argc == 2 {
+        var flag: [const u8;] = (args::get(1) ?? OsStr::of("")).bytes()
+        if flag == b"--help" || flag == b"-h" {
+            io::println(USAGE)
+            return 0
+        }
+
+        if flag == b"--version" {
+            var version: unsafe *const u8 = unsafe (ktextract_version() as unsafe *const u8)
+            io::println(string(unsafe (version as *const u8)))
+            return 0
+        }
+    }
+
     if argc != 3 {
-        io::println("Usage: ktextract <archive_file> <output_folder>")
+        io::eprintln(USAGE)
         return 1
     }
 
-    var archive_path = argv[1]
-    var output_root  = argv[2]
+    // sys::args has the paths as given, on Windows too
+    var archive_path: OsStr  = args::get(1) ?? OsStr::of("")
+    var output_path:  OsStr  = args::get(2) ?? OsStr::of("")
+    var shown:        string = text(archive_path)
 
-    // only a regular file has a size: a directory opens as a stream too, and a
-    // pipe would block the open
-    var info: fs::Metadata? = try fs::metadata(args::get(1) ?? OsStr::of(""), true) catch => null
+    // only a regular file has a size: a directory opens too, and a pipe would
+    // block the open
+    var info: fs::Metadata? = try fs::metadata(archive_path, true) catch => null
 
-    var f:         cxx::std::ifstream
-    var file_size: usize              = 0
+    var opened:    handle::Handle? = null
+    var file_size: usize           = 0
     if info != null && info.file_type == fs::FileType::File {
-        f.open(archive_path, cxx::std::ios::binary)
         file_size = info.size as usize
+        try {
+            opened = fs::open(archive_path, fs::OpenOptions { read: true })
+        } catch { }
     }
 
-    if !f.is_open() {
-        io::println(f"Error: cannot open '{ctext(archive_path)}'")
+    if opened == null {
+        complain(f"Error: cannot open '{shown}'")
         return 1
     }
 
-    // Scan backwards for the third newline to find the trailer start.
-    var newline_count: i32 = 0
-    var trailer_start: i64 = (file_size as i64) - 1
+    var archive: handle::RawHandle = opened.raw()
 
-    while trailer_start >= 0 {
-        f.seekg(cxx::std::streampos(trailer_start))
-        var ch: u8 = (f.get() as u8)
-        if ch == ('\n' as u8) {
-            newline_count += 1
-            if newline_count == 3 {
+    // The trailer is the last two lines, so it starts after the third newline
+    // from the end, or at the start of an archive of no files. Its two numbers
+    // take under 64 bytes.
+    var tail_size: usize = 64
+    if file_size < tail_size {
+        tail_size = file_size
+    }
+
+    var tail: [u8]
+    tail.resize(tail_size)
+    var tail_bytes: [u8;] = tail[0..tail_size]
+    if !read_exact(archive, &tail_bytes, file_size - tail_size) {
+        complain("Error: malformed archive trailer")
+        return 1
+    }
+
+    var start:    usize = 0
+    var newlines: i32   = 0
+    for var i: usize = tail_size; i > 0; --i {
+        if tail_bytes[i - 1] == ('\n' as u8) {
+            newlines += 1
+            if newlines == 3 {
+                start = i
                 break
             }
         }
-
-        trailer_start -= 1
     }
 
-    // Fewer than three newlines: no table or data precedes the trailer, which
-    // only an archive of no files looks like.
-    var bare_trailer: bool = newline_count < 3
-
-    f.seekg(cxx::std::streampos(trailer_start + 1))
-
-    var entry_count_str: cxx::std::string
-    cxx::std::getline(&f, &entry_count_str)
-    var entry_count_n? = ctext(entry_count_str.c_str()).parse<usize>()
-    if !entry_count_n? {
-        io::println("Error: malformed archive trailer")
+    var trailer_start:  usize  = file_size - tail_size + start
+    var pos:            usize  = start
+    var entry_count_n:  usize? = number(tail_bytes, &pos)
+    var table_offset_n: usize? = number(tail_bytes, &pos)
+    if (newlines < 3 && tail_size < file_size)
+        || entry_count_n == null
+        || table_offset_n == null
+        || pos != tail_size {
+        complain("Error: malformed archive trailer")
         return 1
     }
 
-    var entry_count: usize = entry_count_n
+    var entry_count:  usize = entry_count_n
+    var table_offset: usize = table_offset_n
 
     // A table entry takes several bytes, so a count past the file's size is
     // forged. The table grows as entries parse, never sized from the count.
-    if entry_count > file_size {
-        io::println("Error: malformed archive trailer")
+    if entry_count > file_size || table_offset > trailer_start {
+        complain("Error: malformed archive trailer")
         return 1
     }
 
-    var table_offset_str: cxx::std::string
-    cxx::std::getline(&f, &table_offset_str)
-    var table_offset_n? = ctext(table_offset_str.c_str()).parse<usize>()
-    if !table_offset_n? {
-        io::println("Error: malformed archive trailer")
+    var table_size:  usize = trailer_start - table_offset
+    var table_bytes: [u8]
+    table_bytes.resize(table_size)
+    var bytes: [u8;] = table_bytes[0..table_size]
+    if !read_exact(archive, &bytes, table_offset) {
+        complain("Error: malformed archive table")
         return 1
     }
-
-    var table_offset: usize = table_offset_n
-
-    if bare_trailer && (entry_count != 0 || table_offset != 0) {
-        io::println("Error: malformed archive trailer")
-        return 1
-    }
-
-    f.seekg(cxx::std::streampos(table_offset as i64))
 
     var table: [TableEntry]
+    pos = 0
 
-    for var i : usize = 0; i < (entry_count as usize); i += 1 {
-        var namelen_str: cxx::std::string
-        cxx::std::getline(&f, &namelen_str)
-        var namelen_n? = ctext(namelen_str.c_str()).parse<usize>()
-        if !namelen_n? {
-            io::println("Error: malformed archive table")
+    for var i: usize = 0; i < entry_count; i += 1 {
+        var namelen_n: usize? = number(bytes, &pos)
+        if namelen_n == null || namelen_n > table_size - pos {
+            complain("Error: malformed archive table")
             return 1
         }
 
         var namelen: usize = namelen_n
 
-        // A forged length must not size the buffer.
-        if namelen > file_size {
-            io::println("Error: malformed archive table")
-            return 1
-        }
-
         // Names are archive bytes, not necessarily UTF-8; the checks below
         // refuse the unsafe ones, so the string only has to hold them.
-        var name_bytes: [u8]
-        name_bytes.resize(namelen)
         var name: string
         if namelen > 0 {
-            f.read(unsafe (&name_bytes[0] as unsafe *c_char), namelen as isize)
-
-            name = string::from_bytes_unchecked(const &name_bytes[0], namelen)
+            name = string::from_bytes_unchecked(const &bytes[pos], namelen)
+            pos += namelen
         }
 
-        var offset_str: cxx::std::string
-        cxx::std::getline(&f, &offset_str)
-        var offset_n? = ctext(offset_str.c_str()).parse<usize>()
-        if !offset_n? {
-            io::println("Error: malformed archive table")
+        var offset_n: usize? = number(bytes, &pos)
+        var length_n: usize? = number(bytes, &pos)
+        if offset_n == null || length_n == null {
+            complain("Error: malformed archive table")
             return 1
         }
-
-        var offset: usize = offset_n
-
-        var length_str: cxx::std::string
-        cxx::std::getline(&f, &length_str)
-        var length_n? = ctext(length_str.c_str()).parse<usize>()
-        if !length_n? {
-            io::println("Error: malformed archive table")
-            return 1
-        }
-
-        var length: usize = length_n
 
         table.push(
-            TableEntry { filename: name, offset: offset, length: length },
+            TableEntry { filename: name, offset: offset_n, length: length_n },
         )
+    }
+
+    // The table ends where the trailer starts.
+    if pos != table_size {
+        complain("Error: malformed archive table")
+        return 1
     }
 
     // Validate every name before touching the disk so a hostile archive is
     // refused whole instead of leaving its earlier entries half-extracted.
     // Same stop-at-first-error convention as the rest of this tool.
+    var next:  usize     = 0
+    var names: [Written]
     for entry in table {
         var why = unsafe_name_reason(entry.filename)
         if why.size() != 0 {
-            io::println(
-                f"Error: refusing unsafe entry '{entry.filename}': {why}",
-            )
+            complain(f"Error: refusing unsafe entry '{entry.filename}': {why}")
 
             return 1
         }
 
-        // A forged table can point past the data section; resize() below
-        // would then allocate whatever length the archive claims.
-        if entry.offset > file_size || entry.length > file_size - entry.offset {
-            io::println(
-                f"Error: entry '{entry.filename}' lies outside the archive",
-            )
+        // The data section holds each file in table order, one newline after
+        // each, so a wrong offset or length shows here.
+        if entry.offset != next || next >= table_offset || entry.length >= table_offset - next {
+            complain(f"Error: entry '{entry.filename}' does not match the data")
 
             return 1
         }
+
+        next += entry.length + 1
     }
 
-    // argv is in the ANSI code page on Windows; sys::args has the path as given
-    var root: string = ctext(output_root)
-    var top: handle::Handle? = open_destination(
-        args::get(2) ?? OsStr::of(""),
-        root,
-    )
+    if next != table_offset {
+        complain("Error: malformed archive table")
+        return 1
+    }
+
+    // One file written twice, or a name that is a file in one entry and a
+    // directory in another, are neighbours once the written names are sorted.
+    for var i: usize = 0; i < table.size(); ++i {
+        names.push(Written { key: written_name(table[i].filename), entry: i })
+    }
+
+    names.sort_by(by_key)
+
+    for var i: usize = 1; i < names.size(); ++i {
+        var shorter: [const u8;] = names[i - 1].key.bytes()
+        var longer:  [const u8;] = names[i].key.bytes()
+        var size:    usize       = shorter.size()
+        if longer.size() < size || longer[0..size] != shorter {
+            continue
+        }
+
+        var same: bool = longer.size() == size
+        if !same && longer[size] != (0 as u8) {
+            continue
+        }
+
+        var first:  usize  = names[i - 1].entry
+        var second: usize  = names[i].entry
+        var later:  usize  = if first > second => first else => second
+        var name:   string = table[later].filename.copy()
+        if same {
+            complain(
+                f"Error: entry '{name}' repeats the name of an earlier entry",
+            )
+        } else if later == second {
+            complain(
+                f"Error: cannot create directory for '{name}': an earlier entry is a file there",
+            )
+        } else {
+            complain(
+                f"Error: cannot create '{name}': an earlier entry needs a directory there",
+            )
+        }
+
+        return 1
+    }
+
+    var root: string          = text(output_path)
+    var top:  handle::Handle? = open_destination(output_path, root)
 
     if top == null {
         return 1
     }
 
+    var block: [u8]
+    block.resize(65536)
+    var done:   usize = 0
+    var failed: bool  = false
     for entry in table {
         var name: [const u8;] = entry.filename.bytes()
         var leaf: usize       = name.size()
@@ -674,21 +967,8 @@ pub fn main(argc: i32, argv: unsafe *(unsafe *c_char)) -> i32 {
         )
 
         if !dir? {
-            return 1
-        }
-
-        var contents: [u8]
-        contents.resize(entry.length)
-
-        f.seekg(cxx::std::streampos(entry.offset as i64))
-        if entry.length > 0
-            && !f.read(
-                unsafe (&contents[0] as unsafe *c_char),
-                entry.length as isize,
-            ) {
-            io::println(f"Error: failed to read data for '{entry.filename}'")
-
-            return 1
+            failed = true
+            break
         }
 
         if !write_file(
@@ -697,14 +977,29 @@ pub fn main(argc: i32, argv: unsafe *(unsafe *c_char)) -> i32 {
             target,
             entry.filename,
             OsStr::from_bytes(name[leaf..name.size()]),
-            contents,
+            archive,
+            entry.offset,
+            entry.length,
+            &block,
         ) {
-            return 1
+            failed = true
+            break
         }
 
-        io::println(f"  extracted: {entry.filename} ({entry.length} bytes) ")
+        ++done
+        say(f"  extracted: {entry.filename} ({entry.length} bytes)")
     }
 
-    io::println(f"{entry_count} files written to {ctext(output_root)}.")
+    if failed {
+        if done > 0 {
+            complain(
+                f"{done} file(s) written before the error stay in '{root}'",
+            )
+        }
+
+        return 1
+    }
+
+    say(f"{entry_count} files written to {root}.")
     return 0
 }

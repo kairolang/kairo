@@ -36,7 +36,7 @@ fn in_use(at: OsAddr) panic(NetError!) -> i32 {
 
 // fills the peer's window until a send waits past its 50 ms limit
 fn send_times_out(c: RawHandle) panic(NetError!) -> i32 {
-    var block = [u8]::with_len(65536)
+    var block = [u8]::with_size(65536)
     var view: [const u8;] = block
     net::set_write_timeout(c, 50000000)
     try {

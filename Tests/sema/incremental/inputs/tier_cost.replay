@@ -1,0 +1,48 @@
+# Tests/sema/incremental/replay_tier_cost.k, over inputs/tier_cost in s/:
+# base.k and side.k, three files over them, two over those, the entry.
+step core_body
+replace s/base.k:::return x * 2:::return 2 * x
+step entry_body
+replace s/main.k:::return top_a::top_a():::return 1 + top_a::top_a()
+# @create gives the file an import of the allocator that its text does not
+# name: another import order, with the file's own imports as they were.
+step create_added
+replace s/mid_a.k:::return base::scale(x):::var *p = @create i32(x)\n    var r = base::scale(*p)\n    @destroy p\n    return r
+step core_body_after_create
+replace s/base.k:::return 2 * x:::return x * 2
+step create_removed
+replace s/mid_a.k:::var *p = @create i32(x)\n    var r = base::scale(*p)\n    @destroy p\n    return r:::return base::scale(x)
+# The same imports in another order.
+step imports_swapped
+replace s/mid_b.k:::import base\nimport side:::import side\nimport base
+# Three files report errors while base.k is broken; mid_b.k keeps its warning.
+step core_breaks_importers
+replace s/base.k:::fn scale(x: i32) -> i32:::fn scale(x: i32, k: i32) -> i32
+step other_file_while_broken
+replace s/side.k:::return x + 1:::return 1 + x
+step core_fixed
+replace s/base.k:::fn scale(x: i32, k: i32) -> i32:::fn scale(x: i32) -> i32
+# The second edit joins a queue that is half done.
+step two_queues
+replace s/base.k:::return x * 2:::return 2 * x
+drain 2
+replace s/side.k:::return 1 + x:::return x + 1
+step import_added
+replace s/top_b.k:::import mid_c:::import mid_c\nimport mid_a
+step core_body_after_import_added
+replace s/base.k:::return 2 * x:::return x * 2
+step import_removed
+replace s/top_b.k:::import mid_c\nimport mid_a:::import mid_c
+step core_body_after_import_removed
+replace s/base.k:::return x * 2:::return 2 * x
+# side.k and mid_b.k import each other.
+step cycle_made
+replace s/side.k:::pub fn offset:::import mid_b\n\npub fn offset
+step body_in_the_cycle
+replace s/side.k:::return x + 1:::return 1 + x
+step core_body_under_the_cycle
+replace s/base.k:::return 2 * x:::return x * 2
+step cycle_undone
+replace s/side.k:::import mid_b\n\npub fn offset:::pub fn offset
+step core_body_last
+replace s/base.k:::return x * 2:::return 2 * x

@@ -57,6 +57,7 @@ import Native::ClangDiag::{
     clang_diag_function,
     clang_diag_mutable_copy,
     clang_diag_names_namespace,
+    clang_diag_returns_c_record,
     clang_names_record,
     clang_param_of_record,
     clang_record_copies_itself,
@@ -362,6 +363,19 @@ pub class ClangDiagAdapter derives clang::DiagnosticConsumer {
             }
         }
 
+        // `ffi "c"` returning a struct is C's own signature (C890W).
+        if lvl == clang::DiagnosticsEngine::Warning
+            && kloc.is_valid()
+            && self._in_kairo_source(kloc)
+            && clang_diag_returns_c_record(
+                info,
+                LowerTargets::c_floats(),
+                LowerTargets::c_bytes(),
+            ) {
+            self._dropped = true
+            return
+        }
+
         self._redef_file = ""
         self._redef_name = ""
         if lvl == clang::DiagnosticsEngine::Error
@@ -614,7 +628,7 @@ pub class ClangDiagAdapter derives clang::DiagnosticConsumer {
 
             if !has_at(msg, at, key) {
                 var e = utf8_next(msg, i)
-                out.push_str(msg[i..e])
+                out.push_string(msg[i..e])
                 i = e
                 continue
             }
@@ -638,14 +652,14 @@ pub class ClangDiagAdapter derives clang::DiagnosticConsumer {
 
             if j >= msg.size() {
                 var e = utf8_next(msg, i)
-                out.push_str(msg[i..e])
+                out.push_string(msg[i..e])
                 i = e
                 continue
             }
 
-            out.push_str(open)
-            out.push_str(msg[from..j])
-            out.push_str(close)
+            out.push_string(open)
+            out.push_string(msg[from..j])
+            out.push_string(close)
             i = j + 1
         }
 
@@ -669,7 +683,7 @@ pub class ClangDiagAdapter derives clang::DiagnosticConsumer {
 
             if !has_at(msg, at, key) {
                 var e = utf8_next(msg, i)
-                out.push_str(msg[i..e])
+                out.push_string(msg[i..e])
                 i = e
                 continue
             }
@@ -697,7 +711,7 @@ pub class ClangDiagAdapter derives clang::DiagnosticConsumer {
 
             if j >= msg.size() {
                 var e = utf8_next(msg, i)
-                out.push_str(msg[i..e])
+                out.push_string(msg[i..e])
                 i = e
                 continue
             }
@@ -718,14 +732,14 @@ pub class ClangDiagAdapter derives clang::DiagnosticConsumer {
                 }
 
                 if k + 1 < msg.size() && msg.data()[k + 1] == (')' as u8) {
-                    out.push_str(msg[named..k])
+                    out.push_string(msg[named..k])
                     out.push(q)
                     i = k + 2
                     continue
                 }
             }
 
-            out.push_str(msg[from..first])
+            out.push_string(msg[from..first])
             i = j
         }
 
@@ -750,7 +764,7 @@ pub class ClangDiagAdapter derives clang::DiagnosticConsumer {
 
             if !has_at(msg, at, key) {
                 var e = utf8_next(msg, i)
-                out.push_str(msg[i..e])
+                out.push_string(msg[i..e])
                 i = e
                 continue
             }
@@ -779,7 +793,7 @@ pub class ClangDiagAdapter derives clang::DiagnosticConsumer {
 
             if k == msg.size() || comma == usize::MAX {
                 var e = utf8_next(msg, i)
-                out.push_str(msg[i..e])
+                out.push_string(msg[i..e])
                 i = e
                 continue
             }
@@ -796,12 +810,12 @@ pub class ClangDiagAdapter derives clang::DiagnosticConsumer {
             var dim = "[" + msg[e0..k].copy() + "]"
             var br  = find(elem, "[", 0)
             if br == usize::MAX {
-                out.push_str(elem)
-                out.push_str(dim)
+                out.push_string(elem)
+                out.push_string(dim)
             } else {
-                out.push_str(elem[0..br].copy())
-                out.push_str(dim)
-                out.push_str(elem[br..elem.size()].copy())
+                out.push_string(elem[0..br].copy())
+                out.push_string(dim)
+                out.push_string(elem[br..elem.size()].copy())
             }
 
             i = k + 1
@@ -1022,7 +1036,7 @@ pub class ClangDiagAdapter derives clang::DiagnosticConsumer {
         while i < msg.size() {
             var e = utf8_next(msg, i)
             var c = msg.data()[i]
-            out.push_str(msg[i..e])
+            out.push_string(msg[i..e])
             i = e
             if c != ('\x27' as u8) {
                 continue
@@ -1040,9 +1054,9 @@ pub class ClangDiagAdapter derives clang::DiagnosticConsumer {
             var name = msg[i..j].copy()
             var k    = builtin_for_cxx(name, "", "")
             if k == BuiltinKind::COUNT {
-                out.push_str(name)
+                out.push_string(name)
             } else {
-                out.push_str(builtin_info(k)->spelling)
+                out.push_string(builtin_info(k)->spelling)
             }
 
             out.push('\x27' as u8)
@@ -1376,8 +1390,26 @@ pub class ClangDiagAdapter derives clang::DiagnosticConsumer {
             self._explain_copy(b)
         }
 
+        var hint = ClangDiagAdapter::_host_member_hint(self._g.msg)
+        if !hint.is_empty() {
+            b->note(hint)
+        }
+
         b->emit()
         @destroy b
+    }
+
+    /// The note for C++ reaching into a Kairo value through a member of the
+    /// standard library type it resembles (`msg` is clang's error), or "".
+    priv static fn _host_member_hint(const msg: string) -> string {
+        if (msg.starts_with("no member named ") && "' in 'builtin::Null<" in msg)
+            || msg.starts_with(
+                "indirection requires pointer operand ('::builtin::Null<",
+            ) {
+            return "a Kairo 'T?' is 'builtin::Null<T>' in C++: test it with 'is_null()', then read it with '__value()'"
+        }
+
+        return ""
     }
 
     priv fn _note_into(self, b: *DiagBuilder, i: usize) {

@@ -44,7 +44,7 @@
 
 /* The fatal signals a program's `@handler(signal)` (the C function
  * kairo_signal_handler(msg, len, sig)) receives, on every target, numbered
- * as the builtin's SIGNAL is on that target (Linux numbering, or the one
+ * as the builtin's SignalNumber is on that target (Linux numbering, or the one
  * macOS, FreeBSD and NetBSD share), and the message each comes with.
  *
  * Hosted (POSIX, Windows): with KAIRO_RT_SIGNAL_HANDLER defined (the driver

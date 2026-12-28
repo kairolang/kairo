@@ -342,6 +342,15 @@ pub class TranslationUnit derives DeclContext {
     /// too. Only such a file's `main` is the program's entry
     /// (Speller::is_main); any other `main` is the function `ns::main`.
     pub var root_input: bool = false
+    /// A C++ header of the build may declare a function that C++ prefers to
+    /// the one Sema resolved, for a call in this file or of a function of it:
+    /// one opens the file's C++ namespace, or one overloads an operator that is
+    /// built in for every class (HeaderSet::overloads_class_operator). Set by
+    /// the driver before Sema, once every header set is parsed: false without
+    /// -finfer-purity, where only the library is marked (Speller::may_mark),
+    /// and true in a file it did not visit. FnPurity marks no function on such
+    /// a call.
+    pub var cxx_rivals: bool = true
     /// --check-past-syntax-errors only: each function whose block body had
     /// syntax errors the parser kept inside its braces (the body ends at the
     /// brace the text pairs with its opener), outermost bodies only, and how
@@ -430,10 +439,12 @@ pub class TranslationUnit derives DeclContext {
     /// adds an edge to it. Not serialized: ASTRoundTrip::replace carries it.
     /// One writer: the parser.
     pub var has_nullable_type: bool = false
-    /// The driver proved this TU declares no extension anywhere
-    /// (FrontendAction::_sema_parallel), so MemberLookup's build-wide
-    /// extension index skips it without reading its declaration lists,
-    /// which its own Sema may be rewriting on another thread.
+    /// The driver proved this TU declares no extension and no
+    /// specialization anywhere (FrontendAction::_sema_parallel), so
+    /// MemberLookup's build-wide extension index and
+    /// SemaContext::spec_named_unreached skip it without reading its
+    /// declaration lists, which its own Sema may be rewriting on another
+    /// thread.
     pub var no_extensions: bool = false
     /// StringLowering spelled a string literal C++ reads at compile time
     /// (Compiler/Spec/Eval.md#strings-at-compile-time), so InterfaceEmitter writes `__kairo_estr`. One writer:

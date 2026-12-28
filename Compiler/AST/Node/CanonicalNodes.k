@@ -1449,15 +1449,15 @@ pub fn verify_builtin_table(const rows: [BuiltinInfo]) -> bool {
 
 ///
 ///  QualifiedType
-///  const T | volatile T | const volatile T
+///  const T | volatile T | atomic T | const volatile T | const atomic T
 ///
 ///  `inner` is canonical and never itself a QualifiedType (the store folds);
 ///  `quals` is never 0 (the store returns `inner` for that). Layout is the
-///  inner's.
+///  inner's, but for the alignment of an atomic (EnumLayoutQuery).
 ///
 pub class QualifiedType derives Type {
     pub var inner: *Type? = null
-    pub var quals: u8     = 0    ///< QUAL_CONST | QUAL_VOLATILE; the key.
+    pub var quals: u8     = 0    ///< QUAL_CONST | QUAL_VOLATILE | QUAL_ATOMIC; the key.
 
     /* OVERRIDE */
     static fn classof(ptr: *const Type) -> bool {
@@ -1827,6 +1827,8 @@ pub
 const QUAL_CONST: u8 = 1
 pub
 const QUAL_VOLATILE: u8 = 2
+pub
+const QUAL_ATOMIC: u8 = 4
 
 /// The top-level qualifiers of a canonical; 0 for any other kind.
 pub fn canon_quals(t: *Type?) -> u8 {
@@ -1863,4 +1865,44 @@ pub fn canon_has_const(t: *Type?) -> bool {
 
 pub fn canon_has_volatile(t: *Type?) -> bool {
     return (canon_quals(t) & QUAL_VOLATILE) != 0
+}
+
+/// `t` is the type of an atomic place. A value read from one is a plain T.
+pub fn canon_has_atomic(t: *Type?) -> bool {
+    return (canon_quals(t) & QUAL_ATOMIC) != 0
+}
+
+/// The qualifiers a method finds on an object of type `t`: its own, but an
+/// atomic is loaded first and the method gets that value, which is const.
+pub fn self_quals(t: *Type?) -> u8 {
+    return if (canon_has_atomic(t)) => (QUAL_CONST) else => canon_quals(t)
+}
+
+/// What `from` names (a pointee, a referee, an element) may be reached as
+/// `to`: `to` keeps every qualifier of `from`, and both or neither is
+/// atomic. A plain access to an atomic place, or an atomic one to a place
+/// others access plainly, is a race either way.
+pub fn quals_fit(from: *Type?, to: *Type?) -> bool {
+    return (canon_quals(from) & ~canon_quals(to)) == 0
+        && canon_has_atomic(from) == canon_has_atomic(to)
+}
+
+/// The qualifiers written on the syntax node `t` that enter identity:
+/// restrict, eval and the effects are facts about a declaration or a use,
+/// not about which type it is.
+pub fn written_quals(t: *Type) -> u8 {
+    var q: u8 = 0
+    if t->is_const() {
+        q = q | QUAL_CONST
+    }
+
+    if t->is_volatile() {
+        q = q | QUAL_VOLATILE
+    }
+
+    if t->is_atomic() {
+        q = q | QUAL_ATOMIC
+    }
+
+    return q
 }

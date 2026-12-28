@@ -1,25 +1,15 @@
 # Script mode
 
-Document identifier: KS-SYN-0005
-
-Issue: 1.0-w01
-
-Date: 2026-12-23
-
-Quality state: draft
-
-Visibility: public
-
-Applicability: kairo 0.3.5 to 0.3.5, all targets
-
-Supersedes: none
-
-Author: D. Kartik,
-
-Kind: language
-
-Page code: SCRIPT
-
+Document identifier: KS-SYN-0005  
+Issue: 1.0-w01  
+Date: 2026-12-23  
+Quality state: draft  
+Visibility: public  
+Applicability: kairo 0.3.5 to 0.3.5, all targets  
+Supersedes: none  
+Author: D. Kartik,  
+Kind: language  
+Page code: SCRIPT  
 Status: partly implemented (kairo 0.3.5).
 
 ## 2 Scope
@@ -49,7 +39,7 @@ SCRIPT-4 A binding (`var`, `const`, `static`, `thread`, `eval`) is not a stateme
 
 SCRIPT-5 A file of declarations and bindings only, also one with `var g = load()`, is a library or an ordinary program. The compiler leaves such a file as it is.
 
-SCRIPT-6 In a file of declarations and bindings only, a global whose initialiser is not constant is initialised before `main` runs.
+SCRIPT-6 In a file of declarations and bindings only, a global whose initializer is not constant is initialized before `main` runs.
 
 SCRIPT-7 Everything else at the top level is a statement: an expression, an `if`, a loop, a `return`, a block, a `finally`.
 
@@ -71,7 +61,7 @@ SCRIPT-13 A script linked with a Kairo input that defines `main` is `SC499E`, wi
 
 SCRIPT-14 For a script linked with a C++ file that defines `main`, the linker reports the duplicate symbol.
 
-SCRIPT-15 An input that another input imports is analysed as a module, whatever the order of the inputs. A top-level statement in such an input is `SC234E`.
+SCRIPT-15 An input that another input imports is analyzed as a module, whatever the order of the inputs. A top-level statement in such an input is `SC234E`.
 
 #### 3.1.3 Redeclaration
 
@@ -85,13 +75,13 @@ SCRIPT-19 A top-level `var _`, `const _` or `static _` is a discard: it binds no
 
 SCRIPT-20 A file may hold any number of discards.
 
-SCRIPT-21 Each discard is still a global with its own storage and initialiser.
+SCRIPT-21 Each discard is still a global with its own storage and initializer.
 
 SCRIPT-22 A read of `_` is `R020E`.
 
-#### 3.1.4 Constant and deferred initialisers
+#### 3.1.4 Constant and deferred initializers
 
-SCRIPT-23 A top-level binding of a script is deferred when its initialiser runs at its source line.
+SCRIPT-23 A top-level binding of a script is deferred when its initializer runs at its source line.
 
 SCRIPT-24 A top-level binding of a script is not deferred when at least one of these holds:
 
@@ -99,12 +89,12 @@ a. The binding is `eval`.
 
 b. The binding is `thread`.
 
-c. The binding has no initialiser.
+c. The binding has no initializer.
 
-d. The initialiser of the binding is constant, as SCRIPT-25 states.
+d. The initializer of the binding is constant, as SCRIPT-25 states.
 
 
-SCRIPT-25 An initialiser is constant when it is one of these:
+SCRIPT-25 An initializer is constant when it is one of these:
 
 a. An integer, float, `char`, `bool` or `null` literal.
 
@@ -114,20 +104,20 @@ c. `sizeof`, `alignof`, or an `offsetof` that names its type.
 
 d. An integer that folds and fits the declared type, such as `-1`, `1 << 4` or an `eval` name.
 
-e. A list literal that initialises a fixed array and whose every element is constant, nested arrays included.
+e. A list literal that initializes a fixed array and whose every element is constant, nested arrays included.
 
 
-SCRIPT-26 A binding with any other initialiser is deferred. Examples are a call and any other list literal.
+SCRIPT-26 A binding with any other initializer is deferred. Examples are a call and any other list literal.
 
 ### 3.2 Desugaring
 
-#### 3.2.1 The implicit `fn main`
+#### 3.2.1 The implicit fn main
 
 SCRIPT-27 The top-level statements of a script become, in order, the body of an implicit public `fn main() -> i32`.
 
 SCRIPT-28 Each top-level binding of a script stays a global and is never a local of `main`, because functions in the file name it.
 
-SCRIPT-29 The initialiser of a deferred binding runs at the position of the binding in `main`.
+SCRIPT-29 The initializer of a deferred binding runs at the position of the binding in `main`.
 
 SCRIPT-30 The compiler reports the errors of 3.2.2 to 3.2.6 under `--type-check-only` as well.
 
@@ -160,7 +150,7 @@ TABLE 1. Reads
 
 SCRIPT-35 A read of `g` in the top-level code, in a statement after the line of `g`, is an ordinary read. The order of the statements proves that `g` has its value.
 
-SCRIPT-36 A read of `g` in the top-level code, at or before the line of `g`, is `SC236E`, with a note at the binding. This includes the initialiser of `g` itself. The message is `script variable 'g' is read before the line that gives it a value has run`.
+SCRIPT-36 A read of `g` in the top-level code, at or before the line of `g`, is `SC236E`, with a note at the binding. This includes the initializer of `g` itself. The message is `script variable 'g' is read before the line that gives it a value has run`.
 
 SCRIPT-37 A read of `g` anywhere else is checked at run time:
 
@@ -168,7 +158,7 @@ a. In another function, or in a method.
 
 b. In the body of any closure, also of one written in the top-level code.
 
-c. In the initialiser of a global that is not deferred.
+c. In the initializer of a global that is not deferred.
 
 
 SCRIPT-38 A read that fails its run-time check is a crash, as KS-ERR-0001 1.0-w01 3.7 states. The message is `script variable 'g' used before its line ran (<file>:<line>)`.
@@ -211,7 +201,7 @@ b. The scrutinee of a `match`.
 
 c. The iterable of a `for`.
 
-d. The initialiser of a C-style `for`.
+d. The initializer of a C-style `for`.
 
 e. The left operand of a short-circuit operator.
 
@@ -250,7 +240,7 @@ SCRIPT-60 The end of the file is an implicit `return 0`.
 
 SCRIPT-61 A `jump!` is `SC238E` when the line of a deferred binding separates the `jump!` from its label, in either direction.
 
-RATIONALE: A forward jump skips the initialiser, and a backward jump runs the initialiser twice.
+RATIONALE: A forward jump skips the initializer, and a backward jump runs the initializer twice.
 
 KS-TLC-0013 1.0-w01 3.1.21 specifies jumps in scripts.
 

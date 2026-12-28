@@ -20,16 +20,15 @@ ffi "c++" import "llvm/ADT/iterator_range.h"
 ffi "c++" import "llvm/Support/FileSystem.h"
 ffi "c++" import "llvm/Support/MemoryBuffer.h"
 ffi "c++" import "llvm/Support/Path.h"
-ffi "c++" import "llvm/Support/raw_ostream.h"
 ffi "c++" import "Native/FileSystem.hh" // dir_entry_type: `type` is a keyword
 ffi "c++" import "system_error"
 
+import Native::Shims::write_file_exact
 import Support::Ascii::{
     find,
     string_from_ref,
 }
 import Support::FileIO::FileSystem::FileType
-import std::c_char
 
 /// high-level abstraction over llvm::sys::path / llvm::sys::fs.
 ///
@@ -431,20 +430,7 @@ pub class Path {
 
     /// Writes `text` to `p` in one go, truncating. False on failure.
     pub static fn write_file(const p: string, const text: string) -> bool {
-        var ec: cxx::std::error_code
-        var os = llvm::raw_fd_ostream(
-            kairo::sref(p),
-            &ec,
-            llvm::sys::fs::OF_None,
-        )
-
-        if ec.value() != 0 {
-            return false
-        }
-
-        os.write(unsafe (text.data() as unsafe *const c_char), text.size())
-        os.close()
-        return !os.has_error()
+        return write_file_exact(kairo::sref(p), kairo::sref(text)).value() == 0
     }
 
     /// the type of a directory_iterator entry, from the readdir
@@ -626,7 +612,7 @@ pub class Path {
     /// ### Returns
     /// formatted as
     /// `"Path(path_data: <abs_path>, entry_type: <numeric_type>)"`.
-    fn op as (self) -> string {
+    pub fn op as (const self) -> string {
         return f"Path(path_data: {self.path_data}, entry_type: {(self.entry_type as i32 as u32)})"
     }
 

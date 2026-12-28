@@ -1,25 +1,15 @@
 # Witnesses
 
-Document identifier: KS-GEN-0004
-
-Issue: 1.0-w01
-
-Date: 2026-12-23
-
-Quality state: draft
-
-Visibility: public
-
-Applicability: kairo 0.3.5 to 0.3.5, all targets
-
-Supersedes: none
-
-Author: D. Kartik,
-
-Kind: language
-
-Page code: WITNESS
-
+Document identifier: KS-GEN-0004  
+Issue: 1.0-w01  
+Date: 2026-12-23  
+Quality state: draft  
+Visibility: public  
+Applicability: kairo 0.3.5 to 0.3.5, all targets  
+Supersedes: none  
+Author: D. Kartik,  
+Kind: language  
+Page code: WITNESS  
 Status: partly implemented (kairo 0.3.5).
 
 ## 2 Scope
@@ -28,7 +18,7 @@ Status: partly implemented (kairo 0.3.5).
 
 A generic body that calls through an interface bound reaches the implementation of the conforming type through a witness. A *witness* holds, for one interface and one conforming type, the declarations that meet the requirements of the interface. This page specifies which calls go through a witness and the rules that a witness follows. KS-FFI-0001 specifies what a C++ host sees of a witness.
 
-Four neighbouring subjects of semantic analysis have their own pages. KS-GEN-0003 1.0-w01 3.1 specifies the conformance table and its rows. KS-GEN-0003 1.0-w01 3.2 specifies interface composition, and KS-GEN-0003 1.0-w01 3.3 specifies associated types. KS-GEN-0002 specifies generic instances.
+Four neighboring subjects of semantic analysis have their own pages. KS-GEN-0003 1.0-w01 3.1 specifies the conformance table and its rows. KS-GEN-0003 1.0-w01 3.2 specifies interface composition, and KS-GEN-0003 1.0-w01 3.3 specifies associated types. KS-GEN-0002 specifies generic instances.
 
 ## 3 Requirements
 
@@ -132,7 +122,7 @@ WITNESS-28 The row supplies the alias of the conformer, or the default that an e
 
 WITNESS-29 One body serves every instance, and each instance selects its own type.
 
-WITNESS-30 The form `T::Node{}` is value-initialisation of that type, and `T::Node(args)` is its construction.
+WITNESS-30 The form `T::Node{}` is value-initialization of that type, and `T::Node(args)` is its construction.
 
 WITNESS-31 Both forms are accepted only where a bound on `Node` declares that constructor (see KS-GEN-0002 1.0-w01 3.1.2).
 
@@ -166,7 +156,7 @@ WITNESS-42 An operator that no bound declares is an error at the definition: `R0
 
 WITNESS-43 The operator `in` belongs to its right operand, so WITNESS-42 applies to `in` when its right operand is a `T`.
 
-WITNESS-44 The operators `in` and `??` are deferred to the instance on another dependent operand, such as `[T]` or `T?`.
+WITNESS-44 The operators `in` and `??` are deferred to the instance on a `T?` operand. On another dependent operand, such as `[T]` or `Pair<T>`, they are judged at the definition.
 
 WITNESS-45 The operator `===` is not overloadable. On a `T?` it uses the `op ==` that the bounds declare (see KS-TYP-0002 1.0-w01 3.2.3).
 

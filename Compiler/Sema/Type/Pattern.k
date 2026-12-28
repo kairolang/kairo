@@ -70,6 +70,7 @@ import AST::Node::Base::{
 import AST::Node::CanonicalNodes::{
     BuiltinKind,
     RecordType,
+    canon_has_atomic,
     canon_unqual,
 }
 import AST::Node::Casting::{
@@ -180,6 +181,13 @@ pub class <T: type> PatternTyping {
         match p->kind {
             case PatternKind::BindingPattern {
                 self._type_binder(cast<BindingPattern>(p), st)
+                var *vd? = dyn_cast_if_present<VariableDecl>(
+                    cast<BindingPattern>(p)->decl,
+                )
+
+                if vd != &null && canon_has_atomic(scrutinee) {
+                    vd->loaded = true
+                }
             } case PatternKind::LiteralPattern {
                 var *l = cast<LiteralPattern>(p)
                 if !is_null_addr(l->value) && as_lane(st) != &null {
@@ -230,7 +238,7 @@ pub class <T: type> PatternTyping {
             } case PatternKind::AlternationPattern {
                 var *a = cast<AlternationPattern>(p)
                 for var i: usize = 0; i < a->alternatives.size(); ++i {
-                    self.type_pattern(a->alternatives[i], st)
+                    self.type_pattern(a->alternatives[i], scrutinee)
                 }
             } case PatternKind::SlicePattern {
                 var *s           = cast<SlicePattern>(p)

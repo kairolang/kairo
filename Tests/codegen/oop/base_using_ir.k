@@ -45,10 +45,10 @@ fn main() -> i32 {
 
 // --- lit wiring -----------------------------------------------------------
 
-// BEGIN-GENERATED-CHECKS(CXX) mode=cxx focus=A,D,G,GD,L,R,LR dump=--print-ir-no-deps -- regenerate with Tests/gen_checks.py, do not hand-edit
+// BEGIN-GENERATED-CHECKS(CXX) mode=cxx args=-finfer-purity focus=A,D,G,GD,L,R,LR dump=--print-ir-no-deps -- regenerate with Tests/gen_checks.py, do not hand-edit
 // REQUIRES: clang
 // RUN: rm -rf %t.cxx.d
-// RUN: { %kairo %s -c --cache-dir %t.cxx.d --print-ir-no-deps 2>/dev/null || true; } | %FileCheck %s --check-prefix=CXX
+// RUN: { %kairo %s -finfer-purity -c --cache-dir %t.cxx.d --print-ir-no-deps 2>/dev/null || true; } | %FileCheck %s --check-prefix=CXX
 // CXX: // ============== CODEGEN C++: {{.*}}oop/base_using_ir.k ==============
 // CXX: namespace std {
 // CXX-NEXT:     template<class T, class ... A> constexpr T * __kairo_cx_construct_at(T * p, A && ... a) {

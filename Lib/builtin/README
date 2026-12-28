@@ -26,7 +26,7 @@ sees them, so a new file is listed there or nothing outside builtin sees it.
                               re-exports it; only the guard is pub imported
                               here)
     base/range.k              Range, RangeFrom, RangeTo a..b  a..  ..b
-    base/ordering.k           Ordering                  <=>
+    base/cmp.k                Ordering, Eq, Ord         <=>  ==
     base/byte_t.k             Byte                      byte's C++ spelling
     base/pow.k                pow                       ^^ on primitives
     base/intrinsics.k         __builtin_* intrinsics    memory, traits, bits, atomics, target
@@ -112,10 +112,6 @@ What module.k declares itself, and why it cannot move yet:
                     of its file ICEs in codegen (TokenSink: "span runs past
                     the end of its buffer"), so a file of only
                     these cannot be built until that is fixed.
-  crash!            A prelude macro is found in the root's own scope only:
-                    the preprocessor does not follow a `pub import` for
-                    macros. Its target, crash_with, is in errors/crash.k and
-                    is called unqualified.
 
 Imports inside builtin
 ----------------------
@@ -162,7 +158,7 @@ namespace (and CanonicalNodes.k spells Byte's: "::builtin::base::byte_t::Byte").
     RangeFrom       RangeFrom                base/range.k
     RangeTo         RangeTo                  base/range.k
     Yield           Yield                    coro/generator.k
-    Ordering        Ordering                 base/ordering.k
+    Ordering        Ordering                 base/cmp.k
     Null            Null                     module.k
     NullT           null_t                   module.k
     UnsafeTag       __builtin_unsafe_t       module.k
@@ -198,7 +194,7 @@ Yield's `next`, `current`;
 FmtBuf's `text`, `finish` and the `put_<kind>` family (fmt_put_name).
 
 Not lang items, but named by something else and so not free to rename:
-crash_with (the `crash!` macro's body), YieldPromise (Yield's
+crash_with (what `crash!` calls), YieldPromise (Yield's
 `promise_type`, the C++ coroutine protocol), Suspend's await_* and
 YieldPromise's get_return_object / initial_suspend / final_suspend /
 yield_value / return_void / unhandled_exception (C++'s coroutine

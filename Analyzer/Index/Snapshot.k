@@ -197,20 +197,20 @@ extend ScopeFact {
 }
 
 /// the ScopeFact of every declaration some file's overlay has
-/// named, by declaration, for the walks of one check.
+/// named, by declaration.
 ///
 /// A core file is imported by hundreds of files and the builtin
 /// library by all of them: each of their walks would spell the
 /// same names and print the same signatures again (most of what
 /// the scope rows cost, measured on a 442-file graph). Shared by
 /// the walks of a check, which run on Sema's threads: every call
-/// takes the lock. A tree that a re-check replaced is freed in
-/// time (LiveCheck's retired trees, a whole re-check's old
-/// instance) and a later declaration may be given its address, in
-/// the middle of a step too: a fact answers only for the
-/// declaration whose name is where it was and whose node kind is
-/// the same (`loc`, `tag`), and the facts are emptied before each
-/// check or re-check (`clear`) so they do not grow.
+/// takes the lock. A live worker keeps them from step to step: a
+/// tree that a re-check replaced keeps its addresses until it is
+/// freed, and the facts are emptied then
+/// (IndexObserver::on_freed), so no declaration is answered with
+/// another's fact and they do not grow. A fact also answers only
+/// for the declaration whose name is where it was and whose node
+/// kind is the same (`loc`, `tag`).
 pub class ScopeFacts {
     var mu_:   kairo::std::Mutex
     var at_:   {u64: u32}
@@ -314,7 +314,7 @@ pub const SK_ERROR:       string = "error"
 pub const SK_FILES:       string = "files" ///< the indexed files' nodes; in a node, the paths its rows index
 pub const SK_UNCHECKED:   string = "unchecked" ///< files syntax errors left unchecked
 pub const SK_PARTIAL:     string = "partial" ///< files checked without the bodies the errors are in
-pub const SK_WIDE:        string = "wide" ///< every file indexed; false over WIDE_INDEX_LIMIT (the open buffers only)
+pub const SK_WIDE:        string = "wide" ///< every file indexed; false over WIDE_INDEX_LIMIT or without a root (the open buffers only)
 pub const SK_HEADER:      string = "header" ///< `--as-module` (the header job): the module's header, relative
 pub const SK_ERRORS:      string = "errors" ///< `--as-module`: the run's error count
 pub const SK_CXX_FLAGS:   string = "cxx_flags"
@@ -328,7 +328,13 @@ pub const SK_RUN_US:      string = "run_us"
 pub const SK_WALK_US:     string = "walk_us"
 pub const SK_WRITE_US:    string = "write_us"
 pub const SK_ASSEMBLE_US: string = "assemble_us"
-pub const SK_UNIT_FIDS:   string = "unit_fids"
+pub const SK_UNIT_FIDS:   string = "unit_fids" ///< the graph's files, what WIDE_INDEX_LIMIT is a limit of (SK_DEPS has the pins' module.k files too)
+pub const SK_TABLE_US:    string = "table_us" ///< live: the part of `walk_us` in files with no rows
+pub const SK_LAYOUT_US:   string = "layout_us" ///< live: the layout lines, after lowering
+pub const SK_RENDER_US:   string = "render_us" ///< live: the step's diagnostics rendered
+pub const SK_ROW_BYTES:   string = "row_bytes" ///< live: what the worker keeps of file nodes
+pub const SK_TABLE_BYTES: string = "table_bytes" ///< live: of declaration tables
+pub const SK_DIAG_BYTES:  string = "diag_bytes" ///< live: of diagnostic rows
 
 // the document: the entry's target names (Worker.k, write_target_names)
 pub const SK_CLANG_BUILTINS: string = "clangBuiltins" ///< the builtins clang gives the target that a program can name (BuiltinsSet::nameable)

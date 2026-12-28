@@ -74,7 +74,10 @@ import AST::Node::Base::{
 }
 import AST::Node::CanonicalNodes::canon_unqual
 import AST::Node::Casting::cast
-import AST::Node::Expressions::MatchExpr
+import AST::Node::Expressions::{
+    InitField,
+    MatchExpr,
+}
 import AST::Node::Patterns::{
     AlternationPattern,
     ConstructorPattern,
@@ -180,6 +183,12 @@ pub class PatternChecking derives RecursiveASTVisitor<PatternChecking> {
         n->covering_arm  = v.covering_arm
         n->open_tail     = v.open_tail
         return true
+    }
+
+    fn traverse_value_forms(self, f: *InitField) {
+        self.sc->diag->push_suppress()
+        self.walk_value_forms(f)
+        self.sc->diag->pop_suppress()
     }
 
     /// # one match

@@ -13,14 +13,14 @@ import std::io::println
 class Base {
     pub var text: string
     fn Base(self, const s: string) {
-        self.text.push_str(s)
-        self.text.push_str(
+        self.text.push_string(s)
+        self.text.push_string(
             " ......................................................",
         )
     }
 
     fn grow(self) -> usize {
-        self.text.push_str(
+        self.text.push_string(
             "the base grows ........................................................",
         )
 
@@ -33,7 +33,7 @@ class Derived derives Base {
     fn Derived(self) {
         Base::Base(self, "derived")
         check(cur == 0, "the derived constructor opens no arena")
-        self.own.push_str(
+        self.own.push_string(
             "the derived part's own field, from the global heap ....................",
         )
     }
@@ -48,7 +48,7 @@ class Dog derives Base {
     pub var name: string
     fn Dog(self) {
         Base::Base(self, "dog")
-        self.name.push_str(
+        self.name.push_string(
             "a dog's name, in the dog's own arena ..................................",
         )
     }
@@ -110,7 +110,7 @@ class Cat derives Animal {
     fn Cat(self) {
         Animal::Animal(self, 4)
         var s = "a local of the constructor, in the scope .............................".copy()
-        s.push_str("!")
+        s.push_string("!")
         self.n = s.size()
     }
 }

@@ -25,6 +25,9 @@ Usage:
   Scripts/destroy_fuzz.py --out DIR --filter 'arg_*' -j 1
   Scripts/destroy_fuzz.py --out DIR --no-reduce      # faster: keep failures as written
   Scripts/destroy_fuzz.py --emit DIR                 # write the programs, run nothing
+
+The programs call string::push_string, so the compiler needs a builtin library
+of 0.3.5 or newer; for an older install, add `-- --builtins-dir=<checkout>/Lib/builtin`.
 """
 from __future__ import annotations
 
@@ -157,9 +160,9 @@ fn fill(n: i32, c: char) -> string {
 
 fn mks() -> string {
     var s = string()
-    s.push_str("  ")
+    s.push_string("  ")
     for var i: i32 = 0; i < 40; ++i { s.push('A') }
-    s.push_str("  ")
+    s.push_string("  ")
     return s
 }
 
@@ -304,8 +307,8 @@ _self_string("self_range", "s = s[2..26]", A24)
 _self_string("self_trim", "s = s.trim()", A40)
 _self_string("self_view", "s = s.view()", FULL)
 _self_string("self_concat", "s = s.view() + s[2..10]", FULL + "A" * 8)
-_self_string("self_push_str_view", "s.push_str(s.view())", FULL + FULL)
-_self_string("self_push_str_range", "s.push_str(s[2..10])", FULL + "A" * 8)
+_self_string("self_push_str_view", "s.push_string(s.view())", FULL + FULL)
+_self_string("self_push_str_range", "s.push_string(s[2..10])", FULL + "A" * 8)
 _self_string("self_append_range", "s += s[2..10]", FULL + "A" * 8)
 SELF_SHAPES["self_copy"] = ("string", "var s = mks()\ns = s[2..].copy()\nchurn()\nchk(s, \"%s\")" % FULL[2:], "")
 
@@ -558,9 +561,9 @@ def main() -> int:
         d = Path(a.emit)
         d.mkdir(parents=True, exist_ok=True)
         for c in todo:
-            (d / f"{c.name}.k").write_text(c.preamble + c.section + FINISH)
+            (d / f"{c.name}.k").write_text(c.preamble + c.section + FINISH, newline="\n")
             if c.plain:
-                (d / f"{c.name}.plain.k").write_text(c.preamble + c.plain + FINISH)
+                (d / f"{c.name}.plain.k").write_text(c.preamble + c.plain + FINISH, newline="\n")
         print(f"{len(todo)} programs in {d}")
         return 0
     if not a.out:

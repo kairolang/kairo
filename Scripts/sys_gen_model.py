@@ -544,6 +544,8 @@ def parse_outcome(path, line, backends, text):
     if len(codes) > 1 and ("any" in codes or "would_block" in codes):
         raise GenError(path, line, "'any' and 'would_block' stand alone")
     result = m.group(2).strip()
+    if codes == ["any"] and result.startswith("check "):
+        raise GenError(path, line, "'on any' gives the result: 'check' is for named codes")
     if result not in ("crash", "raise"):
         check_expr(path, line, result)
     return Outcome(line, backends, codes, result)

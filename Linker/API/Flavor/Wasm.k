@@ -161,15 +161,7 @@ pub class WasmArgs {
         }
 
         /// # search path, user's first
-        for const *d in o->lib_dirs {
-            argv.push(f"-L{*d}")
-        }
-
-        if !tc.toolchain_lib.is_empty() {
-            argv.push(f"-L{tc.toolchain_lib}")
-        }
-
-        for *d in tc.lib_dirs {
+        for const *d in tc.search_dirs(o) {
             argv.push(f"-L{*d}")
         }
 
@@ -213,7 +205,7 @@ pub class WasmArgs {
         job.push_inputs(job.lazy_objects, "--start-lib", "--end-lib", &argv)
 
         for const *spec in o->link_libs {
-            WasmArgs::_user_lib(*spec, &argv, &msgs)
+            WasmArgs::user_lib(*spec, &argv, &msgs)
         }
 
         if !no_libs {
@@ -416,9 +408,7 @@ pub class WasmArgs {
     /// `-l foo`, `-l static:foo`, or a path to an archive or object, which
     /// goes in as an input. `dynamic:` cannot be satisfied: wasm links
     /// statically.
-    priv static fn _user_lib(const spec:  string,
-                             @inout argv: [string],
-                             @inout msgs: [LinkMessage]) {
+    pub static fn user_lib(const spec: string, @inout argv: [string], @inout msgs: [LinkMessage]) {
         var name = spec.copy()
         if LinkText::starts_with(spec.copy(), "static:") {
             name = LinkText::slice(spec, 7, spec.size())
@@ -441,6 +431,12 @@ pub class WasmArgs {
                 ),
             )
 
+            return
+        }
+
+        // `-l :file`: lld looks for a file of that name in the -L directories
+        if LinkText::starts_with(name.copy(), ":") {
+            argv.push(f"-l{name}")
             return
         }
 

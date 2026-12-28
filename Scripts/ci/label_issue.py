@@ -45,7 +45,7 @@ TITLE = [
     (r"\bkld\b|\bksys\b|\bsysroots?\b|\blinker\b", "area:linker"),
     (r"\bkcc\b|\bffi\b|c\+\+ interop", "area:interop"),
     (r"(?<![\w:])std::", "area:std"),
-    (r"\bkatar\b|\bkbld\b|package manager", "area:tools"),
+    (r"\bkatar\b|\bktextract\b|\bkbld\b|package manager", "area:tools"),
     (r"\bdebugger\b|\blldb\b|\bgdb\b|debug info", "area:debugging"),
 ]
 

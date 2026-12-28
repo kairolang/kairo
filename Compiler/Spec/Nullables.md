@@ -1,25 +1,15 @@
 # Nullable types
 
-Document identifier: KS-TYP-0002
-
-Issue: 1.0-w01
-
-Date: 2026-12-23
-
-Quality state: draft
-
-Visibility: public
-
-Applicability: kairo 0.3.5 to 0.3.5, all targets
-
-Supersedes: none
-
-Author: D. Kartik,
-
-Kind: language
-
-Page code: NULLABLE
-
+Document identifier: KS-TYP-0002  
+Issue: 1.0-w01  
+Date: 2026-12-23  
+Quality state: draft  
+Visibility: public  
+Applicability: kairo 0.3.5 to 0.3.5, all targets  
+Supersedes: none  
+Author: D. Kartik,  
+Kind: language  
+Page code: NULLABLE  
 Status: partly implemented (kairo 0.3.5).
 
 ## 2 Scope
@@ -42,7 +32,7 @@ The language rules are in the language reference, on its page about nullables. T
 
 ### 3.1 The type
 
-#### 3.1.1 The `?` suffix
+#### 3.1.1 The ? suffix
 
 NULLABLE-1 The `?` suffix is the only spelling of a nullable type.
 
@@ -52,7 +42,7 @@ NULLABLE-3 A `T?` holds its `T` by value. A record that contains a nullable of i
 
 KS-TLC-0013 1.0-w01 specifies the check of such cycles.
 
-NULLABLE-4 The value of a `T?` exists only while the nullable holds one. It is constructed in place and destroyed exactly once.
+NULLABLE-4 The value of a `T?` exists only while the nullable holds one. The value is destroyed when the nullable stops holding it.
 
 NULLABLE-5 The copy and the move of a `T?` follow those of `T`.
 
@@ -145,7 +135,7 @@ NULLABLE-33 The pointer shorthand is `SC266E` when at least one of these holds:
 
 a. The number of stars does not match the depth of the pointer.
 
-b. The initialiser `e` is not a pointer.
+b. The initializer `e` is not a pointer.
 
 c. An `unsafe` disagrees with the outermost pointer.
 
@@ -164,7 +154,7 @@ NULLABLE-39 In destructuring and in `for`, as in `for var *x in xs`, the star is
 
 NULLABLE-40 A binder takes one star, and `for **x in xs` is `S058E`.
 
-NULLABLE-41 The initialiser of a C-style `for` is a declaration and takes the shorthand of a declaration at any depth.
+NULLABLE-41 The initializer of a C-style `for` is a declaration and takes the shorthand of a declaration at any depth.
 
 NULLABLE-42 A `var x = e`, `const x = e` or `static x = e` with no annotation and no shorthand is `SC226W` when `e` is nullable, a pointer, or both.
 
@@ -172,7 +162,7 @@ NULLABLE-43 The fix-it of NULLABLE-42 inserts `?` after the name for a nullable,
 
 NULLABLE-44 NULLABLE-42 does not report a partial shorthand, as in `var c? = &n`.
 
-NULLABLE-45 NULLABLE-42 covers the initialiser of a C-style `for` and the locals inside a closure.
+NULLABLE-45 NULLABLE-42 covers the initializer of a C-style `for` and the locals inside a closure.
 
 NULLABLE-46 NULLABLE-42 does not cover captures, binders of destructuring and of `for`, dependent types, implicit declarations and `eval` declarations.
 
@@ -184,7 +174,7 @@ NULLABLE-47 The compiler checks library files for NULLABLE-42 as it checks the f
 
 NULLABLE-48 The present tests are `x?`, `x != null` and `null != x`. The absent tests are `!x?`, `x == null` and `null == x`.
 
-NULLABLE-49 The compiler recognises a null test through parentheses, and through `!` and `not` at any depth. Each `!` and each `not` flips the test.
+NULLABLE-49 The compiler recognizes a null test through parentheses, and through `!` and `not` at any depth. Each `!` and each `not` flips the test.
 
 NULLABLE-50 The operand of a null test shall be nullable.
 
@@ -235,7 +225,7 @@ NULLABLE-66 The flag `-Wno-nonnull-compare` turns the warning of NULLABLE-63 off
 
 NULLABLE-67 A safe pointer `*T` has no default value, because null is not a value of it. A local of that type holds nothing until it is assigned.
 
-NULLABLE-68 A field of the type `*T` shall have an initialiser or a constructor that sets it.
+NULLABLE-68 A field of the type `*T` shall have an initializer or a constructor that sets it.
 
 NULLABLE-69 A `*T?` and an `unsafe *T` have the default value null.
 
@@ -395,7 +385,7 @@ a. The types are spelled alike.
 b. The types are known only by their bounds, and a `requires __builtin_is_same` of the declaration equates them.
 
 
-NULLABLE-124 A `T?` that is handed to a `T` of NULLABLE-123 is a read of its value, which is decidable before instantiation. An unproven `T?` is therefore `SC265E` in the generic body.
+NULLABLE-124 A `T?` that is handed to a `T` of NULLABLE-123 is a read of its value, which is decidable before instantiation. An unproven `T?` is therefore `SC265E` in the generic body. One that is not a place, such as the result of a call, is `SC028E` there. The body of an `eval if` branch that an instance decides is excepted.
 
 #### 3.3.2 Places and states
 
@@ -427,7 +417,7 @@ TABLE 2. State that a right side gives
 
 Among the right sides that give Maybe are a call that returns `T?`, an untracked field, and a `??` with a nullable right side.
 
-NULLABLE-132 A nullable parameter starts Maybe. A `var x: T?` with no initialiser starts Null.
+NULLABLE-132 A nullable parameter starts Maybe. A `var x: T?` with no initializer starts Null.
 
 NULLABLE-133 A condition has a true set and a false set of states, as table 3 lists in 3.3.3.
 
@@ -648,7 +638,7 @@ e. A `.` and a `->`, on the base or on the path so far, and the base of a subscr
 
 f. A conversion where a `T` is wanted and a `T?` is given, also in a generic body.
 
-g. The initialiser of a pointer shorthand `var *y = e`.
+g. The initializer of a pointer shorthand `var *y = e`.
 
 h. The arguments of a call, under the condition of NULLABLE-188.
 
@@ -667,7 +657,7 @@ n. A cast toward a non-nullable target (see 3.3.10).
 o. The scrutinee of a match (see 3.3.6).
 
 
-An initialiser, a `return` and an argument through a `fn` pointer are conversions of item f. The ranges of item i are `a..b`, `a..=b`, an open range, a `for` header and a slice.
+An initializer, a `return` and an argument through a `fn` pointer are conversions of item f. The ranges of item i are `a..b`, `a..=b`, an open range, a `for` header and a slice.
 
 NULLABLE-186 The operators `==` and `!=` consume a nullable operand in two cases:
 
@@ -796,13 +786,19 @@ TABLE 5. Diagnostics
 | `S055E` | `T??` written as a type |
 | `S058E` | `var x?: T`, `var *y: T`, or a shorthand on a field |
 | `S060E` | a malformed `unwrap!` |
+| `SC027E` | a conversion that `T as U?` lacks; a cast of unproven `T?` |
 | `SC028E` | `T` converted to `(T?)?` |
+| `SC029E` | an unproven `T?` cast to `T` |
+| `SC031W` | a redundant cast of a narrowed read |
 | `SC033E` | `??` operands with no join |
 | `SC033E` | `===` sides that do not unify |
 | `SC034E` | `===` with no nullable operand |
+| `SC063E` | `==` of two nullables whose payload has a Kairo `op ==` |
 | `SC065W` | `??` on a non-nullable left side |
 | `SC066E` | postfix `?` on a non-nullable |
+| `SC071E` | a write to the result of a `?.` chain |
 | `SC076E` | `var x? = null` |
+| `SC182E` | a `??` or `?.` that copies an uncopyable payload |
 | `SC226W` | an inferred type that hides a nullable or a pointer |
 | `SC254E` | a match on a nullable that does not answer null first |
 | `SC260E` | `== null`, `?.`, `?->` or `unwrap!` on a non-nullable |
@@ -810,4 +806,5 @@ TABLE 5. Diagnostics
 | `SC263E` | `===` on nullable raw pointers outside `unsafe` |
 | `SC264E` | `=== null` |
 | `SC265E` | a value read of a Maybe place or a Null place |
-| `SC266E` | a pointer shorthand that does not match its initialiser |
+| `SC266E` | a pointer shorthand that does not match its initializer |
+| `SC403W` | a safe pointer compared with `&null` |

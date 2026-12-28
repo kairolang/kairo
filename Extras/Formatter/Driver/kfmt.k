@@ -37,11 +37,14 @@ ffi "c++" import "Native/Types.hh"
 ffi "c" import "stdlib.h"
 ffi "c" import "string.h"
 ffi "c++" import "filesystem"
+ffi "c++" import "llvm/Support/FileSystem.h"
 ffi "c++" import "llvm/Support/InitLLVM.h"
 ffi "c++" import "llvm/Support/TargetSelect.h"
 ffi "c++" import "llvm/Support/raw_ostream.h"
 ffi "c++" import "vector"
 
+import API::EnvNames::EnvNames
+import API::FS::LinkFS
 import AST::Context::ASTContext::*
 import AST::Context::TranslationUnit::*
 import AST::Node::Base::*
@@ -61,6 +64,7 @@ import Options::*
 import Renderer::*
 import Resolution::ModulePath::*
 import Support::Ascii::copy_strings
+import Support::FileIO::AtomicFile::replace_file
 import Support::FileIO::Path::*
 import Support::NullAddr::is_null_addr
 import Token::TokenKind::*
@@ -733,8 +737,10 @@ fn dedent_line(const s: string, line: usize) -> string {
 }
 
 /// 0 unchanged, 1 changed (reformatted, or would be), 2 refused or failed.
+/// `at` is the file `name` stands for, where its imports are looked for.
 fn format_one_file(ci:          *CompilerInstance,
                    const name:  string,
+                   const at:    string,
                    mode:        FmtMode,
                    set:         Settings,
                    const roots: [string]) -> i32 {
@@ -765,7 +771,7 @@ fn format_one_file(ci:          *CompilerInstance,
     }
 
     var fmt = Formatter(unwrap!(u.ctx), ci, fid, set)
-    fmt.file_dir = Path::parent_of(Path::absolute_if_exists(name.copy()))
+    fmt.file_dir = Path::parent_of(Path::absolute_if_exists(at.copy()))
     fmt.roots    = roots.copy()
     if !fmt.prepare() {
         io::eprintln(f"kfmt: {name}: could not lex")
@@ -816,8 +822,19 @@ fn format_one_file(ci:          *CompilerInstance,
         } case FmtMode::Check {
             io::println(name)
         } case FmtMode::Write {
-            if !Path::write_file(name, out) {
-                io::eprintln(f"kfmt: {name}: cannot write")
+            // an editor may have saved the file since it was loaded; one that
+            // holds `out` was named twice
+            var now: string
+            if !LinkFS::read(name, &now) || now != orig && now != out {
+                io::eprintln(
+                    f"kfmt: {name}: changed while it was being formatted; left unchanged",
+                )
+
+                return 2
+            }
+
+            if now != out && !replace_file(name, out, &why) {
+                io::eprintln(f"kfmt: {name}: cannot write: {why}")
                 return 2
             }
         }
@@ -998,7 +1015,25 @@ pub fn main(argc: i32, argv: unsafe *(unsafe *c_char)) -> i32 {
         return 1
     }
 
+    // kals formats a copy of an editor's buffer and names the file the copy
+    // stands for: what lies around that file decides what an import means,
+    // and the build's directories arrive as -I. The directory kals was
+    // started in says nothing about them, so the copy's own stands in for it.
+    var stands_for = LinkFS::env(EnvNames::kfmt_source_path())
+    if mode != FmtMode::Stdout
+        || inputs.size() != 1
+        || Path::extension_of(inputs[0].copy()) != ".k" {
+        stands_for = ""
+    } else if !stands_for.is_empty() {
+        var scratch = Path::parent_of(
+            Path::absolute_if_exists(inputs[0].copy()),
+        )
+
+        llvm::sys::fs::set_current_path(llvm::Twine(kairo::sref(scratch)))
+    }
+
     ci->initialize(Path::cwd())
+    unwrap!(ci->imp())->ignore_pins() // formatting needs no import
 
     // the -I directories, for the 5.1 module-collision test
     var roots: [string]
@@ -1051,7 +1086,8 @@ pub fn main(argc: i32, argv: unsafe *(unsafe *c_char)) -> i32 {
     var changed: usize = 0
     var failed:  usize = 0
     for var i: usize = 0; i < files.size(); ++i {
-        var r = format_one_file(ci, files[i], mode, set, roots)
+        var at = if (stands_for.is_empty()) => files[i].copy() else => stands_for.copy()
+        var r = format_one_file(ci, files[i], at, mode, set, roots)
         if r == 1 {
             changed += 1
         }

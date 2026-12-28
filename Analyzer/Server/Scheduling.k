@@ -18,6 +18,7 @@ ffi "c++" import "llvm/Support/Program.h"
 ffi "c++" import "optional"
 ffi "c++" import "string"
 ffi "c" import "kals_io.h"
+ffi "c" import "stdlib.h"
 ffi "c++" import "llvm/ADT/SmallVector.h"
 ffi "c++" import "chrono"
 
@@ -38,6 +39,10 @@ import Json::{
 import JsonRpc::Transport
 import Protocol::*
 import Resolution::ModulePath::*
+import Resolution::SearchRoot::{
+    module_dir_at_or_above,
+    split_module_name,
+}
 import Server::ClangdBridge::*
 import Server::CodeActions::*
 import Server::Completion::*
@@ -67,6 +72,7 @@ import TextScan::{
 import Tuning::*
 import Workspace::CompileCommandsLoader::{
     Project,
+    compile_db_name,
     project_file_name,
 }
 import std::io
@@ -142,6 +148,42 @@ pub fn now_us() -> i64 {
     return d.count() as i64
 }
 
+/// A worker's deaths and timeouts, forgiven once RESTART_FORGIVE_MS pass
+/// without one (KALS_DEBUG_RESTART_FORGIVE_MS: a test's shorter wait). A
+/// restart for memory is not counted.
+pub class RestartBudget {
+    pub var spent:   u64 = 0
+    pub var last_ms: i64 = 0 ///< now_ms() of the last one counted
+
+    fn RestartBudget(self) = default
+
+    /// Counts one death; true when that spends `max`.
+    fn lose(self, max: u64) -> bool {
+        if self.quiet_() {
+            self.spent = 0
+        }
+
+        self.spent += 1
+        self.last_ms = now_ms()
+        return self.spent >= max
+    }
+
+    /// Whether `max` are spent and not yet forgiven.
+    fn out_of(const self, max: u64) -> bool {
+        return (self.spent >= max) && (!self.quiet_())
+    }
+
+    priv fn quiet_(const self) -> bool {
+        var        window = RESTART_FORGIVE_MS
+        var unsafe *env   = getenv(r"KALS_DEBUG_RESTART_FORGIVE_MS")
+        if env != &null {
+            window = atoll(env) as i64
+        }
+
+        return (now_ms() - self.last_ms) >= window
+    }
+}
+
 /// The persistent syntax worker's state (SyntaxChild::state).
 pub enum SynWorker derives u8 {
     NotRunning,
@@ -157,13 +199,13 @@ pub enum SynWorker derives u8 {
 pub class SyntaxChild {
     /// NotRunning -> Idle (spawned) or Failed; Idle -> Busy (a request
     /// sent); Busy -> Idle (answered) or, lost (EOF, a timeout), stopped
-    /// and spawned again or Failed past SYNTAX_SERVER_MAX_RESTARTS.
-    /// Failed is for the session: the per-process path takes every pass.
-    pub var state:    SynWorker = SynWorker::NotRunning
-    pub var pid:      i64       = -1 ///< Idle and Busy: the process
+    /// and spawned again, unless that spends its restart budget. Failed
+    /// (no pipes here) is for the session.
+    pub var state:    SynWorker     = SynWorker::NotRunning
+    pub var pid:      i64           = -1 ///< Idle and Busy: the process
     pub var t:        Transport ///< over its pipes (fd_in, fd_out)
-    pub var passes:   u64       = 0 ///< answers since it started: it is recycled (Tuning.k)
-    pub var restarts: u64       = 0 ///< deaths and timeouts: past the cap, the per-process path only
+    pub var passes:   u64           = 0 ///< answers since it started: it is recycled (Tuning.k)
+    pub var restarts: RestartBudget ///< spent: the per-process path only
 
     /// Busy only: the request in flight.
     pub var id:      i64    = 0  ///< its id
@@ -183,7 +225,7 @@ pub class SyntaxChild {
 
     /// No pipes on this platform, or it keeps dying.
     fn failed(const self) -> bool {
-        return self.state == SynWorker::Failed
+        return (self.state == SynWorker::Failed) || self.restarts.out_of(SYNTAX_SERVER_MAX_RESTARTS)
     }
 }
 
@@ -223,6 +265,7 @@ pub class LiveSent {
     /// The buffers it was sent, as Job::text_paths / texts.
     pub var text_paths: [string]
     pub var texts:      [string]
+    pub var began_ns:   u64      = 0 ///< as Job's
 
     /// As Job's: the work-done progress token shown for it (empty: none),
     /// the file the worker counts checked files into, the last count.
@@ -248,6 +291,7 @@ pub class LiveSent {
         o.rev         = self.rev
         o.out         = self.out.copy()
         o.ms          = self.ms
+        o.began_ns    = self.began_ns
         o.text_paths  = self.text_paths.copy()
         o.texts       = self.texts.copy()
         o.progress    = self.progress.copy()
@@ -304,18 +348,26 @@ pub class LiveAsk {
     }
 }
 
-/// A live index worker (`kals --worker --index-server`, LiveIndex.k): one
-/// process holding one entry's checked graph.
+/// An entry's live index worker (`kals --worker --index-server`,
+/// LiveIndex.k): one process holding the entry's checked graph. The record
+/// outlives the process, so an entry whose worker another entry takes keeps
+/// its restart budget.
 pub class LiveChild {
-    pub var entry:    string    = ""    ///< the entry file it holds
-    pub var pid:      i64       = -1    ///< -1: not running
-    pub var t:        Transport         ///< over its pipes
-    pub var steps:    u64       = 0     ///< answers since it started
-    pub var restarts: u64       = 0     ///< deaths and timeouts
-    pub var failed:   bool      = false ///< no pipes here, or it keeps dying: a process per run
-    pub var base_rss: i64       = -1    ///< resident MB after its first check
-    pub var rss:      i64       = -1    ///< resident MB after its last answer
-    pub var last_ms:  i64       = 0     ///< now_ms() of its last answer
+    pub var entry:    string        = ""    ///< the entry file it holds
+    pub var pid:      i64           = -1    ///< -1: not running
+    pub var t:        Transport             ///< over its pipes
+    pub var steps:    u64           = 0     ///< answers since it started
+    pub var restarts: RestartBudget         ///< spent: a process per run until forgiven
+    pub var failed:   bool          = false ///< no pipes here: a process per run
+    pub var held:     bool          = false ///< it holds one of the LIVE_MAX_CHILDREN slots
+    pub var used:     i64           = 0     ///< the id of the last request it was sent
+    pub var base_rss: i64           = -1    ///< resident MB after its first check
+    pub var rss:      i64           = -1    ///< resident MB after its last answer
+    pub var scripted: usize         = 0     ///< sizes read from KALS_DEBUG_LIVE_RSS_MB
+    pub var drained:  i64           = 0     ///< files re-checked in place since it was last idle
+    pub var drains:   u32           = 0     ///< wide drains seen, up to LIVE_WIDE_DRAINS
+    pub var plateau:  i64           = 0     ///< the largest resident MB after one of them
+    pub var last_ms:  i64           = 0     ///< now_ms() of its last answer
 
     /// The next run of the entry is a process: the worker died on, or
     /// could not take, the text as it stands.
@@ -353,6 +405,7 @@ pub class Job {
     pub var how:        string                 = HOW_RUN.copy() ///< Complete: what computed it (M_KALS_COMPLETED)
     pub var t0_us:      i64                    = 0 ///< Complete: now_us() when the request arrived
     pub var started_ms: i64                    = 0
+    pub var began_ns:   u64                    = 0 ///< Index, Header: now_ns() before it read its first file
     pub var rooted:     bool                   = true ///< Index: run with `--root` (indexes_project_)
 
     /// Index: killed because its entry changed under it (touch). Its
@@ -410,6 +463,7 @@ pub class Job {
         o.how         = self.how.copy()
         o.t0_us       = self.t0_us
         o.started_ms  = self.started_ms
+        o.began_ns    = self.began_ns
         o.rooted      = self.rooted
         o.stale       = self.stale
         o.progress    = self.progress.copy()
@@ -446,6 +500,10 @@ pub class Entry {
     /// Every file the last run read: what this entry must be re-run for.
     pub var files: [string]
 
+    /// Every file its unresolved imports could name (seek_imports_): what it
+    /// must be re-run for when one appears.
+    pub var sought: [string]
+
     /// The last run's output: what the diagnostics are read from.
     pub var snap:     JsonDoc
     pub var has_snap: bool    = false
@@ -459,7 +517,12 @@ pub class Entry {
     pub var idx:     JsonDoc
     pub var has_idx: bool    = false
     pub var idx_rev: u64     = 0     ///< revision `idx` was computed at
-    pub var ran:     bool    = false ///< a run finished, with or without a snapshot
+
+    /// The buffers `idx` was given, and beside each path the text.
+    pub var idx_paths: [string]
+    pub var idx_texts: [string]
+
+    pub var ran: bool = false ///< a run finished, with or without a snapshot
 
     pub var dirty:      bool = true
     pub var running:    bool = false
@@ -548,6 +611,27 @@ pub class Parked {
     }
 }
 
+/// The `-I` directories of the compile arguments `args`, each made absolute
+/// against `dir`.
+pub fn include_roots(const args: [string], const dir: string) -> [string] {
+    var out: [string]
+    for var a: usize = 0; a < args.size(); ++a {
+        var root: string = ""
+        if args[a] == "-I" && a + 1 < args.size() {
+            a += 1
+            root = args[a].copy()
+        } else if args[a].starts_with("-I") && args[a].size() > 2 {
+            root = args[a][2..].copy()
+        } else {
+            continue
+        }
+
+        out.push(Path::absolute_if_exists(root, dir))
+    }
+
+    return out
+}
+
 extend Server {
     /// Adds `e` to the entry list under a new id; its index.
     fn add_entry_(self, @inout e: Entry) -> usize {
@@ -602,6 +686,8 @@ extend Server {
         self.disown_runs_(self.entries[k].id)
         self.trace("entry retired " + self.entries[k].entry)
         self.entries[k].files.clear()
+        self.entries[k].idx_paths.clear()
+        self.entries[k].idx_texts.clear()
         self.entries[k].entry    = ""
         self.entries[k].has_snap = false
         self.entries[k].has_idx  = false
@@ -664,16 +750,9 @@ extend Server {
             return true
         }
 
-        for var a: usize = 0; (a + 1) < self.entries[ei].args.size(); ++a {
-            if self.entries[ei].args[a] != "-I" {
-                continue
-            }
-
-            var root = Path::absolute_if_exists(
-                self.entries[ei].args[a + 1].copy(),
-                self.entries[ei].dir,
-            )
-
+        var roots = include_roots(self.entries[ei].args, self.entries[ei].dir)
+        for *dir in roots {
+            var root = dir->copy()
             if !root.ends_with("/") {
                 root = root + "/"
             }
@@ -684,6 +763,32 @@ extend Server {
         }
 
         return false
+    }
+
+    /// The directories a build of `path` searches: for each entry that holds
+    /// the file or could reach it, the directory it runs in and its `-I`
+    /// roots; for a file no entry reaches, those of default_args. The same
+    /// answer before and after the entries have run.
+    fn search_dirs(const self, const path: string) -> [string] {
+        var out: [string]
+        for var i: usize = 0; i < self.entries.size(); ++i {
+            if self.entries[i].entry.is_empty()
+                || !self.entries[i].holds(path) && !self.could_hold(i, path) {
+                continue
+            }
+
+            out.push(self.entries[i].dir.copy())
+            out.append(include_roots(self.entries[i].args, self.entries[i].dir))
+        }
+
+        if out.size() == 0 {
+            out.push(self.project.dir.copy())
+            out.append(
+                include_roots(self.project.default_args, self.project.dir),
+            )
+        }
+
+        return out
     }
 
     /// The entry for `path`. usize::MAX while that is not known yet.
@@ -789,26 +894,7 @@ extend Server {
             self.memo_drop_()
         }
 
-        for var i: usize = 0; i < self.entries.size(); ++i {
-            if self.entries[i].holds(path) {
-                self.entries[i].dirty      = true
-                self.entries[i].change_rev = self.rev
-                // A buffer's text the live worker compares itself; only
-                // a change on DISK has to be named to it.
-                if self.live_on && (di == usize::MAX) {
-                    var have = false
-                    for var q: usize = 0; q < self.entries[i].live_changed.size(); ++q {
-                        if self.entries[i].live_changed[q] == path {
-                            have = true
-                        }
-                    }
-
-                    if !have {
-                        self.entries[i].live_changed.push(path.copy())
-                    }
-                }
-            }
-        }
+        self.mark_(path, false)
 
         // A slow run of the text before this change can only produce answers
         // the editor refuses (ContentModified), and the entry cannot start
@@ -836,45 +922,313 @@ extend Server {
         }
 
         if is_cxx_source(path) {
-            self.br_rescan = true
-            self.br_changed.push(path.copy())
-            var told = false
-            for var q: usize = 0; q < self.br_told.size(); ++q {
-                if self.br_told[q] == path {
-                    told = true
-                }
+            self.bridge_told_(path)
+        }
+    }
+
+    /// Marks everything that reads `path` as due, at the current revision.
+    /// `disk`: it is the file on disk that changed, so an entry that looked
+    /// for it and found nothing is due too.
+    fn mark_(self, const path: string, disk: bool) {
+        var open = self.docs.index_of_path(path) != usize::MAX
+        for var i: usize = 0; i < self.entries.size(); ++i {
+            var held = self.entries[i].holds(path)
+            if (!held) && ((!disk) || (!(path in self.entries[i].sought))) {
+                continue
             }
 
-            if !told {
-                self.br_told.push(path.copy())
+            // Checked on its own only because it was open, and deleted since.
+            if disk
+                && self.entries[i].adhoc
+                && (!open)
+                && (self.entries[i].entry == path)
+                && (!Path::exists_at(path)) {
+                self.retire_(i)
+                continue
             }
 
-            // Most recent last, bounded: its .k files' headers go first.
-            var others: [string]
-            for var q: usize = 0; q < self.br_recent.size(); ++q {
-                if self.br_recent[q] != path {
-                    others.push(self.br_recent[q].copy())
-                }
+            self.entries[i].dirty      = true
+            self.entries[i].change_rev = self.rev
+            // No buffer's own edit: the open ones are to be drawn again.
+            if disk {
+                self.entries[i].owe_refresh = true
             }
 
-            var recent: [string]
-            var from:   usize    = 0
-            if (others.size() + 1) > BRIDGE_RECENT_SOURCES {
-                from = others.size() + 1 - BRIDGE_RECENT_SOURCES
+            // The live worker compares the text of the buffers it is sent
+            // itself; any other change has to be named to it.
+            if self.live_on && ((!open) || (!held)) && (!(path in self.entries[i].live_changed)) {
+                self.entries[i].live_changed.push(path.copy())
             }
-
-            for var q = from; q < others.size(); ++q {
-                recent.push(others[q].copy())
-            }
-
-            recent.push(path.copy())
-            self.br_recent = recent.copy()
         }
 
         for var b: usize = 0; b < self.br_files.size(); ++b {
             if (self.br_files[b] == path)
                 || (find_from(self.br_deps[b], path.copy() + "\n", 0) != usize::MAX) {
                 self.br_dirty[b] = true
+            }
+        }
+    }
+
+    // --- files changed on disk (DiskWatch.k) -------------------------------
+
+    /// The editor reports that `path` changed on disk; `listed`: it was made
+    /// or removed. Nothing is marked here and the debounce does not restart,
+    /// since a client watches everything under its root: build trees and other
+    /// checkouts are written all day.
+    fn disk_event_(self, const path: string, listed: bool) {
+        var now = now_ms()
+        if is_cxx_source(path) {
+            if (path in self.br_known) || self.in_walk_(path) {
+                self.memo_drop_()
+                self.bridge_told_(path)
+                self.br_told_ms = now
+            }
+
+            return
+        }
+
+        var open = self.docs.index_of_path(path) != usize::MAX
+        // A file no run read is still a name a completion list can offer.
+        if !self.disk.look(path, now, open) {
+            if listed && path.ends_with(kairo_dot_ext()) && self.in_walk_(path) {
+                self.memo_drop_()
+            }
+
+            return
+        }
+
+        self.memo_drop_()
+        // The runs in flight are of commands the project may not have now.
+        if (Path::filename_of(path) == project_file_name()) && self.disk.may_run(now) {
+            self.disk_commit_(now)
+        }
+    }
+
+    /// Once a loop turn: looks at the watched files when nothing runs and
+    /// nothing is due, and marks what reads the changed ones once they have
+    /// settled. A run in flight is never stopped for the disk.
+    fn disk_watch_(self) {
+        if (!self.jobs.is_empty()) || (self.live_inflight() > 0) {
+            return
+        }
+
+        for var i: usize = 0; i < self.entries.size(); ++i {
+            if self.entries[i].dirty && (!self.entries[i].entry.is_empty()) {
+                return
+            }
+        }
+
+        var now = now_ms()
+        self.disk.idle(now)
+        if self.disk.due(now) {
+            self.disk_sweep_(now, false)
+        }
+
+        if self.disk.ready(now) {
+            self.disk_commit_(now)
+        }
+    }
+
+    /// Looks at the next watched files, or at `all` of them.
+    fn disk_sweep_(self, now: i64, all: bool) {
+        if self.disk.stale {
+            self.disk_keep_()
+        }
+
+        var open: {string}
+        for var k: usize = 0; k < self.docs.docs.size(); ++k {
+            open.insert(self.docs.docs[k].path.copy())
+        }
+
+        if all {
+            self.disk.sweep_all(now, open)
+        } else {
+            self.disk.sweep(now, open)
+        }
+    }
+
+    /// Marks what reads the files found changed.
+    fn disk_commit_(self, now: i64) {
+        var paths = self.disk.take(now)
+        self.trace(f"disk: {paths.size()} file(s) changed, first " + paths[0])
+        self.rev += 1
+        self.memo_drop_()
+        var reload = false
+        for var i: usize = 0; i < paths.size(); ++i {
+            var name = Path::filename_of(paths[i])
+            if name == project_file_name() {
+                reload = true
+            } else if name == compile_db_name() {
+                self.br_rescan = true
+            } else {
+                self.mark_(paths[i], true)
+            }
+        }
+
+        if reload {
+            self.load_project()
+        }
+    }
+
+    /// Stops watching the files nothing reads any more.
+    fn disk_keep_(self) {
+        var want: {string}
+        for var i: usize = 0; i < self.entries.size(); ++i {
+            want.insert(self.entries[i].entry.copy())
+            for var f: usize = 0; f < self.entries[i].files.size(); ++f {
+                want.insert(self.entries[i].files[f].copy())
+            }
+
+            for var f: usize = 0; f < self.entries[i].sought.size(); ++f {
+                want.insert(self.entries[i].sought[f].copy())
+            }
+        }
+
+        for var b: usize = 0; b < self.br_files.size(); ++b {
+            want.insert(self.br_files[b].copy())
+            for dep in self.br_deps[b].split("\n") {
+                want.insert(dep.copy())
+            }
+        }
+
+        for const p in self.project_inputs_() {
+            want.insert(p.copy())
+        }
+
+        self.disk.keep(const &want)
+    }
+
+    /// The files the server itself reads the project from, there or not.
+    fn project_inputs_(const self) -> [string] {
+        var out = self.compile_dbs_()
+        for var i: usize = 0; i < self.project.searched.size(); ++i {
+            out.push(self.project.searched[i].copy())
+        }
+
+        return out
+    }
+
+    /// Watches the places the unresolved imports of entry `ei`'s last run could
+    /// name: the resolver looks for `foo` as foo.k and foo/module.k in the
+    /// import roots, for `self::foo` beside the file, and for `module::foo`
+    /// from the nearest module.k at or above it (R011E, R069E). Those of a buffer
+    /// a live worker holds back are in its side diagnostics alone (live_side_).
+    fn seek_imports_(self, ei: usize, since: u64) {
+        var want: {string}
+        var *s             = &self.entries[ei].snap
+        var x              = s->first(s->get(s->root, SK_DIAGNOSTICS))
+        while (x != json_none()) && (want.size() < WATCH_SEEK_MAX) {
+            self.import_places_(
+                ei,
+                s->get_str(x, SK_PATH),
+                s,
+                s->get(x, SK_DIAG),
+                &want,
+            )
+
+            x = s->next(x)
+        }
+
+        for var b: usize = 0; b < self.docs.docs.size(); ++b {
+            var side = JsonDoc()
+            if (!self.docs.docs[b].side_current())
+                || (!self.entries[ei].holds(self.docs.docs[b].path))
+                || (!side.parse("[" + self.docs.docs[b].side_diags + "]")) {
+                continue
+            }
+
+            var y = side.first(side.root)
+            while (y != json_none()) && (want.size() < WATCH_SEEK_MAX) {
+                self.import_places_(
+                    ei,
+                    self.docs.docs[b].path,
+                    const &side,
+                    y,
+                    &want,
+                )
+
+                y = side.next(y)
+            }
+        }
+
+        self.entries[ei].sought.clear()
+        for const p in want {
+            if self.entries[ei].sought.size() >= WATCH_SEEK_MAX {
+                break
+            }
+
+            self.disk.seek(p, since, now_ms())
+            self.entries[ei].sought.push(p.copy())
+        }
+    }
+
+    /// Adds to `want` the files the import that diagnostic `dg` of `s` quotes, in
+    /// `path` (empty: the entry's file), could name. None for an error of
+    /// another kind.
+    fn import_places_(const self,
+                      ei:         usize,
+                      const path: string,
+                      s:          *const JsonDoc,
+                      dg:         u32,
+                      want:       *{string}) {
+        var code = s->get_str(dg, K_CODE)
+        if (code != "R011E") && (code != "R069E") {
+            return
+        }
+
+        var file = if (path.is_empty()) => (self.entries[ei].entry.copy()) else => path.copy()
+        var msg  = s->get_str(dg, K_MESSAGE)
+        var from = find_from(msg, "'", 0)
+        if from == usize::MAX {
+            return
+        }
+
+        var to = find_from(msg, "'", from + 1)
+        if to == usize::MAX {
+            return
+        }
+
+        var segs            = split_module_name(msg[(from + 1)..to].copy())
+        var here            = Path::parent_of(file)
+        var roots: [string]
+        var at:    usize    = 1
+        if segs.is_empty() {
+            return
+        }
+
+        if segs[0] == "self" {
+            roots.push(here.copy())
+        } else if segs[0] == module_file_stem() {
+            var top = module_dir_at_or_above(here)
+            if top.is_empty() {
+                // In no module: a module.k anywhere above makes one.
+                var up = here.copy()
+                while !up.is_empty() {
+                    want->insert(Path::join_str(up, module_file_name()))
+                    var next = Path::parent_of(up)
+                    if next.size() >= up.size() {
+                        break
+                    }
+
+                    up = next.copy()
+                }
+
+                return
+            }
+
+            roots.push(top.copy())
+        } else {
+            roots = self.import_roots_(file, ei)
+            at    = 0
+        }
+
+        // Each shorter path too: the last names may be declarations in it.
+        for const root in roots {
+            var dir = root.copy()
+            for var q = at; q < segs.size(); ++q {
+                dir = Path::join_str(dir, segs[q].copy())
+                want->insert(dir.copy() + kairo_dot_ext())
+                want->insert(Path::join_str(dir, module_file_name()))
             }
         }
     }

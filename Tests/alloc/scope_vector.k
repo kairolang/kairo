@@ -145,11 +145,11 @@ fn first_block_inside() {
     check(frees[0] == allocs[0], "shrinking an empty vector frees to the scope that made the block")
 }
 
-// with_len of a zero-default type asks for zeroed memory; a scope has no
+// with_size of a zero-default type asks for zeroed memory; a scope has no
 // zeroed entry point, so the block is cleared on the way out.
 @allocator(ArenaA)
 fn zeroed_inside() {
-    var v = Vector<i32>::with_len(500)
+    var v = Vector<i32>::with_size(500)
     check(in_arena(0, at(v)), "with_len in a scope takes its storage from it")
     for var i: usize = 0; i < 500; i += 1 { check(v[i] == 0, "a zeroed block from a scope reads zero") }
 }

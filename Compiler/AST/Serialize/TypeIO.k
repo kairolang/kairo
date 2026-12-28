@@ -205,6 +205,12 @@ fn io_generic_param_type(ar: *ASTArchive, n: *Types::GenericParamType) {
     ar->expr<NamedIdentExpr>(&n->param_name)
     ar->num32(&n->param_index)
     ar->flag(&n->is_pack)
+    eval if !defined!(NDEBUG) {
+        ar->sema_none<Types::GenericParamType>(
+            n->element_of,
+            "GenericParamType::element_of",
+        )
+    }
 }
 
 fn io_type_of_type(ar: *ASTArchive, n: *Types::TypeOfType) {
@@ -280,6 +286,7 @@ fn io_function_pointer_type(ar: *ASTArchive, n: *Types::FunctionPointerType) {
     ar->type_list<Type>(&n->panic_set)
     eval if !defined!(NDEBUG) {
         ar->sema_false(n->canon_panics, "FunctionPointerType::canon_panics")
+        ar->sema_false(n->is_noexcept, "FunctionPointerType::is_noexcept")
         ar->sema_none<Type>(
             n->panic_result,
             "FunctionPointerType::panic_result",
@@ -336,6 +343,7 @@ fn io_opaque_ffi_type(ar: *ASTArchive, n: *Types::OpaqueFFIType) {
         // set only on the canonical store's opaques, which a parsed tree
         // never holds
         ar->sema_none<Type>(n->alias, "OpaqueFFIType::alias")
+        ar->sema_false(n->nameless, "OpaqueFFIType::nameless")
     }
 }
 

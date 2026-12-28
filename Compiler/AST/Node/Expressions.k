@@ -49,9 +49,12 @@ import AST::Node::Base::{
 }
 import AST::Node::Casting::{
     cast,
+    dyn_cast_if_present,
     isa,
 }
 import AST::Node::Declarations::{
+    AdtCtorForm,
+    EnumDecl,
     FnBodyKind,
     FnModifier,
     FunctionDecl,
@@ -87,6 +90,15 @@ pub enum FinalizeKind derives u8 {
     Unchecked, ///< typed by CallTyping; MoveCheck has not decided it.
     Ends,      ///< runs the local's destructor here (its dtor_mode is Elided or Flagged).
     NoEffect,  ///< the local is trivially destroyed: nothing runs (SC305W).
+}
+
+/// What a call a lowering makes to stop the program stands for
+/// (CallExpr::crash).
+pub enum CrashCause derives u8 {
+    Null = 0,  ///< an `unwrap!` of a null, and every other call.
+    EnumCast,  ///< `v as E`: the value is no variant of a closed enum.
+    Downcast,  ///< `p as *D`: the object is not a `D`.
+    Unmatched, ///< a complete `match`: the value is none of the variants.
 }
 
 /// Requirement `req` of `iface`, as a bound on the dependent type `self_`
@@ -192,6 +204,11 @@ pub class CallExpr derives Expr {
     /// TargetCheck.
     pub var lane_adapt: bool = false
 
+    /// Why the call stops the program, which its callee does not say. Written
+    /// by LowerSynth::crash_call and MatchLowering::_policy; one reader,
+    /// FnPurityCheck.
+    pub var crash: CrashCause = CrashCause::Null
+
     /// The record a static-member callee is named THROUGH, when that record
     /// is a generic one's instance, so EmitIR spells `Box<int>::zero()`
     /// rather than the bare class template `Box::zero()`, which names no
@@ -212,8 +229,10 @@ pub class CallExpr derives Expr {
 
     /// A call of a preamble helper bound to no declaration, minted by a
     /// lowering that names a runtime-support template (ZstLowering's member
-    /// read and pointer step, RuntimeArrayLowering's storage and owner); None
-    /// on every other call. `helper_arg` is its
+    /// read and pointer step, RuntimeArrayLowering's storage and owner), or
+    /// a call of an atomic's method, its callee and arguments as written from
+    /// CallTyping until AtomicLowering mints the helper's; None on every other
+    /// call. `helper_arg` is its
     /// one template argument or null. EmitIR spells
     /// `::<LowerTargets::preamble_helper>  <helper_arg>(args)` and decides
     /// nothing else.
@@ -498,6 +517,7 @@ pub class SubscriptExpr derives Expr {
 pub enum ListStorage derives u8 {
     FullExpr = 0, ///< a temporary: dies at the end of the full-expression.
     Extended,     ///< a named local in the scope of the `var` it initializes.
+    Pack,         ///< FullExpr, of the values a one-type pack takes: the callee's own.
 }
 
 /// CallExpr::lane_path bits.
@@ -629,6 +649,22 @@ pub class StmtExpr derives Expr {
     /// it (a `return` inside a GNU statement expression returns from the
     /// enclosing function, §4.5a E).
     pub var is_jump: bool = false
+    /// The `try` this block is lowered from (PanicLowering), null for any other.
+    /// The block gives a stored value, so the literals of the arms are found
+    /// only here (_number_marks). Read for its shape and its types, never spelled.
+    pub var tried: *Expr? = null
+    /// The storage the block opens with (VariableDecl::starts_empty) lives
+    /// to the end of the whole expression around the block, not to the
+    /// block's own: the argument of a base initializer, which no statement
+    /// stands ahead of. SequenceLowering writes it, EmitIR::_outliving
+    /// renders it.
+    pub var outlives: bool = false
+    /// `({ call; () })`, a `void` call whose value is used
+    /// (UnitLowering::unit_after), or the writes of a split assignment to a
+    /// lane or a bit-field (SequenceLowering::_split_write): a block from the
+    /// source of the same shape ends the temporaries of its statements, and
+    /// this one does not.
+    pub var unit_after: bool = false
 
     pub static fn create(ctx: *ASTContext, range: SourceRange, body: *CompoundStmt) -> *StmtExpr {
         var *node = unsafe (ctx->alloc<StmtExpr>() as *StmtExpr)
@@ -708,6 +744,21 @@ pub class VariantInitExpr derives Expr {
         node->source_order  = create_empty_frozen_list<u32>()
         node->init_annotations(&ctx->ast_alloc)
         return node
+    }
+
+    /// The payload is built by a closure the enum's constructor calls
+    /// (AdtCtorForm::Lambda), so what the fields' values make ends there and
+    /// not with the statement. EmitIR writes the closure by this answer.
+    pub fn in_closure(const self) -> bool {
+        var *en? = dyn_cast_if_present<EnumDecl>(self.en)
+        if en == &null || (self.variant as usize) >= en->variants.size() {
+            return false
+        }
+
+        var *v = en->variants[self.variant as usize]
+        return v->payload.size() > 0
+            && v->adt_ctor != AdtCtorForm::Fields
+            && !(v->adt_ctor == AdtCtorForm::Both && self.field_ctor)
     }
 
     static fn classof(ptr: *const Expr) -> bool {
@@ -824,6 +875,23 @@ pub class MapLiteralExpr derives Expr {
     }
 }
 
+/// `of`, the value of a field or one element of the list written for it, typed
+/// for a field that is a `number`: a specialization of the generic record gives the
+/// field that type, where the first declaration gives it another. One writer:
+/// ControlTyping. No check meets it: what holds of `of` is reported there alone.
+pub struct ValueForm {
+    pub var of:     *Expr
+    pub var number: *Type
+    pub var value:  *Expr
+    /// A check past typing found that `value` is no value for the field: an
+    /// instance that needs it is refused as if it had never typed.
+    pub var dropped: bool = false
+    /// Some declaration gives the field a type that is no number (IfExpr::in_class).
+    pub var in_class: bool = false
+    /// IfExpr::open.
+    pub var open: FrozenList<*Type>
+}
+
 pub struct InitField {
     pub var name:  Token       ///< field name token
     pub var value: *Expr?      ///< initializer expression
@@ -836,6 +904,14 @@ pub struct InitField {
     /// VariantInitLowering, MoveCheck, LowerSynth (the order a variant's
     /// fields are written in) and NamingFixIts.
     pub var field_decl: *Decl? = null
+    /// `value` as X typed it. Lowering replaces `value` and keeps this one,
+    /// so EmitIR still finds the literals in the arms of a `match`
+    /// (_number_marks). Read for its shape and its types, never spelled.
+    pub var typed: *Expr? = null
+    /// `value` in each other number type a specialization gives the field. The
+    /// first lowering (FieldForm) moves them into `value`; no walk enters them
+    /// before, but one that defines RecursiveASTVisitor::traverse_value_forms.
+    pub var forms: FrozenList<ValueForm>
 }
 
 ///
@@ -874,6 +950,15 @@ pub class NamedInitializerExpr derives Expr {
     /// in the order of `fields` (raw_ordered). One writer: SequenceLowering,
     /// only on the initializer of a local or a part of one.
     pub var raw_order: bool = false
+    /// Of a dependent record: every value stands in the braces of an
+    /// aggregate, at its field (in_braces). One writer: ZstLowering.
+    pub var in_braces: bool = false
+    /// Of one in_braces: a class that keeps a field unset is served too
+    /// (serves_unset). The same writer.
+    pub var unset_too: bool = false
+    /// Of a dependent record: every value means the same evaluated in a
+    /// function of its own (values_apart). The same writer.
+    pub var apart: bool = false
 
     pub static fn create(ctx:       *ASTContext,
                          range:     SourceRange,
@@ -949,8 +1034,11 @@ pub fn variant_decl_of(e: *Expr?) -> *Decl? {
 pub class AnonInitializerExpr derives Expr {
     pub var fields: FrozenList<InitField>
     pub var ctx:    *ASTContext           = unset_ptr<ASTContext>()
-    /// As NamedInitializerExpr::raw_order.
+    /// As NamedInitializerExpr's.
     pub var raw_order: bool = false
+    pub var in_braces: bool = false
+    pub var unset_too: bool = false
+    pub var apart:     bool = false
 
     pub static fn create(ctx: *ASTContext, range: SourceRange) -> *AnonInitializerExpr {
         var *node = unsafe (ctx->alloc<AnonInitializerExpr>() as *AnonInitializerExpr)
@@ -983,8 +1071,8 @@ pub class AnonInitializerExpr derives Expr {
 /// `e` is an initializer built field by field in the storage it fills
 /// (raw_order), or an array literal with an element that is one: no prvalue
 /// stands for it, since its fields run in the order written and a prvalue's
-/// run in declaration order. Only the declaration of the local it
-/// initializes can build it.
+/// run in declaration order. Only what gives it that storage builds it: the
+/// declaration of a local, or the statement a borrowed one is made in.
 pub fn raw_ordered(e: *Expr?) -> bool {
     if e == &null {
         return false
@@ -1020,6 +1108,52 @@ pub fn set_raw_order(e: *Expr) {
         cast<NamedInitializerExpr>(e)->raw_order = true
     } else if isa<AnonInitializerExpr>(e) {
         cast<AnonInitializerExpr>(e)->raw_order = true
+    }
+}
+
+/// `e` is braces on a dependent record with a value that no function of its own
+/// can evaluate, at or after one that is built in its field, so only the braces
+/// of an aggregate build it: an instance whose class is none does not compile,
+/// but for the one serves_unset names.
+pub fn in_braces(e: *Expr) -> bool {
+    return isa<NamedInitializerExpr>(e) && cast<NamedInitializerExpr>(e)->in_braces
+        || isa<AnonInitializerExpr>(e) && cast<AnonInitializerExpr>(e)->in_braces
+}
+
+/// `e`, in_braces, also builds the instance whose class keeps a field unset: its
+/// values are assigned there. Both stand in a closure called at once, so no value
+/// of `e` leaves the function.
+pub fn serves_unset(e: *Expr) -> bool {
+    return isa<NamedInitializerExpr>(e) && cast<NamedInitializerExpr>(e)->unset_too
+        || isa<AnonInitializerExpr>(e) && cast<AnonInitializerExpr>(e)->unset_too
+}
+
+/// `e` is braces on a dependent record with a `[x; N]` in them, and each of its
+/// values means the same evaluated in a function of its own: `x` may be written
+/// once, as a function its elements call.
+pub fn values_apart(e: *Expr) -> bool {
+    return isa<NamedInitializerExpr>(e) && cast<NamedInitializerExpr>(e)->apart
+        || isa<AnonInitializerExpr>(e) && cast<AnonInitializerExpr>(e)->apart
+}
+
+/// Marks the initializer `e` as one values_apart holds for.
+pub fn set_values_apart(e: *Expr) {
+    if isa<NamedInitializerExpr>(e) {
+        cast<NamedInitializerExpr>(e)->apart = true
+    } else if isa<AnonInitializerExpr>(e) {
+        cast<AnonInitializerExpr>(e)->apart = true
+    }
+}
+
+/// Marks the initializer `e` as built in braces (in_braces), with `unset` for
+/// a class that keeps a field unset too (serves_unset).
+pub fn set_in_braces(e: *Expr, unset: bool) {
+    if isa<NamedInitializerExpr>(e) {
+        cast<NamedInitializerExpr>(e)->in_braces = true
+        cast<NamedInitializerExpr>(e)->unset_too = unset
+    } else if isa<AnonInitializerExpr>(e) {
+        cast<AnonInitializerExpr>(e)->in_braces = true
+        cast<AnonInitializerExpr>(e)->unset_too = unset
     }
 }
 
@@ -1214,6 +1348,18 @@ pub class BinaryOperatorExpr derives Expr {
     /// One writer: LaneLevelCheck.
     pub var lane_scalar: bool = false
 
+    /// Takes the operator Sema selected for `other`: this node stands for it
+    /// over other operands. Type and value category stay the caller's.
+    pub fn adopt_operator(self, other: *BinaryOperatorExpr) {
+        self.resolved_op  = other->resolved_op
+        self.op_via_free  = other->op_via_free
+        self.op_rewrite   = other->op_rewrite
+        self.op_instance  = other->op_instance
+        self.op_dep_args  = other->op_dep_args
+        self.tag_eq       = other->tag_eq
+        self.inout_rivals = other->inout_rivals
+    }
+
     pub static fn create(ctx:      *ASTContext,
                          range:    SourceRange,
                          lhs:      *Expr?,
@@ -1301,7 +1447,8 @@ pub class AssignOperatorExpr derives Expr {
     /// `self.f = e` in S_pre where f is unassigned on every path and no
     /// loop encloses the write: it builds f, so S_pre spells it `init(e)` on
     /// f's slot, not `put`, whose assignment arm needs T's `op =` (a C++
-    /// aggregate with a const member has none). One writer: CtorInitCheck.
+    /// aggregate with a const member has none). Also every such write of an
+    /// atomic f, on any path and in a loop. One writer: CtorInitCheck.
     /// Read by EmitIR.
     pub var ci_init: bool = false
     /// `<<=` / `>>=` whose count is proven in [0, W): EmitIR leaves the count
@@ -1391,6 +1538,43 @@ pub class IfExpr derives Expr {
     pub var then_expr: *Expr                    = unset_ptr<Expr>()
     pub var else_ifs:  FrozenList<Self::ElseIf> ///< zero or more `else if` arms, in order.
     pub var else_expr: *Expr                    = unset_ptr<Expr>() ///< mandatory final else value.
+    /// Set by FieldForm: the arms are one value, of field `field` of the record
+    /// type `field_of`, in the number types the field has in its instances.
+    /// `numbers` has the type of each arm but the `else`, in order; an instance
+    /// takes the arm of the type its field has, else the `else`, and the
+    /// conditions say nothing.
+    pub var field_of: *Type?            = null
+    pub var field:    *Decl?            = null
+    pub var numbers:  FrozenList<*Type>
+    /// What X typed for the `else` (InitField::typed, or an element of it).
+    pub var typed: *Expr? = null
+    /// Some declaration gives the field a type that is no number: the arms stand
+    /// in a function that returns it, and control leaves none of them.
+    pub var in_class: bool = false
+    /// Types of objects the value makes, where the instance decides whether they
+    /// have a destructor to run. One that has ends with the statement around the
+    /// value, which an arm of a number cannot give it: that instance takes the
+    /// `else` (any_drops).
+    pub var open: FrozenList<*Type>
+
+    /// Arm `i`, the `else` past the last.
+    pub fn arm(self, i: usize) -> *Expr {
+        if i > self.else_ifs.size() {
+            return self.else_expr
+        }
+
+        return if i == 0 => self.then_expr else => self.else_ifs.get(i - 1)->body
+    }
+
+    /// The arms that have a condition: arm 0 is the `if`, then each
+    /// `else if` in order. The final `else` is `else_expr`.
+    pub fn arm_count(self) -> usize {
+        return self.else_ifs.size() + 1
+    }
+
+    pub fn arm_cond(self, i: usize) -> *Expr {
+        return if (i == 0) => (self.condition) else => self.else_ifs.get(i - 1)->condition
+    }
 
     pub static fn create(ctx:       *ASTContext,
                          range:     SourceRange,
@@ -2578,7 +2762,6 @@ pub enum CastMode derives u8 {
     Static,      ///< `a as static T`
     Const,       ///< `a as const T`
     Unsafe,      ///< `a as unsafe *T`
-    View,        ///< `a as view S`: the bytes `a` read as a runtime-shaped `S`, checked; `(*S)?`
 }
 
 ///

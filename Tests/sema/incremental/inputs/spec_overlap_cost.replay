@@ -1,0 +1,6 @@
+# Tests/sema/incremental/replay_spec_overlap_cost.k, over inputs/spec_overlap in
+# s/: the entry, which nothing imports, then the class every file imports.
+step entry_body
+replace s/main.k:::return 0:::return 1
+step class_body
+replace s/lib.k:::return 1:::return 5

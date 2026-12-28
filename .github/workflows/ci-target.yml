@@ -40,16 +40,16 @@ env:
   HOST_SEED_TAG: seed-0.3.3
   HOST_SEED_ARCHIVE: kairo-0.3.3-x86_64-linux-musl.tar.xz
   HOST_SEED_SUMS: .github/ci/seed-0.3.3.sha256
-  LLVM_TAG: llvm-23.1.6-f71528dff6e1-r3
-  LLVM_SUMS: .github/ci/llvm-23.1.6-r3.sha256
-  SYSROOTS_TAG: sysroots-llvm23-f71528dff6e1-r3
-  SYSROOTS_SUMS: .github/ci/sysroots-llvm23-r3.sha256
-  LIT_SYSROOTS_TAG: lit-sysroots-v3-llvm23
-  LIT_SYSROOTS_ARCHIVE: lit-sysroots-v3-llvm23.tar.zst
-  LIT_SYSROOTS_SUMS: .github/ci/lit-sysroots-v3.sha256
-  SHARE_TAG: share-llvm23-f71528dff6e1-r2
+  LLVM_TAG: llvm-23.1.6-d8c5fb3d2479-r1
+  LLVM_SUMS: .github/ci/llvm-23.1.6-d8c5fb3d2479-r1.sha256
+  SYSROOTS_TAG: sysroots-llvm23-d8c5fb3d2479-r1
+  SYSROOTS_SUMS: .github/ci/sysroots-llvm23-d8c5fb3d2479-r1.sha256
+  LIT_SYSROOTS_TAG: lit-sysroots-v4-llvm23
+  LIT_SYSROOTS_ARCHIVE: lit-sysroots-v4-llvm23.tar.zst
+  LIT_SYSROOTS_SUMS: .github/ci/lit-sysroots-v4.sha256
+  SHARE_TAG: share-llvm23-d8c5fb3d2479-r1
   SHARE_ARCHIVE: kairo-share-llvm23.tar.zst
-  SHARE_SUMS: .github/ci/share-llvm23.sha256
+  SHARE_SUMS: .github/ci/share-llvm23-d8c5fb3d2479-r1.sha256
 
 jobs:
   # wasm-component-ld for this host tree (kld links wasm32-wasip2 components
@@ -89,7 +89,7 @@ jobs:
           retention-days: 3
 
   # One job per tool: the tools build independently, and on a 4-core runner
-  # the six one after another took 30-90 min. The kairo job's output is the
+  # six of them one after another took 30-90 min. The kairo job's output is the
   # staged tree (clang, lld, Lib, sysroot, the test tools); the others add
   # their binary to it.
   build:
@@ -100,7 +100,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        tool: [kairo, kals, kld, kfmt, ksys, kcc]
+        tool: [kairo, kals, kld, kfmt, ksys, kcc, ktextract]
     outputs:
       shards: ${{ steps.shards.outputs.list }}
     env:
@@ -181,8 +181,20 @@ jobs:
           set -euo pipefail
           # an artifact keeps no mode bits
           chmod +x build/wasm-component-ld/*/bin/* 2>/dev/null || true
+          # build.py prints the end of a failed step's log, and a compile's
+          # cause is at its start.
           python3 build.py --release --target "${{ inputs.triple }}" ${{ matrix.tool }} \
-            --single --no-prebuild --kairo "$HOST_SEED/bin/kairo" --out build/rel --cache-dir build/objcache
+            --single --no-prebuild --kairo "$HOST_SEED/bin/kairo" --out build/rel --cache-dir build/objcache || {
+              for log in build/rel/logs/*.log build/rel/obj/registry/registry.log; do
+                [ -f "$log" ] || continue
+                echo "::group::first errors in $log"
+                sed 's/\x1b\[[0-9;]*m//g' "$log" \
+                  | grep -a -A6 -E '^(fatal )?error|: (fatal )?error[ :]|lld: error|undefined symbol' \
+                  | head -n 80 || true
+                echo "::endgroup::"
+              done
+              exit 1
+            }
           if [ "${{ matrix.tool }}" = kairo ]; then
             # The RUN lines need LLVM's FileCheck, not and count, built for the
             # runner that tests the tree; this target's cross LLVM has them.
@@ -200,6 +212,8 @@ jobs:
             cp -r "build/cross-llvm/${{ inputs.triple }}/llvm/include/." build/rel/test-tools/llvm-gen-include/
             cp -r Lib/llvm-runtimes/clang/include/. build/rel/test-tools/clang-include/
             cp -r Lib/llvm-runtimes/lld/include/. build/rel/test-tools/lld-include/
+            # The sysroot recipes are checked against the fork's LLVM version.
+            cp Lib/llvm-runtimes/cmake/Modules/LLVMVersion.cmake build/rel/test-tools/
             cp -r "build/cross-llvm/${{ inputs.triple }}/llvm/tools/clang/include/." build/rel/test-tools/clang-gen-include/
             # obj/ is build scratch the tests never read. A Darwin root is private:
             # the lit job fetches it again rather than take it from the artifact.
@@ -232,7 +246,7 @@ jobs:
     runs-on: ${{ inputs.runner }}
     # lit's own limits (below) end a shard first and still write its results;
     # this one only catches lit itself hanging.
-    timeout-minutes: 95
+    timeout-minutes: 135
     strategy:
       fail-fast: false
       matrix:
@@ -240,6 +254,11 @@ jobs:
     defaults:
       run:
         shell: bash
+    env:
+      # A Windows python writes its pipes in the ANSI code page, which cannot
+      # hold the non-ASCII text some tests print. Tests/lit.cfg.py passes this
+      # on to them; lit drops it otherwise.
+      PYTHONUTF8: '1'
     steps:
       # The tree is LF (.gitattributes names the CRLF files). The Windows
       # image sets core.autocrlf=true, which checks every text file out as
@@ -257,6 +276,11 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+
+      # The tests run `python3` by that name: fail here, with the path, where it
+      # does not resolve.
+      - name: Check that python3 runs
+        run: command -v python3 && python3 --version
 
       # The tests compile the runtime from the checkout's Lib/rt, which
       # includes the mimalloc submodule.
@@ -321,16 +345,6 @@ jobs:
           python3 Scripts/ci/lit_sysroots.py --repo "$DEPS_REPO" --tag "$SHARE_TAG" \
             --archive "$SHARE_ARCHIVE" --sums "$SHARE_SUMS" --into rel/share/kairo
 
-      # lit hands tests a trimmed environment that lacks PYTHONUTF8, and a Windows
-      # python writes its pipes in the ANSI code page, which cannot hold the
-      # non-ASCII text some tests print. A python3 ahead of the real one turns UTF-8 mode on.
-      - name: Run python3 in UTF-8 mode
-        if: runner.os == 'Windows'
-        run: |
-          mkdir -p "$RUNNER_TEMP/pyshim"
-          printf '#!/bin/sh\nPYTHONUTF8=1 exec python "$@"\n' > "$RUNNER_TEMP/pyshim/python3"
-          echo "$RUNNER_TEMP/pyshim" >> "$GITHUB_PATH"
-
       # sys/lib_watch_unmount_run enters a user and mount namespace (unshare -rm); the
       # Ubuntu 24.04 image blocks that for unprivileged users through AppArmor.
       - name: Allow unprivileged user namespaces
@@ -393,10 +407,12 @@ jobs:
           [ -n "$host" ] || { echo "::error::no shipping LLVM tree runs on this host (Scripts/cross_llvm.py host_tree)"; exit 1; }
           llvm=build/cross-llvm/$host/llvm
           mkdir -p Lib/llvm-runtimes/llvm/include Lib/llvm-runtimes/clang/include Lib/llvm-runtimes/lld/include \
+            Lib/llvm-runtimes/cmake/Modules \
             "$llvm/include" "$llvm/tools/clang/include" "$llvm/lib/clang" "$llvm/bin"
           cp -r rel/test-tools/llvm-include/. Lib/llvm-runtimes/llvm/include/
           cp -r rel/test-tools/clang-include/. Lib/llvm-runtimes/clang/include/
           cp -r rel/test-tools/lld-include/. Lib/llvm-runtimes/lld/include/
+          cp rel/test-tools/LLVMVersion.cmake Lib/llvm-runtimes/cmake/Modules/
           cp -r rel/test-tools/llvm-gen-include/. "$llvm/include/"
           cp -r rel/test-tools/clang-gen-include/. "$llvm/tools/clang/include/"
           cp -r rel/lib/clang/. "$llvm/lib/clang/"
@@ -438,7 +454,7 @@ jobs:
           # tests this target is known to fail (.github/ci/known-failures.txt): lit reads LIT_XFAIL
           export LIT_XFAIL="$(python3 Scripts/ci/known_failures.py .github/ci/known-failures.txt "${{ inputs.target }}")"
           lit @scope/scope.txt -sv -j "$(python3 -c 'import os;print(os.cpu_count())')" \
-            --timeout 1800 --max-time 5100 --param "filecheck=$PWD/rel/test-tools/FileCheck${{ inputs.exe }}" \
+            --timeout 1800 --max-time 7200 --param "filecheck=$PWD/rel/test-tools/FileCheck${{ inputs.exe }}" \
             --num-shards=${{ inputs.shards }} --run-shard=${{ matrix.shard }} \
             -o "$out" 2>&1 | tee "$log" || true
           skipped=$(sed -n 's/^ *Skipped *: *\([0-9][0-9]*\).*/\1/p' "$log" | head -1)

@@ -34,7 +34,7 @@ class Log {
     }
 
     fn inner_grows(self) {
-        self.inner.text.push_str("one allocator, the inner object lives in the arena")
+        self.inner.text.push_string("one allocator, the inner object lives in the arena")
     }
 }
 

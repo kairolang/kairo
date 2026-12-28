@@ -90,13 +90,13 @@ class Other {
 class Log {
     pub var text: string
     fn Log(self) {
-        self.text.push_str(
+        self.text.push_string(
             "a log, built in its own arena ..........................................",
         )
     }
 
     fn add(self) {
-        self.text.push_str(
+        self.text.push_string(
             "more for the log ......................................................",
         )
     }
@@ -110,13 +110,13 @@ class Log {
 class Note {
     pub var text: string
     fn Note(self) {
-        self.text.push_str(
+        self.text.push_string(
             "a note, built in an Other arena ........................................",
         )
     }
 
     fn add(self) {
-        self.text.push_str(
+        self.text.push_string(
             "more for the note .....................................................",
         )
     }
@@ -130,7 +130,7 @@ class Pair {
     pub var right: Log
 
     fn Pair(self) {
-        self.name.push_str(
+        self.name.push_string(
             "the pair's own name, from the pair's arena .............................",
         )
     }
@@ -141,7 +141,7 @@ class Pair {
         self.note.add()
         check(cur == mine, "back in the pair's arena")
         self.right.add()
-        self.name.push_str(
+        self.name.push_string(
             "more for the pair ......................................................",
         )
     }

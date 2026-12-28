@@ -126,7 +126,10 @@ import AST::Node::Declarations::{
     FieldDecl,
     VariableDecl,
 }
-import AST::Node::Expressions::MatchExpr
+import AST::Node::Expressions::{
+    InitField,
+    MatchExpr,
+}
 import AST::Node::Patterns::{
     AlternationPattern,
     BindingPattern,
@@ -375,6 +378,12 @@ pub class PatternCompilation derives RecursiveASTVisitor<PatternCompilation> {
         var *t? = self._compile(n->scrutinee, &n->cases, n->null_arm)
         n->decision = if t? => unsafe (t as unsafe *void) else => &null
         return true
+    }
+
+    fn traverse_value_forms(self, f: *InitField) {
+        self.sc->diag->push_suppress()
+        self.walk_value_forms(f)
+        self.sc->diag->pop_suppress()
     }
 
     /// ## one match

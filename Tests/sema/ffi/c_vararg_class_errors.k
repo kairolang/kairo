@@ -95,9 +95,9 @@ fn main() {
 // DIAG-NEXT: fix-it:"{{.*}}":{65:20-65:20}:"(("
 // DIAG-NEXT: fix-it:"{{.*}}":{65:73-65:73}:") as *const u8)"
 // DIAG-NEXT: {{.*}}c_vararg_class_errors.k:26:1: note [{{.*}}]: 'Handle' is declared here
-// DIAG: {{.*}}c_vararg_class_errors.k:66:20: error [SC245E]: a 'CStr' cannot pass through C's '...'; pass its pointer with '.c_ptr()'
+// DIAG: {{.*}}c_vararg_class_errors.k:66:20: error [SC245E]: a 'CString' cannot pass through C's '...'; pass its pointer with '.c_ptr()'
 // DIAG-NEXT: fix-it:"{{.*}}":{66:29-66:29}:".c_ptr()"
-// DIAG-NEXT: {{.*}}string.k:{{[0-9]+}}:{{[0-9]+}}: note [{{.*}}]: 'CStr' is declared here
+// DIAG-NEXT: {{.*}}string.k:{{[0-9]+}}:{{[0-9]+}}: note [{{.*}}]: 'CString' is declared here
 // DIAG: {{.*}}c_vararg_class_errors.k:67:20: error [SC245E]: a '[i32]' cannot pass through C's '...'; pass one of its fields or a pointer to it
 // DIAG: {{.*}}c_vararg_class_errors.k:68:20: error [SC245E]: a '{i32: i32}' cannot pass through C's '...'; pass one of its fields or a pointer to it
 // DIAG: {{.*}}c_vararg_class_errors.k:69:20: error [SC245E]: a 'Own?' cannot pass through C's '...'; pass one of its fields or a pointer to it

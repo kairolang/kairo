@@ -28,7 +28,7 @@ fn check() panic(FsError!) -> i32 {
     const b = OsStr::of("b.txt")
 
     put(a, OsStr::of("hello wasi").bytes())
-    var buf = [u8]::with_len(32)
+    var buf = [u8]::with_size(32)
     var view: [u8;] = buf
     if get(a, &view) != 10 { return 1 }
     if buf[0] != 0x68 || buf[9] != 0x69 { return 2 }

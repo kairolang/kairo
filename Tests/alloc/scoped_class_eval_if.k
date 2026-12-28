@@ -20,15 +20,15 @@ class Branchy {
     }
 
     fn fill(self) -> usize {
-        self.a.push_str(
+        self.a.push_string(
             "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
         )
 
-        self.b.push_str(
+        self.b.push_string(
             "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
         )
 
-        self.d.push_str(
+        self.d.push_string(
             "ddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
         )
 

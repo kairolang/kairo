@@ -75,6 +75,7 @@ import AST::Node::Base::{
     Type,
 }
 import AST::Node::CanonicalNodes::{
+    canon_has_atomic,
     canon_has_const,
     canon_unqual,
 }
@@ -114,7 +115,10 @@ import Sema::SemaContext::{
     SemaContext,
     SemaPhase,
 }
-import Sema::Type::TypeUtil::TypeUtil
+import Sema::Type::TypeUtil::{
+    TypeUtil,
+    holds_atomic,
+}
 import Support::NullAddr::is_null_addr
 
 pub class ClosureCaptures derives RecursiveASTVisitor<ClosureCaptures> {
@@ -374,6 +378,11 @@ pub class ClosureCaptures derives RecursiveASTVisitor<ClosureCaptures> {
                 mode = CaptureMode::Copy
             }
 
+            if mode == CaptureMode::Copy && !vp && self._is_atomic(d) {
+                self._atomic_captured(d, at_use)
+                continue
+            }
+
             if mode == CaptureMode::Copy && !vp && self._array_of_move_only(d) {
                 self._array_captured(d, at_use)
                 continue
@@ -491,7 +500,35 @@ pub class ClosureCaptures derives RecursiveASTVisitor<ClosureCaptures> {
             e = canon_unqual(cast<FixedArrayType>(e)->element)
         }
 
-        return moves_on_pass(self.sc, e) || cannot_copy(self.sc, e)
+        return holds_atomic(t->canonical) || moves_on_pass(self.sc, e) || cannot_copy(self.sc, e)
+    }
+
+    priv fn _is_atomic(self, d: *Decl) -> bool {
+        var *t? = self._held_type(d)
+        return t != &null && canon_has_atomic(t->canonical)
+    }
+
+    /// SC512E at the use of the atomic `d` a closure captures by copy: each
+    /// closure would count in a copy of its own.
+    priv fn _atomic_captured(self, d: *Decl, at_use: *NamedIdentExpr) {
+        var nm = self._tu.decl_name(d)
+        var b = self.sc->diag->report(
+            DiagID::SC512E,
+            at_use->range.start,
+            f"capturing atomic '{nm}' by value would copy its value; capture it by pointer ('|*{nm}|') to share it",
+        )
+
+        b.first(at_use->range)
+        var at = self._name_range(d)
+        if at.is_valid() {
+            b.note(at.start, f"'{nm}' is declared here, outside the closure")->child_first(
+                at,
+            )
+        }
+
+        b.emit()
+        at_use->poison()
+        self.n_errored += 1
     }
 
     /// SC083E at the use of the array `d` a closure captures by copy.

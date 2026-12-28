@@ -1,25 +1,15 @@
 # Parsing
 
-Document identifier: KS-SYN-0001
-
-Issue: 1.0-w01
-
-Date: 2026-12-23
-
-Quality state: draft
-
-Visibility: public
-
-Applicability: kairo 0.3.5 to 0.3.5, all targets
-
-Supersedes: none
-
-Author: D. Kartik,
-
-Kind: language
-
-Page code: PARSER
-
+Document identifier: KS-SYN-0001  
+Issue: 1.0-w01  
+Date: 2026-12-23  
+Quality state: draft  
+Visibility: public  
+Applicability: kairo 0.3.5 to 0.3.5, all targets  
+Supersedes: none  
+Author: D. Kartik,  
+Kind: language  
+Page code: PARSER  
 Status: implemented (kairo 0.3.5).
 
 ## 2 Scope
@@ -64,7 +54,7 @@ PARSER-10 A comment that reaches the parser becomes an annotation (see KS-LEX-00
 
 PARSER-11 The index pass uses the declaration grammar of the full parse. It stops after the head of each declaration and skips signatures, function bodies and statements.
 
-The head of a declaration is the name, the generic parameters and the specialisation pattern.
+The head of a declaration is the name, the generic parameters and the specialization pattern.
 
 PARSER-12 The index pass reports no diagnostics.
 
@@ -74,7 +64,7 @@ A name declares a class, a struct, an enum, a union, an interface, a type alias,
 
 PARSER-14 The index pass reads every branch of an `eval if`, because Sema decides which branch the program takes.
 
-PARSER-15 A declaration is generic when it has type parameters or is a primary template. An explicit or partial specialisation does not make its name generic.
+PARSER-15 A declaration is generic when it has type parameters or is a primary template. An explicit or partial specialization does not make its name generic.
 
 PARSER-16 The index pass runs for every file of the program before any full parse starts. A full parse can therefore consult the index of any imported file.
 
@@ -105,7 +95,7 @@ PARSER-21 The name of a function with a leading `::`, as in `fn ::gf` or `fn ::n
 
 PARSER-22 For each scope that declares names, the parser builds a table of the declarations.
 
-PARSER-23 The parser reports nothing while it builds a table. Duplicates, forward declarations with their definitions, and specialisations all stay in the table for Sema (see KS-SYN-0004 1.0-w01 3.3.2).
+PARSER-23 The parser reports nothing while it builds a table. Duplicates, forward declarations with their definitions, and specializations all stay in the table for Sema (see KS-SYN-0004 1.0-w01 3.3.2).
 
 PARSER-24 The declarations of an anonymous container belong to the enclosing scope. An anonymous container is an anonymous module, a visibility group, an `eval` block or an `ffi` block.
 
@@ -117,7 +107,7 @@ PARSER-27 An out-of-line definition, `fn Class::method`, is in no table. The par
 
 PARSER-28 Generic arguments after a segment of a qualifier, as in `Box<T>::`, belong to the qualifier only when `::` follows them.
 
-PARSER-29 When no `::` follows, a `<` after the name in the head of a definition starts a specialisation pattern.
+PARSER-29 When no `::` follows, a `<` after the name in the head of a definition starts a specialization pattern.
 
 PARSER-30 Locals and parameters are in no table.
 
@@ -240,7 +230,7 @@ b. A name that two imports bind.
 
 c. A name that a lexical binding shadows.
 
-#### 3.2.3 Generic lists closed by `>>` or `>>>`
+#### 3.2.3 Generic lists closed by >> or >>>
 
 PARSER-59 A `>>` or a `>>>` that closes generic lists is split between the lists that it closes.
 
@@ -319,7 +309,7 @@ PARSER-80 The form `@create<T>(args)` is `SC364E`.
 
 #### 3.2.7 Other fixed rules
 
-PARSER-81 A head is that of `if`, `while`, `for`, `match` or a similar construct. In a head, braces after a name or a `::` path are its initialiser only where the block cannot stand. These are the two cases:
+PARSER-81 A head is that of `if`, `while`, `for`, `match` or a similar construct. In a head, braces after a name or a `::` path are its initializer only where the block cannot stand. These are the two cases:
 
 a. The braces hold `name: value` fields, and more of the head follows them.
 
@@ -328,7 +318,7 @@ b. The braces are empty, and one of the tokens of PARSER-82 follows them.
 
 A label stands only before a loop, so a block cannot begin with `name: value`.
 
-PARSER-82 After empty braces, these tokens make the braces an initialiser:
+PARSER-82 After empty braces, these tokens make the braces an initializer:
 
 a. An operator that cannot start a statement, as in `.a`, `== x` or `=>`.
 
@@ -361,7 +351,7 @@ PARSER-92 The form `unsafe const &x` is the unsafe form of `const &x`.
 
 PARSER-93 The form `const unsafe &x` is `S096E`, with the swap as its fix-it. The parser reads it as `unsafe const &x`.
 
-PARSER-94 The forms `.Variant` and `.Variant { ... }` are an initialiser without a head. Sema decides which enum the variant belongs to.
+PARSER-94 The forms `.Variant` and `.Variant { ... }` are an initializer without a head. Sema decides which enum the variant belongs to.
 
 PARSER-95 The keyword `panic` with a `(` directly after it on the same line begins the declared panic set, never a tuple or a `panic` statement. The rule holds after the parameter list of a function, a closure or an `fn` type.
 
@@ -387,7 +377,7 @@ PARSER-104 An operator declaration in a macro body can take its operator from a 
 
 EXAMPLE: With `t` bound to `<`, `fn op t (...)` declares `op <`.
 
-PARSER-105 The parser recognises `op []`, `op []=` and `op ()` in a macro body as well.
+PARSER-105 The parser recognizes `op []`, `op []=` and `op ()` in a macro body as well.
 
 PARSER-106 In a pattern, a `(` at the start is always a tuple pattern.
 
@@ -409,11 +399,11 @@ PARSER-112 A fixed array or a slice that heads a path in primary position is `S0
 
 PARSER-113 The heads of classes, structs and unions share one grammar, in this order:
 
-a. Generic parameters, or the introduction of a specialisation.
+a. Generic parameters, or the introduction of a specialization.
 
 b. The name.
 
-c. The arguments of a specialisation.
+c. The arguments of a specialization.
 
 d. The heritage.
 
@@ -486,13 +476,13 @@ The word `#thread` is a separate name.
 
 ### 3.3 Error recovery
 
-#### 3.3.1 The recovery node and resynchronisation
+#### 3.3.1 The recovery node and resynchronization
 
-PARSER-136 A production that fails reports a diagnostic, leaves a recovery node in the tree, and resynchronises.
+PARSER-136 A production that fails reports a diagnostic, leaves a recovery node in the tree, and resynchronizes.
 
 PARSER-137 A recovery node records which kind of node the parser tried to build, and keeps what the parser read of it.
 
-PARSER-138 Resynchronisation skips tokens, balances `()`, `[]` and `{}`, and stops at the boundary of the construct that failed.
+PARSER-138 Resynchronization skips tokens, balances `()`, `[]` and `{}`, and stops at the boundary of the construct that failed.
 
 PARSER-139 A macro use that the preprocessor rejects leaves a recovery node with no further diagnostic. The rule holds inside a hole of an f-string and anywhere else in an expression.
 
@@ -532,7 +522,7 @@ b. At a `,`, the list takes a separator and goes on.
 c. At a closer of something around it, the list stops, so that construct reports what is missing.
 
 
-The lists are the arguments of a call, a tuple, a list, a set, a map, initialisers and the parameters of a function pointer.
+The lists are the arguments of a call, a tuple, a list, a set, a map, initializers and the parameters of a function pointer.
 
 EXAMPLE: The text `foo(1,` followed by the `}` of the body is one `S054E` for the `)`, and the block still closes.
 
@@ -589,7 +579,7 @@ PARSER-162 Sema checks the file in the same run only when each syntax error of t
 
 PARSER-163 The flag `--print-ast` prints the tree as it is at the end of the parse, before Sema runs.
 
-PARSER-164 The flag has three formats: `tree`, which is the default, `flat` and `canonical`.
+PARSER-164 The flag takes one of three formats: `tree`, `flat` or `canonical`. `--print-ast=` with nothing after it is `tree`, and `--print-ast` with no value is `U004E`.
 
 PARSER-165 A `try` with a `finally` shows as a block that holds the `finally` first, then the `try`.
 

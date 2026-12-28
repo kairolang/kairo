@@ -232,7 +232,7 @@ fn test_strings() {
     v = ""
     for const *b in m.values() { v += f"{*b} " }
     ck(k == "gamma alpha beta " && v == "3 1 2 ", "strings: keys and values")
-    for *b in m.values_mut() { b->push_str("!") }
+    for *b in m.values_mut() { b->push_string("!") }
     v = ""
     for const *b in m.values() { v += f"{*b} " }
     ck(v == "3! 1! 2! ", "strings: values_mut appends in place")

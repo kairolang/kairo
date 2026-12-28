@@ -15,12 +15,17 @@
 ///          spelling_score, scope distance): a name the file cannot see
 ///          gets the reason instead of "did you mean" when it beats every
 ///          visible one; one clear winner gets the replacing fix-it and a
-///          note at its declaration; a tie lists up to three, no fix-it.
+///          note at its declaration; a tie lists up to three, no fix-it;
+///       3. else, with nothing near by spelling, the one visible name the
+///          typed name begins and is at least two thirds of (`Render` of
+///          `Rendering`), as one clear winner. A second visible name it
+///          begins, however long, and nothing is said.
 ///
 ///     Runs on the error path only. A candidate is kept only within the
-///     spelling cap, so the list stays short; the files reached through the
-///     imports are walked once per pass (ReachedFiles) and then probed by
-///     name, one hash lookup each.
+///     spelling cap, or as one of two the typed name begins, so the list
+///     stays short; the files reached through the imports are walked once
+///     per pass (ReachedFiles) and then probed by name, one hash lookup
+///     each.
 ///
 ///   Part of the Kairo Project, under the Apache License v2.0 with the
 ///   Kairo Runtime Library Exception.
@@ -110,6 +115,9 @@ import Support::Spelling::{
     spelling_score,
 }
 
+/// The score of a name the typed one begins: past every spelling_score.
+const BEGINNING_SCORE: usize = usize::MAX - 1
+
 /// What the position of a failed lookup can take.
 pub enum SuggestWant derives u8 {
     Value = 0, ///< an expression's head: any named declaration.
@@ -122,7 +130,7 @@ pub class SuggestCand {
     pub var name:  string = ""
     pub var text:  string = ""   ///< what the fix-it writes: `name`, or `self.name`.
     pub var decl:  *Decl? = null
-    pub var score: usize  = 0    ///< spelling_score
+    pub var score: usize  = 0    ///< spelling_score, or BEGINNING_SCORE
     pub var depth: usize  = 0    ///< scope distance; 0 the innermost.
     pub var fits:  bool   = true ///< takes the call's argument count.
     /// Found in a type's own table while looking up a bare name: the site
@@ -196,6 +204,8 @@ pub class NameSuggester {
     /// An exact match in a file this one does not import it from.
     priv var _import_decl: *Decl?            = null
     priv var _import_tu:   *TranslationUnit? = null
+    /// The candidates of BEGINNING_SCORE kept: past one, no name is meant.
+    priv var _begun: usize = 0
 
     fn NameSuggester(self) { }
 
@@ -282,6 +292,42 @@ pub class NameSuggester {
         return false
     }
 
+    /// How near `name` is: its spelling_score, else BEGINNING_SCORE when the
+    /// typed name begins it, else no_spelling_match(). A third beginning
+    /// changes nothing, so it is not kept.
+    priv fn _score(self, const name: string) -> usize {
+        var sc = spelling_score(self.typed, name)
+        if sc == no_spelling_match()
+            && self._begun < 2
+            && name.size() > self.typed.size()
+            && name.starts_with(self.typed) {
+            return BEGINNING_SCORE
+        }
+
+        return sc
+    }
+
+    priv fn _keep(self,
+                  const name:   string,
+                  d:            *Decl?,
+                  score:        usize,
+                  depth:        usize,
+                  fits:         bool,
+                  const hidden: string) {
+        var c = SuggestCand()
+        c.name   = name.copy()
+        c.text   = name.copy()
+        c.decl   = d
+        c.score  = score
+        c.depth  = depth
+        c.fits   = fits
+        c.hidden = hidden.copy()
+        self.cands.push(c)
+        if score == BEGINNING_SCORE {
+            self._begun += 1
+        }
+    }
+
     /// The decls of `cell` named `name`, `depth` scopes out. The first
     /// offer of a name wins: an outer one of the same name is shadowed.
     /// Returns whether it was kept.
@@ -290,7 +336,7 @@ pub class NameSuggester {
             return false
         }
 
-        var sc = spelling_score(self.typed, name)
+        var sc = self._score(name)
         if sc == no_spelling_match() || self._has(name) {
             return false
         }
@@ -316,14 +362,15 @@ pub class NameSuggester {
             return false
         }
 
-        var c = SuggestCand()
-        c.name  = name.copy()
-        c.text  = name.copy()
-        c.score = sc
-        c.depth = depth
-        c.fits  = fit != &null
-        c.decl  = if (fit != &null) => (fit) else => first
-        self.cands.push(c)
+        self._keep(
+            name,
+            if (fit != &null) => (fit) else => first,
+            sc,
+            depth,
+            fit != &null,
+            "",
+        )
+
         return true
     }
 
@@ -343,20 +390,17 @@ pub class NameSuggester {
             return false
         }
 
-        var sc = spelling_score(self.typed, name)
+        var sc = self._score(name)
         if sc == no_spelling_match() || self._has(name) {
             return false
         }
 
-        var c = SuggestCand()
-        c.name   = name.copy()
-        c.text   = name.copy()
-        c.decl   = d
-        c.score  = sc
-        c.depth  = depth
-        c.fits   = self._fits(d)
-        c.hidden = hidden.copy()
-        self.cands.push(c)
+        // a beginning says too little to name what the file cannot see
+        if sc == BEGINNING_SCORE && hidden.size() > 0 {
+            return false
+        }
+
+        self._keep(name, d, sc, depth, self._fits(d), hidden)
         return true
     }
 
@@ -475,7 +519,7 @@ pub class NameSuggester {
             }
 
             var nm = imms->get_ident(rows[r].key)
-            if spelling_score(self.typed, nm) == no_spelling_match() {
+            if self._score(nm) == no_spelling_match() {
                 continue
             }
 
@@ -691,6 +735,11 @@ pub class NameSuggester {
     priv fn _before(self, a: usize, b: usize) -> bool {
         var *x = &self.cands[a]
         var *y = &self.cands[b]
+        // a near spelling that does not fit the call still beats a beginning
+        if (x->score == BEGINNING_SCORE) != (y->score == BEGINNING_SCORE) {
+            return y->score == BEGINNING_SCORE
+        }
+
         if x->fits != y->fits {
             return x->fits
         }
@@ -744,6 +793,13 @@ pub class NameSuggester {
             return false
         }
 
+        // less than two thirds of a name is another word: `Double` does not
+        // mean `DoubleEnded`
+        if self.cands[bv].score == BEGINNING_SCORE
+            && (self._begun > 1 || self.typed.size() * 3 < self.cands[bv].name.size() * 2) {
+            return false
+        }
+
         var tied: [string]
         var one            = bv
         for var i: usize = 0; i < self.cands.size(); ++i {
@@ -786,7 +842,7 @@ pub class NameSuggester {
     }
 
     /// The import fix-it for an exact match in a file this one does not
-    /// import it from, when the file is under this one's directory
+    /// import it from, when a path is known to import it by
     /// (import_spelling); a note at the declaration either way.
     priv fn _emit_import(self, sc: *SemaContext, b: *DiagBuilder, at: SourceRange) {
         var *d     = unwrap!(self._import_decl)
@@ -801,21 +857,33 @@ pub class NameSuggester {
             b->note(DiagCode(DiagID::R078N), d->range.start, msg)
         }
 
-        var mp = import_spelling(Path(sm->get_filename(at.start)), target)
+        var mp = import_spelling(sc, Path(sm->get_filename(at.start)), target)
         if mp.size() > 0 && sc->tu != &null {
-            insert_import_fixit(sc, b, unwrap!(sc->tu), f"import self::{mp}::{self.typed}")
+            insert_import_fixit(sc, b, unwrap!(sc->tu), f"import {mp}::{self.typed}")
         }
     }
 }
 
-/// The `a::b::c` that imports file `to` from `from`'s directory, or "" when
-/// it is not under it (then no fix-it: a search-root spelling would be a
-/// guess).
-pub fn import_spelling(const from: Path, const to: Path) -> string {
-    var here        = Path(from.parent_path())
-    var rel         = to.relative_to(here)
-    var o:   string = ""
-    var n           = rel.size()
+/// The path that imports file `to` into file `from`: the one `to` pins, else
+/// `self::a::b` when it is under `from`'s directory, else "" (then no
+/// fix-it: a search-root spelling would be a guess).
+pub fn import_spelling(sc: *SemaContext, const from: Path, const to: Path) -> string {
+    var *res? = sc->ctx->resolver
+    if res != &null {
+        var pin = unwrap!(res)->pin_path(to)
+        if pin.size() > 0 {
+            return pin
+        }
+    }
+
+    var here = Path(from.parent_path())
+    var rel  = to.relative_to(here)
+    if rel.is_empty() {
+        return rel
+    }
+
+    var o: string = "self::"
+    var n         = rel.size()
     if n > 2 && rel.data()[n - 2] == ('.' as u8) && rel.data()[n - 1] == ('k' as u8) {
         n = n - 2
     }

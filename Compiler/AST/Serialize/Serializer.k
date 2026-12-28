@@ -23,10 +23,8 @@
 ///
 /// ------------------------------------------------------------------------ ///
 
-ffi "c++" import "llvm/Support/FileSystem.h"
-ffi "c++" import "llvm/Support/raw_ostream.h"
+ffi "c++" import "llvm/ADT/StringRef.h"
 ffi "c++" import "Native/Types.hh"
-ffi "c++" import "system_error"
 
 import AST::Context::ASTContext::ASTContext
 import AST::Context::DeclContext::DeclContext
@@ -97,6 +95,7 @@ import AST::Serialize::TypeIO::{
 }
 import Driver::TUStage::TUStage
 import Location::SourceRange::SourceRange
+import Native::Shims::write_file_exact
 import Parser::ASTParse::ASTParse
 import Preprocessor::PreprocessorSymbolTable::PreprocessorSymbolTable
 import Support::Ascii::hex_value
@@ -473,23 +472,10 @@ priv fn put_section(@inout out: ByteWriter, id: u8, const body: ByteWriter) {
 
 /// Writes `w`'s bytes to `path`, truncating. False on failure.
 pub fn write_ast_file(const path: string, const w: ByteWriter) -> bool {
-    var ec: cxx::std::error_code
-    var os = llvm::raw_fd_ostream(
+    return write_file_exact(
         kairo::sref(path),
-        &ec,
-        llvm::sys::fs::OF_None,
-    )
-
-    if ec.value() != 0 {
-        return false
-    }
-
-    if w.size() > 0 {
-        os.write(unsafe (w.bytes() as unsafe *const c_char), w.size())
-    }
-
-    os.close()
-    return !os.has_error()
+        llvm::StringRef(unsafe (w.bytes() as unsafe *const c_char), w.size()),
+    ).value() == 0
 }
 
 pub class ASTBinWriter {

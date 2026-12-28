@@ -106,7 +106,7 @@ fn main() -> i32 {
 // RUN: rm -rf %t.d && mkdir -p %t.d
 // RUN: %kairo %s --emit=llvm-ir -O1 --target=x86_64-windows-gnu --cache-dir %t.d/ir 2>&1 | %FileCheck %s --check-prefix=QUIET --allow-empty
 // RUN: %FileCheck %s --check-prefix=IR < %t.d/ir/windows.ll
-// RUN: %kairo %s --print-ir --target=x86_64-windows-gnu | %FileCheck %s --check-prefix=CXX
+// RUN: %kairo %s -finfer-purity --print-ir --target=x86_64-windows-gnu | %FileCheck %s --check-prefix=CXX
 // CXX: class __attribute((trivial_abi)) Handle {
 // CXX-NEXT: public: using __kairo_relocatable = Handle;
 // CXX: __attribute((noinline)) __attribute((pure)) decltype(sizeof(0)) peek_owned(

@@ -112,7 +112,7 @@ fn reserve_member() {
 
 fn shrink_to_fit_member() {
     var s = string::with_capacity(200)
-    s.push_str("hello")
+    s.push_string("hello")
     s.shrink_to_fit()
     ck(s == "hello" && s.capacity() >= 5 && s.capacity() < 200, 40, "shrinks")
     ck(s.codepoints() == 5 && s.is_owned(), 41, "shrunk string is sound")
@@ -122,7 +122,7 @@ fn shrink_to_fit_member() {
     e.shrink_to_fit()
     ck(e.is_empty() && e.capacity() == 0, 43, "empty gives back its block")
     var m = string::with_capacity(100)
-    m.push_str("aé€😀")
+    m.push_string("aé€😀")
     m.shrink_to_fit()
     ck(m == "aé€😀" && m.codepoints() == 4 && m.capacity() < 100, 44, "mixed text shrinks")
     var l = "lit"
@@ -139,12 +139,12 @@ fn shrink_to_fit_member() {
 
 fn clear_member() {
     var s = string::with_capacity(32)
-    s.push_str("héllo")
+    s.push_string("héllo")
     var cap = s.capacity()
     s.clear()
     ck(s.is_empty() && s.size() == 0 && s.codepoints() == 0, 50, "clear empties")
     ck(s.capacity() == cap && s.is_owned() && s.is_ascii(), 51, "clear keeps the block")
-    s.push_str("again")
+    s.push_string("again")
     ck(s == "again", 52, "usable after clear")
     var l = "lit"
     l.clear()
