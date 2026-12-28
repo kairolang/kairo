@@ -42,7 +42,7 @@ fn main() -> i32 {
 // CXX: signed int total({{ ?}}::__kairo_param<C> c) noexcept {
 // CXX: signed int __kairo_ord0 = ::__kairo_mv( ::bound_call_chain::Fancy_witness<C, signed int>::wrap((__builtin_addressof(c))).w);
 // CXX-NEXT: static_cast<signed int>(static_cast<unsigned int>(__kairo_ord0) + static_cast<unsigned int>( ::bound_call_chain::Fancy_witness<C, signed int>::shine((__builtin_addressof(( ::new(static_cast<void *>(__builtin_addressof([[ME:__k_s___kairo_held[0-9]+]].s.v)), ::__kairo_ulp {
-// CXX: decltype([[ME]].s.v)( ::bound_call_chain::Fancy_witness<C, signed int>::me((__builtin_addressof(c)))), [[ME]].live = true, [[ME]].s.v))))));
+// CXX: decltype([[ME]].s.v)( ::bound_call_chain::Fancy_witness<C, signed int>::me((__builtin_addressof(c)))), [[ME]].live = true, void(), [[ME]].s.v))))));
 // CXX: E first({{ ?}}::__kairo_param<C> c, {{ ?}}::__kairo_param<E> z) noexcept {
 // CXX-NEXT: return::__kairo_mv( ::bound_call_chain::Fancy_witness<C, E>::wrap( ::__kairo_tmp( ::bound_call_chain::Fancy_witness<C, E>::me((__builtin_addressof(c))))).w);
 

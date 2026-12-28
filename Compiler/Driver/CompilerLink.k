@@ -1551,33 +1551,16 @@ extend CompilerInstance {
     /// note check at the link catches a build that forgot the allocator's or
     /// the oom handler's.
     prot fn _settle_global_allocator(self) {
-        var *pp = &self.invocation()->pp
-        // Bit 0 the allocator's macro, bit 1 + k handler k's.
-        var macs: [string]
-        macs.push(LowerTargets::global_alloc_set_macro())
-        for var k: u8 = 0; k < (HandlerKind::COUNT as u8); ++k {
-            macs.push(LowerTargets::handler_set_macro(k as HandlerKind))
-        }
-
-        var all:  u8 = ((1 as u8) << (macs.size() as u8)) - 1
-        var hand: u8 = 0
-        // Bit 0's macro has two spellings (the old one is a -D users wrote
-        // before the rename); each is defined below unless the user did.
-        var legacy      = LowerTargets::global_alloc_set_macro_legacy()
-        var hand_legacy = false
-        for *d in pp->defines {
-            for var i: usize = 0; i < macs.size(); ++i {
-                if *d == macs[i] || LinkText::starts_with(d->copy(), macs[i].copy() + "=") {
-                    hand |= (1 as u8) << (i as u8)
-                }
-            }
-
-            if *d == legacy || LinkText::starts_with(d->copy(), legacy.copy() + "=") {
-                hand_legacy = true
+        var *pp       = &self.invocation()->pp
+        var macs      = CompilerInstance::_program_macros()
+        var all:   u8 = ((1 as u8) << (macs.size() as u8)) - 1
+        var found: u8 = 0
+        for var i: usize = 0; i < macs.size(); ++i {
+            if self._user_defines(macs[i]) {
+                found |= (1 as u8) << (i as u8)
             }
         }
 
-        var found = hand
         for const *p in self._named.files {
             // a shared library's allocator and handlers are its own
             if !self._facts(*p).image {
@@ -1665,17 +1648,63 @@ extend CompilerInstance {
         pp->global_allocator_set = (found & 1) != 0
         pp->handlers_set         = found >> 1
         pp->handlers_scanned     = self._pp != &null
-        // A -D the user wrote is registered already, by the constructor.
-        for var i: usize = 0; i < macs.size(); ++i {
-            var bit = (1 as u8) << (i as u8)
-            if (found & bit) != 0 && (hand & bit) == 0 && self._pp != &null {
-                self._pp->define_late(macs[i])
+        self._define_program_macros()
+    }
+
+    /// The macros of _settle_global_allocator, by its bits: bit 0 the
+    /// allocator's, bit 1 + k handler k's
+    priv static fn _program_macros() -> [string] {
+        var macs: [string]
+        macs.push(LowerTargets::global_alloc_set_macro())
+        for var k: u8 = 0; k < (HandlerKind::COUNT as u8); ++k {
+            macs.push(LowerTargets::handler_set_macro(k as HandlerKind))
+        }
+
+        return macs
+    }
+
+    /// Whether a -D of the command line names the macro `name`
+    priv fn _user_defines(self, const name: string) -> bool {
+        for *d in self.invocation()->pp.defines {
+            if *d == name || d->starts_with(name.copy() + "=") {
+                return true
             }
         }
 
-        // The builtin still tests the old spelling; drop this with it.
-        if (found & 1) != 0 && !hand_legacy && self._pp != &null {
-            self._pp->define_late(legacy)
+        return false
+    }
+
+    /// Turns on, in this session's preprocessor, the macros that
+    /// _settle_global_allocator found the program to need. The invocation
+    /// holds what it found, but a macro belongs to one preprocessor: every
+    /// session that compiles code of the program calls this before it reads a
+    /// file, the one of the Kairo library as well (_compile_library). Without
+    /// it that library would not call the program's handlers or its allocator
+    prot fn _define_program_macros(self) {
+        if self._pp == &null {
+            return
+        }
+
+        var *to   = unwrap!(self._pp)
+        var *pp   = &self.invocation()->pp
+        var found = pp->handlers_set << 1
+        if pp->global_allocator_set {
+            found |= 1
+        }
+
+        var macs = CompilerInstance::_program_macros()
+        // The builtin still tests the allocator's old spelling, so it is on with
+        // the new one; drop it here with the last such test
+        var legacy = LowerTargets::global_alloc_set_macro_legacy()
+        for var i: usize = 0; i < macs.size(); ++i {
+            // A -D the user wrote is registered already, by the constructor
+            if (found & ((1 as u8) << (i as u8))) != 0 && !self._user_defines(macs[i]) {
+                to->define_late(macs[i])
+            }
+        }
+
+        if pp->global_allocator_set && !self._user_defines(legacy) {
+            to->define_late(legacy)
         }
     }
 

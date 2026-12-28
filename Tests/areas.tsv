@@ -261,6 +261,7 @@ builtins/interop/cxx_string_from_literal_run.k	cxx.std-containers	lib.string,cxx
 builtins/interop/emitted_header_cxx.k	cxx.view	lib.string,lib.vector
 builtins/interop/emitted_header_range_for.k	cxx.view	iter.for-loops
 builtins/interop/emitted_headers_all.k	cxx.view	build.infra,lib.root,lib.vector,lib.slice,lib.map-set,lib.string
+builtins/interop/first_build_run.k	cxx.view	drv.caches,tools.kcc
 builtins/interop/generator_promise_nothrow_new.k	cxx.view	generators,cxx.headers
 builtins/interop/generic_cxx_container_run.k	cxx.std-containers	generics.instantiation,cxx.templates,lib.map-set
 builtins/interop/header_absent.k	cxx.headers	cxx.std-containers,lib.string
@@ -637,6 +638,7 @@ cli/diag/error_format_json_control_bytes.k	diag.rendering	attrs,lex.utf8
 cli/diag/error_format_json_escape_runs.k	diag.rendering	attrs,lex.utf8
 cli/diag/forbid_diag.k	diag.rendering	cxx.names,drv.cli
 cli/diag/highlight_keyword_words.k	diag.rendering	lex.tokens
+cli/diag/library_headers.k	diag.rendering	cg.options
 cli/diag/nowarn.k	drv.cli	diag.clang,diag.rendering
 cli/diag/pretty_caret_end_of_line.k	diag.rendering	parse.recovery
 cli/diag/pretty_fixit_columns.k	diag.rendering	mod.import-forms,flow.control,conv.casts
@@ -682,6 +684,7 @@ cli/driver/cache_dir_two_programs.k	drv.caches	-
 cli/driver/cache_dir_unchanged_object.k	drv.caches	-
 cli/driver/case_dir_beside_file.k	mod.paths	drv.target,drv.caches
 cli/driver/case_pair_files.k	mod.paths	drv.target
+cli/driver/ci_comment_base_failures.k	build.infra	-
 cli/driver/clean_run_stderr_empty.k	drv.pipeline	drv.info,alloc.heap
 cli/driver/cmax_threads.k	drv.pipeline	drv.info,cg.backend
 cli/driver/compile_only_leaves_named_objects.k	drv.pipeline	drv.link
@@ -695,6 +698,7 @@ cli/driver/cxx_template_ref_marker.k	cxx.calls	cxx.templates,cxx.args
 cli/driver/debug_macros_macho.k	tools.kcc	cg.options
 cli/driver/default_opt_flags.k	cg.options	opt.devirt,drv.target
 cli/driver/diag_codes_cli_values.k	drv.info	drv.cli
+cli/driver/dist_stale_llvm.k	build.infra	drv.target
 cli/driver/dump_after_sema_error.k	drv.pipeline	cg.plan,cg.core
 cli/driver/dump_write_failure_code.k	drv.pipeline	diag.registry
 cli/driver/dump_write_failure_full_disk.k	drv.pipeline	compiler.base,ast.serialize
@@ -771,6 +775,9 @@ cli/driver/library_cache_stack_size.k	drv.caches	drv.target,pp.options
 cli/driver/library_cache_start_code.k	drv.caches	drv.target
 cli/driver/library_layer_flags.k	mod.prelude	drv.cli,pp.options
 cli/driver/library_layer_link_warnings.k	mod.prelude	drv.target,link.core
+cli/driver/link_object_library_modules.k	drv.link	tools.kcc,drv.caches
+cli/driver/link_object_sys_args.k	drv.link	tools.kcc,drv.caches
+cli/driver/link_object_sys_handle.k	drv.link	tools.kcc,drv.caches
 cli/driver/link_objects_kairo_lib_note.k	drv.link	tools.kcc,link.core
 cli/driver/mabi_needs_feature_facts.k	drv.target	types.primitives
 cli/driver/march_unknown_cpu.k	drv.target	cg.target-cpu
@@ -1037,6 +1044,7 @@ cli/kcc/kcc_ffi_header_two_ways.k	interop.include-k	cxx.headers,tools.kcc
 cli/kcc/kcc_ffi_host_header_once.k	interop.include-k	cxx.headers,tools.kcc
 cli/kcc/kcc_field_order.k	layout.records	cxx.view,tools.kcc
 cli/kcc/kcc_finally_layout.k	life.finally-call	layout.records,cxx.view
+cli/kcc/kcc_first_build.k	drv.caches	tools.kcc,cxx.headers
 cli/kcc/kcc_fn_sig_complete.k	cxx.view	cxx.args,interop.include-k
 cli/kcc/kcc_generic_braces_forms.k	generics.specialization	cxx.view,tools.kcc,interop.include-k,life.init
 cli/kcc/kcc_generic_braces_nested.k	generics.specialization	cxx.view,tools.kcc,interop.include-k,life.init,arrays
@@ -1063,6 +1071,8 @@ cli/kcc/kcc_kairo_heap_link.k	alloc.heap	drv.link,link.elf
 cli/kcc/kcc_layout_flag_mixed.k	tools.kcc	layout.records,cxx.view
 cli/kcc/kcc_layout_flags_more.k	tools.kcc	layout.records,cxx.view
 cli/kcc/kcc_library_cpu.k	drv.caches	cg.target-cpu,tools.kcc
+cli/kcc/kcc_library_define.k	drv.caches	tools.kcc
+cli/kcc/kcc_library_include_dirs.k	drv.caches	tools.kcc,cxx.headers
 cli/kcc/kcc_library_paths.k	mod.paths	tools.kcc,mod.import-forms
 cli/kcc/kcc_link_bitcode_object.k	tools.kcc	link.core,drv.link
 cli/kcc/kcc_link_only_flags.k	tools.kcc	drv.cli,drv.link,link.elf
@@ -1136,6 +1146,7 @@ cli/kcc/kcc_version_banner.k	tools.kcc	drv.info
 cli/kcc/kcc_visibility.k	interop.include-k	tools.kcc,resolve.visibility,cxx.view,diag.registry
 cli/kcc/kcc_warning_flags_kairo_text.k	tools.kcc	interop.include-k,cg.options
 cli/kcc/kcc_warning_flags_own_compile.k	tools.kcc	interop.include-k,cg.options
+cli/kcc/kcc_warning_flags_targets.k	tools.kcc	interop.include-k,cg.options
 cli/kcc/kcc_wasm_bare_c.k	target.wasm	tools.kcc,cxx.native-inputs,drv.target
 cli/kcc/kcc_where_dispatch.k	where	interop.include-k,tools.kcc,cxx.calls
 cli/kcc/kcc_witness_bound.k	iface.witnesses	interop.include-k,tools.kcc,iface.conformance
@@ -2288,6 +2299,9 @@ codegen/ffi_kairo_args/ref_elems.k	cxx.ref-returns	null.operators,cxx.templates
 codegen/ffi_own_address/every_class_type.k	cxx.calls	ptr.kinds,cxx.templates,life.special-members
 codegen/ffi_own_address/no_operator_called.k	cxx.calls	ptr.kinds,cxx.templates,life.special-members
 codegen/ffi_own_address/own_address_run.k	cxx.calls	ptr.kinds,cxx.templates,lib.map-set
+codegen/ffi_own_sequence/no_operator_called.k	cxx.calls	lower.sequencing,cxx.templates,life.special-members
+codegen/ffi_own_sequence/untyped_call_run.k	cxx.calls	cxx.templates,generics.instantiation
+codegen/ffi_own_sequence/values_run.k	cxx.calls	lower.sequencing,null.operators,cxx.templates
 codegen/ffi_pair_move_only.k	cxx.args	move.check,life.special-members
 codegen/ffi_pointer_elems/cross_module.k	cxx.args	ptr.kinds,mod.import-forms
 codegen/ffi_pointer_elems/flavour_errors.k	ptr.kinds	null.narrowing,cxx.args,expr.overloads
@@ -2743,6 +2757,7 @@ codegen/handlers/object_archive_table.k	attrs.handlers	drv.cli
 codegen/handlers/object_damaged_symbols.k	attrs.handlers	drv.cli
 codegen/handlers/object_embedded_bitcode.k	attrs.handlers	drv.cli,link.macho
 codegen/handlers/object_fault_symbol.k	attrs.handlers	link.core,link.coff,link.macho,link.wasm
+codegen/handlers/object_first_build/main.k	attrs.handlers	alloc.global,drv.caches,drv.cli
 codegen/handlers/object_formats/probe.k	attrs.handlers	drv.cli
 codegen/handlers/object_handlers_run.k	attrs.handlers	panic.crash,drv.cli
 codegen/handlers/object_input_order_run.k	attrs.handlers	link.core,link.elf,drv.link
@@ -6677,6 +6692,7 @@ sema/ffi/generic_trait_value.k	cxx.templates	resolve.members,eval.if
 sema/ffi/generic_vector_member.k	cxx.templates	cxx.calls,expr.calls,expr.overloads
 sema/ffi/guarded_decl_two_sets.k	cxx.headers	cxx.types,mod.import-forms
 sema/ffi/header_diag/header_c_unknown_type.k	cxx.headers	diag.clang,diag.registry
+sema/ffi/header_diag/header_error_limit.k	cxx.headers	diag.clang,diag.registry
 sema/ffi/header_diag/header_macro_expansion.k	cxx.headers	diag.clang,diag.registry
 sema/ffi/header_diag/header_multi_error.k	cxx.headers	diag.clang,diag.registry
 sema/ffi/header_diag/header_nested_missing.k	cxx.headers	diag.clang,diag.registry
@@ -6692,6 +6708,7 @@ sema/ffi/header_diag/missing_header_after_c_braces.k	cxx.headers	diag.clang,diag
 sema/ffi/header_diag/missing_header_third_import.k	cxx.headers	diag.clang,diag.registry
 sema/ffi/header_diag/ok_header.k	cxx.headers	-
 sema/ffi/header_diag/parse_error_drains.k	cxx.headers	drv.pipeline,parse.recovery,diag.registry,parse.stmt
+sema/ffi/header_diag/program_named_like_header.k	cxx.headers	diag.clang,drv.pipeline
 sema/ffi/header_diag/set_failed_log_quiet.k	cxx.headers	drv.info,diag.clang,diag.registry
 sema/ffi/header_odr_asm_label.k	cxx.headers	cxx.macro-const,cxx.calls
 sema/ffi/header_odr_clash.k	cxx.headers	cxx.macro-const,cxx.types

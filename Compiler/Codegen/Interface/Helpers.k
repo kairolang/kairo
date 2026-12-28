@@ -2079,6 +2079,19 @@ extend InterfaceEmitter {
             "template <class T, char (*)[" + ip + "<T>::value ? 1 : -1] = nullptr> constexpr T operator,(" + uc + "_t, T&& v) noexcept { " + "static_assert(!" + ip + "<T>::value, \"this call may panic here, and nothing handles the error: Kairo has no type for its result or for the value it is called on; make the call that panics on a value with a type, as in 'var v: T = ...'\"); " + "return static_cast<T&&>(v); }",
         )
 
+        // a header's own `operator,` for any left operand would take the tag:
+        // a value it accepts comes back as it came, through this one. `_p`
+        // asks as a class only that header's `operator,` can take
+        self._cg->out()->spell(
+            at,
+            "struct " + uc + "_p {}; template <class T> T&& " + uc + "_v() noexcept; template <class T, class = void> struct " + uc + "_f { static constexpr bool value = false; }; template <class T> struct " + uc + "_f<T, decltype(void(operator,(" + uc + "_p(), " + uc + "_v<T>())))> { static constexpr bool value = true; };",
+        )
+
+        self._cg->out()->spell(
+            at,
+            "template <class T, char (*)[!" + ip + "<T>::value && " + uc + "_f<T>::value ? 1 : -1] = nullptr> constexpr T operator,(" + uc + "_t, T&& v) { return static_cast<T&&>(v); }",
+        )
+
         self._cg->out()->brk()
         if header {
             self._cg->out()->directive(at, "#endif")

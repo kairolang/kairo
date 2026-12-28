@@ -21,7 +21,9 @@ lists). The range ends at the tested commit and starts at:
         With no such run, from where the branch left main or a release branch
         (the nearest); with neither, the whole suite. --base names the start
         instead (for a local try; no API call unless --carry names a run whose
-        failures to run again).
+        failures to run again). Where the branch left main or a release branch
+        starts the range too when that is nearer: a branch that merged main
+        would otherwise count everything main brought as its own change.
   pr    the merge base of the head and the pull request's base: the whole pull
         request, on every run, so a failure the request's changes selected runs
         again anyway; nothing is carried.
@@ -30,7 +32,9 @@ Selection is Scripts/test_scope.py's, strict: a changed file that no area of
 Tests/areas.toml names, other than its no_tests, runs the whole suite. The
 areas are read from the tested commit, so a new test's row counts.
 
-Writes DIR/scope.txt (lit's arguments, one per line: `Tests`, or each selected
+Writes DIR/base-failed.txt for a change that is not a release branch's own (the
+tests that failed in the last tested push run of the branch it goes to, which
+gate.py lists apart), DIR/scope.txt (lit's arguments, one per line: `Tests`, or each selected
 test), DIR/scope.md (what was picked and why), DIR/changed.txt (the changed
 files, one a line; empty for a run with no range: ci.yml's kfmt check reads it),
 and to $GITHUB_OUTPUT:
@@ -49,6 +53,7 @@ import argparse, json, math, os, sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from check_test_areas import ROOT, git  # noqa: E402
+from gate import format_failed, parse_failed  # noqa: E402
 from test_scope import no_tests, select  # noqa: E402
 
 WORKFLOW = "ci.yml"
@@ -101,8 +106,8 @@ def last_tested(branch):
 
 
 def failed_in(run_id):
-    """The tests that failed in RUN_ID on any target (gate.py's BAD codes), or None when the run's
-    ci-failed artifact and its lit results have all expired."""
+    """{test: targets} of the tests that failed in RUN_ID (gate.py's BAD codes), or None when the
+    run's ci-failed artifact and its lit results have all expired. No targets: the run did not say."""
     import io, zipfile
     from gate import BAD
     from gh_api import api, call
@@ -122,18 +127,40 @@ def failed_in(run_id):
 
     own = [x for x in live if x["name"] == FAILED_ARTIFACT]
     if own:
-        text = b"".join(members(own[0])).decode()
-        return {l for l in text.splitlines() if l and not l.startswith("#")}
+        # a run started again has one of each attempt
+        text = b"".join(members(max(own, key=lambda x: x["created_at"]))).decode()
+        return parse_failed(text)
     # a run from before ci-failed: its lit results, one artifact a shard
     shards = [x for x in live if x["name"].startswith("results-")]
     if not shards:
         return None
-    names = set()
+    names = {}
     for art in shards:
+        target = art["name"].removeprefix("results-").rsplit("-", 1)[0]
         for data in members(art):
             if data.lstrip().startswith(b"{"):
-                names |= {t["name"].split(" :: ", 1)[-1] for t in json.loads(data).get("tests", []) if t["code"] in BAD}
+                for t in json.loads(data).get("tests", []):
+                    if t["code"] in BAD:
+                        names.setdefault(t["name"].split(" :: ", 1)[-1], set()).add(target)
     return names
+
+
+def base_failed(head, branch):
+    """base-failed.txt's text: the failures of the last tested push of the branch HEAD goes to, or
+    None when BRANCH is a release branch itself or no such run can be read."""
+    if (branch or "").startswith("release/"):
+        return None
+    try:
+        fp = fork_point(head, branch)
+        base = fp and fp[1].removeprefix("origin/")
+        run = base and last_tested(base)
+        got = run and failed_in(run[2])
+    except Exception as e:  # noqa: BLE001 (any API or archive error: the comment then says nothing of the base)
+        print(f"the base branch's failures could not be read: {type(e).__name__}: {e}", file=sys.stderr)
+        return None
+    if got is None:
+        return None
+    return f"# {base} {run[1]}\n" + format_failed(got)
 
 
 def fork_point(sha, branch):
@@ -142,7 +169,8 @@ def fork_point(sha, branch):
     best = None
     refs = git("for-each-ref", "--format=%(refname:short)", "refs/remotes/origin/main",
                "refs/remotes/origin/release/").split()
-    for ref in refs:
+    # main only repeats a release branch, whose pushes are the ones that are tested
+    for ref in sorted(refs, key=lambda r: r == "origin/main"):
         if ref == f"origin/{branch}" or git_ok("merge-base", "--is-ancestor", sha, ref):
             continue
         mb = git("merge-base", ref, sha).strip()
@@ -197,6 +225,7 @@ def main():
         since = f"{len(files)} changed files in the pull request's {commits} commits"
     elif a.event == "push":
         start = (a.base, None, a.carry) if a.base else last_tested(a.branch)
+        fp = None if a.base else fork_point(head, a.branch)
         if start:
             files, commits = changed(start[0], head, direct=True)
             run = f" ([run]({start[1]}))" if start[1] else ""
@@ -214,15 +243,17 @@ def main():
                 if got is None:
                     why.append(f"the last tested push run's failed tests could not be read ({err})")
                 else:
-                    carried = got
-        else:
-            fp = fork_point(head, a.branch)
-            if fp:
-                files, commits = changed(fp[0], head, direct=False)
+                    carried = set(got)
+        if fp:
+            own = changed(fp[0], head, direct=False)
+            # a release branch's own pushes are what tests the commits main has
+            if not start or (own[1] < commits and not a.branch.startswith("release/")):
+                files, commits = own
                 since = (f"{len(files)} changed files in {commits} commits since {code(fp[0][:12])}, where the "
-                         f"branch left {code(fp[1].removeprefix('origin/'))} (no earlier push of it was tested)")
-            else:
-                why.append("no earlier push of this branch was tested and it shares no history with main or a release branch")
+                         f"branch left {code(fp[1].removeprefix('origin/'))}"
+                         + ("" if start else " (no earlier push of it was tested)"))
+        elif not start:
+            why.append("no earlier push of this branch was tested and it shares no history with main or a release branch")
     else:
         why.append("a run on a branch, not on a push or a pull request")
     if a.full:
@@ -255,6 +286,10 @@ def main():
     os.makedirs(a.out, exist_ok=True)
     with open(os.path.join(a.out, "changed.txt"), "w", newline="\n") as f:
         f.write("".join(f"{x}\n" for x in files or []))
+    known = None if a.base and a.event == "push" else base_failed(head, a.branch)
+    if known:
+        with open(os.path.join(a.out, "base-failed.txt"), "w", newline="\n") as f:
+            f.write(known)
     with open(os.path.join(a.out, "scope.txt"), "w", newline="\n") as f:
         f.write("Tests\n" if full else "".join(f"Tests/{t}\n" for t in s["tests"]))
     if full:

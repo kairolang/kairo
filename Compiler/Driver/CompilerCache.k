@@ -32,7 +32,12 @@ import Command::FlagTranslator::{
     ClangSpelling,
     FlagTranslator,
 }
-import Config::LibraryRoots::library_roots
+import Config::LibraryRoots::{
+    OS_ROOT,
+    STD_ROOT,
+    SYS_ROOT,
+    library_roots,
+}
 import Config::ResourceLayout::ResourceLayout
 import Diagnostic::Registry::DiagID
 import Driver::CompilerInstance::CompilerInstance
@@ -381,12 +386,11 @@ extend CompilerInstance {
     /// Cached per target and code generation options, under
     /// the toolchain's cache root (_cache_root), and rebuilt when the compiler or any source
     /// it was built from changes (the manifest records each one's
-    /// mtime). Built in THIS session, before the inputs, when the
-    /// cache has none: it claims builtin and std first (claim_fid),
-    /// so the inputs' actions emit no copy of their own, and the
-    /// link finds them here. Lazy, so a run that did emit its own
-    /// copy (a valid cache) keeps it, and an unused std module costs
-    /// nothing.
+    /// mtime). Built before the inputs, in a session of its own
+    /// (_compile_library), when the cache has none: the inputs meet the
+    /// same state whether the library was there or not. Lazy, so the
+    /// builtin and std files an input reaches keep the run's own objects,
+    /// and an unused std module costs nothing
     priv fn _kairo_lib(self) -> bool {
         var dir = self._kairo_lib_dir()
         if dir.is_empty() { // no cache root: the run's own objects are all there is
@@ -424,6 +428,35 @@ extend CompilerInstance {
         return cache_root()
     }
 
+    /// The library build's entry file. A module that it does not reach is
+    /// missing at a link of separately compiled objects, and on a target with
+    /// an operating system std's root reaches nothing of sys and not std::fs.
+    /// A tree without sys, or without the os below it, is complete: its library
+    /// is std alone. The conditions are the tiers of Lib/sys/TIERS: an import of
+    /// a module that the target's tier loses is an error.
+    /// Not sys::args: it names the argument record (start_record.hh) by weak
+    /// symbols, for which no linker takes an object out of a library. A program
+    /// would link and read the arguments through a null address
+    priv fn _lib_entry(self) -> string {
+        var *pp   = &self.invocation()->pp
+        var entry = "pub import std\n"
+        if !pp->registers_root(SYS_ROOT)
+            || !LinkFS::is_file(pp->root_dir(SYS_ROOT) + "/handle.k")
+            || !LinkFS::is_dir(pp->root_dir(OS_ROOT)) {
+            return entry
+        }
+
+        entry += "import sys::handle\nimport sys::sync\nimport sys::time\n"
+        entry += "eval if defined!(__unix__) || defined!(__APPLE__) || defined!(_WIN32) {\n    import sys::process\n}\n"
+        if LinkFS::is_file(pp->root_dir(STD_ROOT) + "/fs.k") {
+            entry += "eval if defined!(__unix__) || defined!(__APPLE__) || defined!(_WIN32) || defined!(__wasi__)\n"
+            entry += "    || defined!(__UEFI__) || defined!(__kairo_env_code16__) || defined!(__i386__)\n"
+            entry += "    || defined!(__x86_64__) {\n    import std::fs\n}\n"
+        }
+
+        return entry
+    }
+
     /// The cache directory for this target and option set; "" without a root.
     priv fn _kairo_lib_dir(self) -> string {
         var root = CompilerInstance::_cache_root()
@@ -433,8 +466,10 @@ extend CompilerInstance {
 
         // What the objects' code depends on: the compiler, the target and
         // its ISA words, the code generation and optimization words, debug
-        // info, and where builtin and std are read from. Not the inputs'
-        // own -D/-I/warnings: they never reach the library.
+        // info, where builtin and std are read from, and every word that
+        // decides which header a library file gets or what a macro is in it:
+        // the library is compiled on the line of the run that builds it. Not
+        // the warnings
         var key               = env::exe_path() + "\n" + self._backend->triple()
         var *inv              = self.invocation()
         var missing: [string]
@@ -493,13 +528,38 @@ extend CompilerInstance {
             key += "\n" + self.invocation()->pp.root_dir(row)
         }
 
-        // The one macro that does reach the library: the builtin's Global is
-        // System inlined, or the kairo_global_* symbols (_settle_global_allocator).
+        key += "\nentry " + self._lib_entry()
+
+        // A header in a directory of the user's stands in for the one of that
+        // name a library file includes. In order: the first directory that
+        // has the name wins, and the last word for a macro. A relative
+        // directory of CPATH's is another one in each working directory
+        for *w in unwrap!(self._backend)->header_words() {
+            key += "\n" + Path::absolute_if_exists(w->copy())
+        }
+
+        // A -D is a macro of every Kairo file, the library's not excepted
+        var *pp = &self.invocation()->pp
+        for *d in pp->defines {
+            key += "\ndefine " + *d
+        }
+
+        for *f in pp->force_includes {
+            key += "\nforce-include " + *f
+        }
+
+        if !pp->prelude_path.is_empty() {
+            key += "\nprelude " + pp->prelude_path
+        }
+
+        // Macros the driver defines after it has read the inputs. The builtin's
+        // Global is System inlined, or the kairo_global_* symbols
+        // (_settle_global_allocator)
         if self.invocation()->pp.global_allocator_set {
             key += "\nglobal-allocator-set"
         }
 
-        // Likewise the handler macros: the library calls the program's
+        // The handler macros: the library calls the program's
         // handlers, or the defaults.
         if self.invocation()->pp.handlers_set != 0 {
             key += f"\nhandlers-set={self.invocation()->pp.handlers_set as u32}"
@@ -661,38 +721,9 @@ extend CompilerInstance {
             }
         }
 
-        var errs = self._diag->error_count()
-        // A real file in the private directory: an action loads its input by
-        // path, and a virtual buffer is not found that way.
-        if !LinkFS::write(tmp.copy() + "/kairo-lib.k", self._lib_text) {
-            return false
-        }
-
-        var entry = Path(tmp.copy() + "/kairo-lib.k") // after the write: a Path stats on construction
-        var *action = @create FrontendAction(
-            entry,
-            ModulePath(),
-            &*self._g_scope,
-            unwrap!(self._imp),
-            &self,
-        )
-
-        finally {
-            @destroy action
-        }
-
-        action->before_inputs = true
-        action->run()
-        if action->result.had_fatal || self._diag->error_count() != errs {
-            return false
-        }
-
-        var objs: [string]
-        for *o in action->result.objects {
-            objs.push(o->copy())
-        }
-
-        if !self._compile_runtime() {
+        var objs:  [string]
+        var files: [string]
+        if !self._compile_library(tmp, &objs, &files) || !self._compile_runtime() {
             return false
         }
 
@@ -737,19 +768,15 @@ extend CompilerInstance {
         }
 
         man += f"src {LinkFS::mtime(env::exe_path())} {env::exe_path()}\n"
-        var n = self._sm->file_count()
-        for var i: usize = 0; i < n; ++i {
-            var p = self._sm->get_filename(i as FileID)
-            // Virtual buffers (-D) have no file; the entry is in tmp, which
-            // the rename below moves.
-            if p.is_empty() || !LinkFS::is_file(p) || p.starts_with(tmp.copy() + "/") {
-                continue
-            }
-
-            man += f"src {LinkFS::mtime(p)} {p}\n"
+        for *p in files {
+            man += f"src {LinkFS::mtime(*p)} {*p}\n"
         }
 
         for *p in self._runtime_files() {
+            man += f"src {LinkFS::mtime(*p)} {*p}\n"
+        }
+
+        for *p in self.invocation()->pp.force_includes {
             man += f"src {LinkFS::mtime(*p)} {*p}\n"
         }
 
@@ -797,6 +824,86 @@ extend CompilerInstance {
         return LinkFS::is_dir(dir)
     }
 
+    /// Compiles builtin and std into `tmp`: the objects go to `objs`, the
+    /// source files read to `files`.
+    ///
+    /// In a session of its own, freed before the program's files are read. A
+    /// file is checked once in a session, against the C++ headers known by
+    /// then: an extension whose `requires` clause asks
+    /// `__builtin_is_declared` about a name none of them declares leaves the
+    /// tree. The library reads few headers, so in the program's session its
+    /// answers would take conversions such as `string` to `cxx::std::string`
+    /// from a program that imports <string>
+    priv fn _compile_library(self,
+                             const tmp:    string,
+                             @inout objs:  [string],
+                             @inout files: [string]) -> bool {
+        // A real file in the private directory: an action loads its input by
+        // path, and a virtual buffer is not found that way
+        var text = tmp.copy() + "/kairo-lib.k"
+        if !LinkFS::write(text, self._lib_entry()) {
+            return false
+        }
+
+        // clang's startup parses the --mllvm words into LLVM's options, which
+        // are the process's: this session's ends before the library's begins. One
+        // that failed has said why, and the library's would say it again
+        var *be = unwrap!(self._backend)
+        be->startup()
+        if !be->ready() {
+            return false
+        }
+
+        // It has the options while it lives: they move there and back
+        var *lib = @create CompilerInstance(self.invocation(), true)
+        lib->_take_ice_hook()
+        finally {
+            self._take_ice_hook()
+            *self.invocation() = std::move(*lib->invocation())
+            @destroy lib
+        }
+
+        lib->_link_out = self._link_out.copy()
+        lib->_obj_dir  = tmp.copy()
+        lib->initialize(Path::cwd())
+        lib->_define_program_macros()
+        var *action = @create FrontendAction(
+            Path(text), // after the write: a Path stats on construction
+            ModulePath(),
+            &*lib->_g_scope,
+            unwrap!(lib->_imp),
+            lib,
+        )
+
+        finally {
+            @destroy action
+        }
+
+        action->run()
+        if action->result.had_fatal || lib->_diag->error_count() != 0 {
+            // Only here: what is no error is the program's session to say, and
+            // a run that finds the library in the cache prints none of it
+            lib->flush_errors()
+            return false
+        }
+
+        for *o in action->result.objects {
+            objs.push(o->copy())
+        }
+
+        var n = lib->_sm->file_count()
+        for var i: usize = 0; i < n; ++i {
+            var p = lib->_sm->get_filename(i as FileID)
+            // Virtual buffers (-D) have no file; the entry is in tmp, which
+            // _publish_kairo_lib moves
+            if !p.is_empty() && LinkFS::is_file(p) && !p.starts_with(tmp.copy() + "/") {
+                files.push(p.copy())
+            }
+        }
+
+        return true
+    }
+
     /// Moves the library built in `tmp` into `dir`; the caller holds
     /// `dir`'s lock when it could take it.
     ///
@@ -833,10 +940,9 @@ extend CompilerInstance {
             return LibPublish::Renamed
         }
 
-        // Windows refuses to rename a directory while a file in it is open or
-        // mapped, and this session still maps tmp/kairo-lib.k (the source it just
-        // compiled), so the rename would fail. A copy has no open files, so it
-        // renames into place as atomically as tmp would have.
+        // Windows refuses to rename a directory while any process has a file
+        // in it open or mapped. A copy has no open files, so it renames into
+        // place as atomically as tmp would have
         if !LinkFS::is_dir(dir) {
             var copy = f"{dir}.copy-{unique_suffix()}"
             LinkFS::remove_tree(copy)

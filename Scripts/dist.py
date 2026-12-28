@@ -12,8 +12,9 @@ and fill the checksums into the release notes.
     python3 Scripts/dist.py --self-check                # unit checks of the notes fill and the stamps
 
 Steps, in order:
-  preflight   release branch, version strings, clean tracked tree, CI seed, every target's cross LLVM,
-              the sysroot share, free disk and RAM; takes build/EXCLUSIVE.lock for the whole run
+  preflight   release branch, version strings, clean tracked tree, CI seed, every target's cross LLVM
+              at the fork commit the tree pins, the sysroot share, free disk and RAM; takes
+              build/EXCLUSIVE.lock for the whole run
   build       the host first, then the other targets in --jobs lanes: build.py --single --release
               --version-kind release --stale-llvm=use, each into build/dist-<version>/<triple>
               (a cross LLVM tree is linked as it is, never rebuilt); log per target in
@@ -338,6 +339,24 @@ def share_preflight(share: Path, triple: str, check) -> None:
         check("share licenses", not errs, "; ".join(errs))
 
 
+def stale_llvm(targets: list, cross: Path | None = None) -> str:
+    """Which of `targets` have a cross LLVM of another fork commit than the tree pins, and the
+    command that cures it; "" when none has. The tools compile against the pinned fork's headers
+    (build.py cross_llvm_args), so an older library in the link is a mixed LLVM in the archive."""
+    sys.path.insert(0, str(ROOT))
+    import build
+    pinned = build.pinned_llvm_commit()
+    if not pinned:
+        return "git does not say which fork commit Lib/llvm-runtimes pins"
+    built = {t: build.cross_llvm_built_commit(t, cross) for t in targets}
+    stale = [t for t in targets if built[t] != pinned]
+    if not stale:
+        return ""
+    return (f"the tree pins {pinned[:12]}, built are "
+            + ", ".join(f"{t} at {built[t][:12] or 'an unknown commit'}" for t in stale)
+            + f"; run python3 Scripts/cross_llvm.py {' '.join(stale)}")
+
+
 def preflight(a, ctx: dict) -> list[str]:
     ver, targets = ctx["ver"], ctx["targets"]
     bad: list[str] = []
@@ -370,6 +389,8 @@ def preflight(a, ctx: dict) -> list[str]:
     check("no EXCLUSIVE.lock", not LOCK.exists(), f"{rel(LOCK)} exists: another exclusive build is running")
     missing = [t for t in targets if not (ROOT / "build" / "cross-llvm" / t / "llvm" / "lib" / "libLLVMCore.a").is_file()]
     check("cross LLVM trees", not missing, "missing build/cross-llvm/" + ", ".join(missing) + " (this script never builds one)")
+    stale = stale_llvm([t for t in targets if t not in missing])
+    check("cross LLVM commit", not stale, stale)
     share = ctx["share"]
     check("sysroot share", share.is_dir(), f"{share} is missing", str(share))
     check("sdk overlays", (ROOT / "build" / "sdk-overlays").is_dir(), "build/sdk-overlays")

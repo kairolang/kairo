@@ -1134,7 +1134,9 @@ extend EmitIR {
 
                         self._ul_ends[ur] += 1
                         if self._ul_decl[ur]->dtor_mode == LocalDtor::Flagged {
-                            mv = "(" + self._ul_store[ur] + ".live = false, " + mv + ")"
+                            mv = "(" + LowerTargets::before(
+                                self._ul_store[ur].copy() + ".live = false",
+                            ) + mv + ")"
                         }
                     }
 

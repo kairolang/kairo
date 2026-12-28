@@ -608,22 +608,27 @@ pub fn clang_diag_names_namespace(const info: clang::Diagnostic) -> bool {
     return false
 }
 
+/// True for a warning clang shows only under a flag
+pub fn clang_diag_off_by_default(const info: clang::Diagnostic) -> bool {
+    var unsafe *de = info.getDiags()
+    return de != &null
+        && de->getDiagnosticIDs()->getDefaultMapping(
+            info.getID(),
+        ).getSeverity() == clang::diag::Severity::Ignored
+}
+
 /// True for a warning clang leaves out by default that no code of the command
 /// line names (`-W C1120`, its group or one that holds it). -Wall, -Wextra and
 /// -Wpedantic, by their codes too (C20, C354, C794), are about the C++ of the
 /// build
 pub fn clang_diag_not_asked(const info: clang::Diagnostic) -> bool {
-    var unsafe *de = info.getDiags()
-    if de == &null {
+    if !clang_diag_off_by_default(info) {
         return false
     }
 
-    var ids = de->getDiagnosticIDs()
-    if ids->getDefaultMapping(info.getID()).getSeverity() != clang::diag::Severity::Ignored {
-        return false
-    }
-
-    var *words = &de->getDiagnosticOptions().Warnings
+    var unsafe *de    = info.getDiags()
+    var        ids    = de->getDiagnosticIDs()
+    var        *words = &de->getDiagnosticOptions().Warnings
     for var i: usize = 0; i < words->size(); ++i {
         var w = kairo::std::from_std_string<string>((*words)[i])
         if w == "all" || w == "extra" || w == "pedantic" || w.starts_with("no-") {

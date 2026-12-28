@@ -733,9 +733,11 @@ extend EmitIR {
 
             self._cg->out()->spell(
                 n->range,
-                "(" + LowerTargets::value_param_guard_var(
-                    self._spell.param_name(unwrap!(pd), self._owning_fid()),
-                ) + ".live = false, ",
+                "(" + LowerTargets::before(
+                    LowerTargets::value_param_guard_var(
+                        self._spell.param_name(unwrap!(pd), self._owning_fid()),
+                    ) + ".live = false",
+                ),
             )
 
             self._cast(n)
@@ -759,7 +761,9 @@ extend EmitIR {
 
         self._cg->out()->spell(
             n->range,
-            "(" + self._ul_store[r] + ".live = false, ",
+            "(" + LowerTargets::before(
+                self._ul_store[r].copy() + ".live = false",
+            ),
         )
 
         self._cast(n)
@@ -981,7 +985,7 @@ extend EmitIR {
         if self._stmt_node == n {
             t += ", void())"
         } else {
-            t += ", " + obj + ")"
+            t = LowerTargets::before(t) + obj + ")"
         }
 
         self._cg->out()->spell(n->range, t)

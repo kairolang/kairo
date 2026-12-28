@@ -76,7 +76,7 @@ fn main() -> i32 { caller(true); return 0 }
 // CXX: signed int sometimes({{.*}}C{{ ?}}&&{{ ?}}c, bool yes) noexcept {
 // CXX-NEXT: ::__kairo_pc<{{.*}}C{{ ?}}> __k_g_c {
 // CXX-NEXT: __builtin_addressof(c), true
-// CXX: reads(static_cast<{{.*}}C{{ ?}}>((__k_g_c.live = false, static_cast<{{.*}}C{{ ?}}&&>(c))));
+// CXX: reads(static_cast<{{.*}}C{{ ?}}>((__k_g_c.live = false, void(), static_cast<{{.*}}C{{ ?}}&&>(c))));
 // A member a generic record declares in its body keeps its parameter by
 // value; an extension's member has the conditional type.
 // CXX: inline Stack<T>::Stack(T first) noexcept {

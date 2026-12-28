@@ -4,15 +4,31 @@ name: Source checks
 # path into one machine (a home directory or a mount): Scripts/source_checks.py, which
 # the pre-commit hook runs on the staged change. Needs no compiler and no
 # secrets, so it runs on every pull request, a fork's too, and on every push.
+# A pull request against main fails here at once: nothing merges into main, which
+# follows the release branch. `edited` covers a change of the base branch
 on:
   push:
     branches-ignore: [main]
   pull_request:
+    types: [opened, synchronize, reopened, edited]
 
 permissions:
   contents: read
 
 jobs:
+  base:
+    name: Goes to a release branch
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    steps:
+      - env:
+          BASE: ${{ github.base_ref }}
+        run: |
+          [ "$BASE" != main ] || {
+            echo "::error::a pull request goes to the release branch in progress (release/<major>.<minor>.x), not to main: press Edit beside its title and pick that branch"
+            exit 1
+          }
+
   check:
     name: Submodules and absolute paths
     runs-on: ubuntu-24.04

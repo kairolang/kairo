@@ -1557,15 +1557,15 @@ pub class CodegenJob {
             kairo::std::destroy(a)
         }
 
-        a->sink     = &self.sink
-        a->ksm      = be->ksm()
-        a->kfid     = self.fid
-        a->locmap   = locmap
-        a->reanchor = true
+        a->sink      = &self.sink
+        a->ksm       = be->ksm()
+        a->kfid      = self.fid
+        a->locmap    = locmap
+        a->reanchor  = true
+        a->lib_roots = be->library_dirs()
         var *ci = self.ctx->ci
         if !is_null_addr(ci) {
             a->cxx_chain = ci->diag.cxx_chain
-            a->lib_roots = ci->library_dirs()
         }
 
         var cg = CodegenBackend(

@@ -173,9 +173,13 @@ pub struct ClangBackendConfig {
     pub var user_cc1:       [string] ///< the user's -I / -D / -U: Kairo's line and its header sets only, never the runtime's
     pub var late_cc1:       [string] ///< after user_cc1 on every line: the env macro, the runtime root, CPATH
     pub var wargs:          [string] ///< diagnostic -W/-Wno- args from user policy, injected pre-CreateFromArgs
+    pub var error_limit:    u32      = 0 ///< the driver's own cap (--cmax-errors), 0 for none: a header set's parse ends past it
     pub var opt_level:      i32      = 0 ///< -O level, 0-3 (s and z are 2)
     pub var opt_size:       i32      = 0 ///< 0 none, 1 -Os, 2 -Oz
     pub var vectorize:      bool     = true ///< loop + SLP vectorizers above -O0 (-f[no-]vectorize)
+    /// Where the library's files lie (ResourceLayout::library_dirs): no cc1
+    /// word, read by who reports clang's warnings
+    pub var library_dirs: [string]
     /// Kairo's own LLVM passes turned off (--disable-kairo-pass), by name.
     /// Not a cc1 word: CodegenBackend reads it when it registers the passes.
     pub var kairo_pass_off: [string]
@@ -226,9 +230,11 @@ pub fn copy_backend_config(const src: ClangBackendConfig) -> ClangBackendConfig 
     c.user_cc1         = copy_strings(src.user_cc1)
     c.late_cc1         = copy_strings(src.late_cc1)
     c.wargs            = copy_strings(src.wargs)
+    c.error_limit      = src.error_limit
     c.opt_level        = src.opt_level
     c.opt_size         = src.opt_size
     c.vectorize        = src.vectorize
+    c.library_dirs     = copy_strings(src.library_dirs)
     c.kairo_pass_off   = copy_strings(src.kairo_pass_off)
     c.debug_info       = src.debug_info
     c.dwarf_version    = src.dwarf_version
@@ -504,6 +510,16 @@ pub class ClangBackend {
     /// The include roots the user named (ClangBackendConfig::named_roots).
     pub fn named_include_roots(self) -> [string] {
         return copy_strings(self._cfg.named_roots)
+    }
+
+    /// The errors a header set's parse may report (ClangBackendConfig::error_limit)
+    pub fn error_limit(self) -> u32 {
+        return self._cfg.error_limit
+    }
+
+    /// The library's directories, for ClangDiagAdapter::lib_roots
+    pub fn library_dirs(self) -> [string] {
+        return copy_strings(self._cfg.library_dirs)
     }
 
     /// The Kairo passes --disable-kairo-pass turned off, by name.
@@ -888,6 +904,23 @@ pub class ClangBackend {
         for *inc in self._cfg.includes {
             out.push("-include")
             out.push(inc->copy())
+        }
+
+        return out
+    }
+
+    /// The words of the shared line that decide which header a Kairo unit
+    /// finds and which macros it sees: the user's directories and macros, the
+    /// runtime root and what CPATH and its like name, the sysroot's roots, in
+    /// the line's order
+    pub fn header_words(self) -> [string] {
+        var out = copy_strings(self._cfg.user_cc1)
+        for *w in self._cfg.late_cc1 {
+            out.push(w->copy())
+        }
+
+        for *w in self.sysroot_words(false, ClangSpelling::CC1, []) {
+            out.push(w->copy())
         }
 
         return out

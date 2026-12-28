@@ -867,6 +867,8 @@ extend CompilerInstance {
             ClangSpelling::CC1,
         )
 
+        bcfg.error_limit = self.invocation()->diag.max_errors as u32
+
         // The target flags clang has a spelling for. Parsed into the
         // invocation long before this; until they are copied here they reach
         // nothing.
@@ -1021,6 +1023,7 @@ extend CompilerInstance {
         // ClangBackend::_startup_locked), which is the honest answer.
         bcfg.sysroot      = tgt->sysroot.copy()
         bcfg.resource_dir = tgt->resource_dir.copy()
+        bcfg.library_dirs = ResourceLayout::library_dirs(self.invocation())
         self._sysroot_header_roots(&bcfg)
         // The host's system headers. Default ("floor"): after every sysroot
         // root, as -idirafter, so <stdio.h> is always the floor's and only a
@@ -2065,32 +2068,12 @@ extend CompilerInstance {
         }
     }
 
-    /// Maps invocation fields to live subsystem setters. Called once after
-    /// the invocation is built. Fields whose subsystem does not yet exist are
-    /// silently accepted, and stored in the invocation for future use.
-    priv fn _apply_invocation(self) {
+    /// The diagnostic options onto the engine, its consumers and the logger.
+    /// Reads the invocation and changes nothing in it, so a session under
+    /// options that are applied already takes this part alone
+    priv fn _apply_diag_options(self) {
         var *d  = &self.invocation()->diag
         var *fe = &self.invocation()->frontend
-
-        // Only the formats a consumer exists for. msvc has no
-        // consumer, so it is refused rather than rendered as pretty.
-        if !d->format_known {
-            if d->format == "msvc" {
-                self._diag->report(
-                    DiagID::U021E,
-                    "error format 'msvc' is not implemented",
-                ).emit()
-            } else {
-                self._diag->report(
-                    DiagID::U021E,
-                    f"unknown error format '{d->format}' (expected pretty, basic or json)",
-                ).emit()
-            }
-
-            self.invocation()->ok = false
-            return
-        }
-
         if renders_through_basic(d->error_format) {
             self._diag->remove_consumer(self._pretty)
 
@@ -2177,6 +2160,34 @@ extend CompilerInstance {
                 kairo::Logger::set_stream_level(kairo::Logger::Level::Info)
             }
         }
+    }
+
+    /// Maps invocation fields to live subsystem setters. Called once after
+    /// the invocation is built. Fields whose subsystem does not yet exist are
+    /// silently accepted, and stored in the invocation for future use
+    priv fn _apply_invocation(self) {
+        var *d = &self.invocation()->diag
+
+        // Only the formats a consumer exists for. msvc has no
+        // consumer, so it is refused rather than rendered as pretty
+        if !d->format_known {
+            if d->format == "msvc" {
+                self._diag->report(
+                    DiagID::U021E,
+                    "error format 'msvc' is not implemented",
+                ).emit()
+            } else {
+                self._diag->report(
+                    DiagID::U021E,
+                    f"unknown error format '{d->format}' (expected pretty, basic or json)",
+                ).emit()
+            }
+
+            self.invocation()->ok = false
+            return
+        }
+
+        self._apply_diag_options()
 
         // First: every later reader of --target (the sysroot lookups, ksys,
         // the cc1 and driver triples, the env macro, the link) sees one

@@ -6,6 +6,7 @@ warning because the test's XFAIL line is stale and has to be dropped.
 
     gate.py RESULTS... [--expect N] [--needs JSON] [--sha SHA] [--scope FILE]
                        [--comment FILE] [--report FILE] [--failed FILE]
+                       [--base-failed FILE]
                        [--badges DIR --targets T:N,...]
 
 Each RESULTS is a lit JSON file, or a directory searched for `*.json`; a file is
@@ -18,8 +19,12 @@ it too.
 each failed test with the end of its output, a link to the run); --report the
 long form, every failure's whole output as `lit -v` prints it, for the run's
 summary page. SCOPE (scope.py's scope.md) says which tests ran and why.
---failed writes the name of every test that failed on any target, one a line
+--failed writes the name and the targets of every test that failed, one a line
 after a `#` header line; scope.py runs them again in the next push run.
+
+--base-failed names scope.py's base-failed.txt, the same lines for the branch the
+change goes to: a test that failed there on every target it fails on here is
+listed apart. It fails the gate all the same.
 
 With --badges DIR --targets T:N,..., it also writes the badges, each as NAME.svg
 and as a shields.io endpoint file NAME.json: one per target, "tests" for all of
@@ -40,6 +45,21 @@ TAIL_CHARS = 2500
 LISTED = 100
 # the step summary's limit is 1 MiB
 REPORT_MAX = 900_000
+
+
+def format_failed(fails):
+    return "".join(f"{n}\t{','.join(sorted(fails[n]))}\n" for n in sorted(fails))
+
+
+def parse_failed(text):
+    """{test: targets} of a --failed file; a line without targets gives an empty set."""
+    rows = (l.split("\t") for l in text.splitlines() if l and not l.startswith("#"))
+    return {r[0]: {t for t in "".join(r[1:]).split(",") if t} for r in rows}
+
+
+def known_in(base, name, entries):
+    """Whether BASE has NAME failing on every target of ENTRIES (or does not say on which)."""
+    return name in base and (not base[name] or {t for t, _, _ in entries} <= base[name])
 
 
 def badge(label, counts, files, want):
@@ -173,11 +193,12 @@ def table(per, targets):
     return "\n".join(rows)
 
 
-def headline(sha, fails, jobs, missing):
+def headline(sha, fails, jobs, missing, old=0, base=""):
     at = f" on `{sha[:12]}`" if sha else ""
     if fails:
         n = len(fails)
-        return f"### CI{at}: {n} test{'s' if n != 1 else ''} failed"
+        also = f", {'all' if old == n else old} of them on `{base}` too" if old else ""
+        return f"### CI{at}: {n} test{'s' if n != 1 else ''} failed{also}"
     if jobs or missing:
         return f"### CI{at}: failed"
     return f"### CI{at}: passed"
@@ -196,8 +217,9 @@ def where(entries):
     return ", ".join(label(t) for t, _, _ in entries)
 
 
-def comment(per, targets, sha, scope, fails, xpass, jobs, missing, expect, run_url):
-    parts = [headline(sha, fails, jobs, missing)]
+def comment(per, targets, sha, scope, fails, xpass, jobs, missing, expect, run_url, base=("", "", {})):
+    old = {n for n, e in fails.items() if known_in(base[2], n, e)}
+    parts = [headline(sha, fails, jobs, missing, len(old), base[0])]
     if scope:
         parts.append(scope.strip())
     parts.append(table(per, targets))
@@ -209,9 +231,13 @@ def comment(per, targets, sha, scope, fails, xpass, jobs, missing, expect, run_u
     if run_url:
         end.append(f"Each failure's whole output, as `lit -v` prints it, is in the [run's report]({run_url}); "
                    "the lit logs are in its `ci-report` artifact.")
-    if fails:
-        parts.append("Failed tests (open one for the end of its output):")
-        names = sorted(fails)
+    if old:
+        end.insert(0, f"Failed in the [last run of `{base[0]}`]({base[1]}) too:\n"
+                   + "\n".join(f"- `{n}`: {where(fails[n])}" for n in sorted(old)[:LISTED])
+                   + (f"\n- and {len(old) - LISTED} more" if len(old) > LISTED else ""))
+    names = sorted(set(fails) - old)
+    if names:
+        parts.append(("New failures" if old else "Failed tests") + " (open one for the end of its output):")
         listed = "\n".join(f"- `{n}`: {where(fails[n])}" for n in names[:LISTED])
         room = COMMENT_MAX - sum(len(p) + 2 for p in parts + end) - len(listed) - 200
         shown = 0
@@ -274,6 +300,7 @@ def main():
     ap.add_argument("--comment", help="write the pull request's comment here")
     ap.add_argument("--report", help="write the long report here")
     ap.add_argument("--failed", help="write the failed tests' names here (scope.py's carry)")
+    ap.add_argument("--base-failed", help="scope.py's base-failed.txt")
     ap.add_argument("--badges", help="write the badges to this directory")
     ap.add_argument("--targets", default="", help="target:shards,...")
     a = ap.parse_args()
@@ -299,7 +326,11 @@ def main():
     e = os.environ
     run_url = (f"{e['GITHUB_SERVER_URL']}/{e['GITHUB_REPOSITORY']}/actions/runs/{e['GITHUB_RUN_ID']}"
                if "GITHUB_RUN_ID" in e else "")
-    short = comment(per, targets, a.sha, scope, fails, xpass, jobs, missing, a.expect, run_url)
+    base = ("", "", {})
+    if a.base_failed and os.path.exists(a.base_failed):
+        text = open(a.base_failed).read()
+        base = (*text.splitlines()[0].split()[1:3], parse_failed(text))
+    short = comment(per, targets, a.sha, scope, fails, xpass, jobs, missing, a.expect, run_url, base)
     if a.comment:
         with open(a.comment, "w") as fh:
             fh.write(short)
@@ -309,7 +340,8 @@ def main():
     if a.failed:
         # the header keeps the file non-empty: a run with no failures still uploads one
         with open(a.failed, "w", newline="\n") as fh:
-            fh.write(f"# failed tests of {a.sha or 'this run'}\n" + "".join(f"{n}\n" for n in sorted(fails)))
+            fh.write(f"# failed tests of {a.sha or 'this run'}\n"
+                     + format_failed({n: {t for t, _, _ in e} for n, e in fails.items()}))
     print(short)
     return 1 if fails or jobs or missing else 0
 

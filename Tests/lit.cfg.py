@@ -597,7 +597,8 @@ if _wasmtime:
 # --- strace --------------------------------------------------------------------
 # Makes a system call fail or take less than asked (-e inject=). REQUIRES:
 # strace, where it is installed and may trace.
-_strace = shutil.which("strace")
+# Linux's only: the strace of Git for Windows is another program, which may never return
+_strace = sys.platform.startswith("linux") and shutil.which("strace")
 if _strace and subprocess.call([_strace, "-qq", "-o", os.devnull, "true"],
                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) == 0:
     config.available_features.add("strace")

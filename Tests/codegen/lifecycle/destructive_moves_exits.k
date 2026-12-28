@@ -171,7 +171,7 @@ fn main() -> i32 {
 // CXX: static_cast< ::{{.*}}::Res &&>(__k_s_a.v)
 // CXX-LABEL: unwind_after(signed int x) {
 // CXX: ::__kairo_ulf< ::{{.*}}::Res> __k_s_a {
-// CXX: (__k_s_a.live = false, static_cast< ::{{.*}}::Res &&>(__k_s_a.s.v))
+// CXX: (__k_s_a.live = false, void(), static_cast< ::{{.*}}::Res &&>(__k_s_a.s.v))
 
 // REQUIRES: clang
 // RUN: rm -rf %t.d

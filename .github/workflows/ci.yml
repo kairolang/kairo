@@ -377,7 +377,7 @@ jobs:
           rc=0
           python3 Scripts/ci/gate.py results --expect "$EXPECT" --needs "$NEEDS" --sha "$SHA" \
             --scope scope/scope.md --comment comment.md --report report.md \
-            --failed failed.txt --badges badges --targets "$TARGETS" || rc=1
+            --failed failed.txt --base-failed scope/base-failed.txt --badges badges --targets "$TARGETS" || rc=1
           cat report.md >> "$GITHUB_STEP_SUMMARY"
           echo "failed=$([ "$rc" = 0 ] && echo false || echo true)" >> "$GITHUB_OUTPUT"
           exit $rc

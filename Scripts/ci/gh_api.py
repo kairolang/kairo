@@ -1,5 +1,5 @@
 """GitHub REST calls for the CI scripts, with no gh CLI (it is not on every runner)."""
-import json, os, urllib.parse, urllib.request
+import json, os, time, urllib.error, urllib.parse, urllib.request
 
 
 def api(url, token, accept="application/vnd.github+json", method="GET", body=None):
@@ -12,7 +12,14 @@ def api(url, token, accept="application/vnd.github+json", method="GET", body=Non
     # Not carried across the redirect to the storage URL, which refuses a second
     # credential.
     req.add_unredirected_header("Authorization", f"Bearer {token}")
-    return urllib.request.urlopen(req, timeout=300)
+    for wait in (2, 8, None):
+        try:
+            return urllib.request.urlopen(req, timeout=300)
+        except urllib.error.HTTPError as e:
+            # GitHub's own 5xx pass; only a read is safe to send twice
+            if e.code < 500 or method != "GET" or wait is None:
+                raise
+            time.sleep(wait)
 
 
 def call(method, path, body=None):
@@ -35,10 +42,10 @@ def paged(path):
 
 
 def jobs(run_id):
-    """Every job of a workflow run (its latest attempt)."""
+    """Every job of a workflow run (its latest attempt); GitHub answers 502 to 100 jobs of a large run."""
     out, page = [], 1
     while True:
-        r = call("GET", f"actions/runs/{run_id}/jobs?per_page=100&page={page}")
+        r = call("GET", f"actions/runs/{run_id}/jobs?per_page=30&page={page}")
         out += r["jobs"]
         if not r["jobs"] or len(out) >= r["total_count"]:
             return out

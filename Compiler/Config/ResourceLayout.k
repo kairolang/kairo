@@ -264,22 +264,52 @@ pub class ResourceLayout {
         )
     }
 
-    /// `file` is one of the runtime's: under rt/ beside the builtin root as it
-    /// is spelled, which may itself be a link into another tree
-    pub static fn is_runtime_file(ci: *CompilerInvocation, const file: string) -> bool {
+    /// The directory of the runtime: rt/ beside the builtin root as it is
+    /// spelled, which may itself be a link into another tree. "" with no root
+    priv static fn _runtime_dir(ci: *CompilerInvocation) -> string {
         var root = ResourceLayout::root_of(ci, BUILTIN_ROOT)
         if root.ends_with("/") {
             root = root[0..root.size() - 1].copy()
         }
 
         if root.is_empty() {
-            return false
+            return ""
         }
 
+        return Path::join_str(
+            Path::parent_of(root),
+            ResourceLayout::rt_subdir(),
+        )
+    }
+
+    /// `file` is one of the runtime's
+    pub static fn is_runtime_file(ci: *CompilerInvocation, const file: string) -> bool {
         return ResourceLayout::_is_under_root(
-            Path::join_str(Path::parent_of(root), ResourceLayout::rt_subdir()),
+            ResourceLayout::_runtime_dir(ci),
             file,
         )
+    }
+
+    /// Where the files the user cannot edit lie, the runtime's included: for
+    /// is_under_any, in code that has no invocation
+    pub static fn library_dirs(ci: *CompilerInvocation) -> [string] {
+        var out: [string]
+        for var row: usize = 0; row < library_roots()->size(); ++row {
+            out.push(ResourceLayout::root_of(ci, row))
+        }
+
+        out.push(ResourceLayout::_runtime_dir(ci))
+        return out
+    }
+
+    pub static fn is_under_any(const dirs: [string], const file: string) -> bool {
+        for const *d in dirs {
+            if ResourceLayout::_is_under_root(*d, file) {
+                return true
+            }
+        }
+
+        return false
     }
 
     /// `file` is in one of the toolchain's libraries: code the user cannot

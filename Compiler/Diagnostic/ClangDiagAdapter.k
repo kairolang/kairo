@@ -25,6 +25,7 @@ import AST::Node::CanonicalNodes::{
     builtin_for_cxx,
     builtin_info,
 }
+import Config::ResourceLayout::ResourceLayout
 import Diagnostic::BufferedDiagSink::BufferedDiagSink
 import Diagnostic::ClangDiagLookup::clang_diag_number
 import Diagnostic::Code::{
@@ -58,6 +59,7 @@ import Native::ClangDiag::{
     clang_diag_mutable_copy,
     clang_diag_names_namespace,
     clang_diag_not_asked,
+    clang_diag_off_by_default,
     clang_diag_returns_c_record,
     clang_names_record,
     clang_param_of_record,
@@ -248,9 +250,8 @@ pub class ClangDiagAdapter derives clang::DiagnosticConsumer {
     pub var reanchor: bool = false
     /// Show the re-anchored error's C++ instantiation chain (--diag-cxx-chain).
     pub var cxx_chain: bool = false
-    /// Directories whose `.k` files are the library's (builtin, std): a frame
-    /// there is never the anchor, the user's call into it is, and a warning of
-    /// clang's there is not reported
+    /// Directories whose files are the library's (ResourceLayout::library_dirs):
+    /// a frame in a `.k` there is never the anchor, the user's call into it is
     pub var lib_roots: [string]
 
     /// The group being collected: clang's primary and the notes after it,
@@ -380,6 +381,18 @@ pub class ClangDiagAdapter derives clang::DiagnosticConsumer {
                 self._dropped = true
                 return
             }
+        }
+
+        // A header of the library is not the build's C++ either. What clang
+        // shows by default stays: a deprecated destructor of the program's own
+        // class is reported where a template of the runtime runs it
+        if lvl == clang::DiagnosticsEngine::Warning
+            && kloc.is_valid()
+            && !self._in_kairo_source(kloc)
+            && clang_diag_off_by_default(info)
+            && self._in_library(kloc) {
+            self._dropped = true
+            return
         }
 
         // `ffi "c"` returning a struct is C's own signature (C890W).
@@ -1508,29 +1521,16 @@ pub class ClangDiagAdapter derives clang::DiagnosticConsumer {
         return self._user_file(r) && self.ksm->get_offset(r.start) == 0
     }
 
-    /// `r` is in a `.k` file outside the library roots.
+    /// `r` is in a `.k` file outside the library
     priv fn _user_file(self, r: SourceRange) -> bool {
-        if !r.is_valid() || !self._in_kairo_source(r) {
-            return false
-        }
+        return r.is_valid() && self._in_kairo_source(r) && !self._in_library(r)
+    }
 
-        var nm = self.ksm->get_filename(r)
-        for var i: usize = 0; i < self.lib_roots.size(); ++i {
-            var root = self.lib_roots[i].copy()
-            if root.is_empty() {
-                continue
-            }
-
-            if !root.ends_with("/") {
-                root += "/"
-            }
-
-            if nm.starts_with(root) {
-                return false
-            }
-        }
-
-        return true
+    priv fn _in_library(self, r: SourceRange) -> bool {
+        return ResourceLayout::is_under_any(
+            self.lib_roots,
+            self.ksm->get_filename(r),
+        )
     }
 
     /// One error at the Kairo frame `ai` for the open group: clang's

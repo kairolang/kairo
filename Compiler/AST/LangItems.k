@@ -6634,6 +6634,14 @@ pub class LowerTargets {
         return "__builtin_addressof("
     }
 
+    /// `first`, run before the value that follows it in the same parentheses.
+    /// C++'s `,` calls the `operator,` that a class of either operand, or a
+    /// header for every class, declares; with a `void` operand it is always
+    /// the built-in one
+    pub static fn before(const first: string) -> string {
+        return first.copy() + ", void(), "
+    }
+
     pub static fn clang_bit_cast() -> string {
         return "__builtin_bit_cast"
     }

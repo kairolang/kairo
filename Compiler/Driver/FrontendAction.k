@@ -376,9 +376,6 @@ pub class FrontendAction {
     /// Found through an include, not named on the command line
     /// (InputKind::discovered): its object never goes to -o.
     pub var discovered: bool = false
-    /// The Kairo library's own action (_build_kairo_lib). The inputs' actions
-    /// run after it, and their Sema reads the header sets it built.
-    pub var before_inputs: bool = false
 
     pub fn FrontendAction(
         self,
@@ -580,8 +577,7 @@ pub class FrontendAction {
     /// no input follows it. An imported declaration keeps a pointer into its
     /// set's clang AST, and nothing checks that pointer before it is read.
     priv fn _is_last_header_reader(self) -> bool {
-        return !self.before_inputs
-            && self._ci->kairo_only_input_count() == 1
+        return self._ci->kairo_only_input_count() == 1
             && !self._ci->kairo_feeds_includes()
             && self._ci->headers() != &null
     }

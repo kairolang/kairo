@@ -89,15 +89,15 @@ fn main() -> i32 {
 // CXX-LABEL: void flagged() {
 // CXX: ::__kairo_ulf< ::{{.*}}::Res> __k_s_a {
 // CXX: __attribute((cleanup(__kairo_ul_run)))
-// CXX: b =(__k_s_a.live = false, static_cast< ::{{.*}}::Res &&>(__k_s_a.s.v));
+// CXX: b =(__k_s_a.live = false, void(), static_cast< ::{{.*}}::Res &&>(__k_s_a.s.v));
 // CXX-LABEL: void not_real() noexcept {
 // CXX: ::{{.*}}::Res a = ::{{.*}}::Res(4);
 // CXX-LABEL: void in_branch(bool c) noexcept {
 // CXX: ::__kairo_ulf< ::{{.*}}::Res> __k_s_a {
-// CXX: b =(__k_s_a.live = false, static_cast< ::{{.*}}::Res &&>(__k_s_a.s.v));
+// CXX: b =(__k_s_a.live = false, void(), static_cast< ::{{.*}}::Res &&>(__k_s_a.s.v));
 // CXX-LABEL: void reassigned() noexcept {
 // CXX: ::__kairo_ulf< ::{{.*}}::Res> __k_s_a {
-// CXX: b =(__k_s_a.live = false, static_cast< ::{{.*}}::Res &&>(__k_s_a.s.v));
+// CXX: b =(__k_s_a.live = false, void(), static_cast< ::{{.*}}::Res &&>(__k_s_a.s.v));
 // CXX: ( ::new(static_cast<void *>(__builtin_addressof(__k_s_a.s.v)), ::__kairo_ulp {
 
 // REQUIRES: clang

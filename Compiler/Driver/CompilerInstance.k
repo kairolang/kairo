@@ -381,8 +381,6 @@ pub class CompilerInstance {
     prot var _lib_lazy: [string]
     /// The same objects as an archive, for a MinGW link; "" otherwise.
     prot var _lib_archive: string
-    /// The library build's entry file (_build_kairo_lib).
-    prot var _lib_text: string = "pub import std\n"
     /// The bytes of the placeholder that takes fid 0 (_kairo_order).
     prot var _fid0_text:   string   = "\n"
     prot var _native_objs: [string] ///< objects from _compile_sources / _compile_runtime, in order
@@ -508,13 +506,15 @@ pub class CompilerInstance {
     /// - `inv`: may be null, in which case `args_ok()` reports false and
     ///   the instance is inert: the same shape as a failed CLI
     ///   parse.
+    /// - `applied`: `inv` comes out of another instance, which has applied
+    ///   it: it is taken as it is.
     ///
     /// **Note:** `print_help()` is a no-op here: there is no flag table and no
     /// argv[0] to name in the USAGE line.
-    pub fn CompilerInstance(self, inv: *CompilerInvocation) {
+    pub fn CompilerInstance(self, inv: *CompilerInvocation, applied: bool = false) {
         self._boot_diagnostics()
         self._cmd = &null
-        self._adopt(inv)
+        self._adopt(inv, applied)
     }
 
     /// Engine, file manager and the two consumers: everything needed before
@@ -535,7 +535,7 @@ pub class CompilerInstance {
     /// Takes ownership of `inv` (by move: `*inv` is left moved-from) and
     /// stands up everything whose construction depends on it. Shared tail of
     /// both constructors.
-    priv fn _adopt(self, inv: *CompilerInvocation?) {
+    priv fn _adopt(self, inv: *CompilerInvocation?, applied: bool = false) {
         if inv != &null {
             *self.invocation() = std::move(*inv)
         } else {
@@ -545,7 +545,9 @@ pub class CompilerInstance {
         // Unusable invocation: leave subsystems at their defaults, exactly as
         // the CLI path has always done for a failed parse. args_ok() is what
         // the caller is expected to check before going further.
-        if self.invocation()->ok {
+        if self.invocation()->ok && applied {
+            self._apply_diag_options()
+        } else if self.invocation()->ok {
             self._apply_invocation()
             if !self.kairo_pass_names_ok(
                 self.invocation()->codegen.kairo_pass_off,
@@ -941,9 +943,18 @@ pub class CompilerInstance {
             || self.invocation()->args.get_bool("check-target-levels")
     }
 
+    /// An ICE aborts past every flush of a run; from here on the hook prints
+    /// what this instance has buffered first (Native/Types.hh, ice_abort)
+    prot fn _take_ice_hook(self) {
+        kairo::std::set_ice_flush_hook(
+            CompilerInstance::_flush_for_ice,
+            unsafe ((&self) as unsafe *void),
+        )
+    }
+
     /// The ICE hook: drain every TU's buffered sink into the engine, then
     /// render the engine's console consumer, as the end of a run would.
-    /// `ci` is the CompilerInstance execute() registered.
+    /// `ci` is the CompilerInstance _take_ice_hook() registered
     priv static fn _flush_for_ice(ci: unsafe *void) {
         var unsafe *self_ = unsafe (ci as unsafe *CompilerInstance)
         if self_ == &null || is_null_addr(self_->_diag) {
@@ -1822,13 +1833,7 @@ pub class CompilerInstance {
             }
         }
 
-        // An ICE aborts past every flush below; the hook prints what this
-        // run has buffered first (Native/Types.hh, ice_abort).
-        kairo::std::set_ice_flush_hook(
-            CompilerInstance::_flush_for_ice,
-            unsafe ((&self) as unsafe *void),
-        )
-
+        self._take_ice_hook()
         finally {
             kairo::std::clear_ice_flush_hook()
         }
