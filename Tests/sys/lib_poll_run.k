@@ -410,7 +410,7 @@ fn main() -> i32 {
 // epoll; the second run is epoll by the test hook.
 // REQUIRES: shell, host-linux
 // RUN: rm -rf %t.sys %t.exe %t.epoll.exe
-// RUN: python3 %S/../../Scripts/sys_gen.py gen --out %t.sys
+// RUN: python3 %S/../../Scripts/gen.py sys gen --out %t.sys
 // RUN: %kairo --sys-dir %t.sys -DKAIRO_SYS_TEST %s -o %t.exe
 // RUN: %t.exe | %FileCheck --check-prefix=ANY %s
 // RUN: %kairo --sys-dir %t.sys -DKAIRO_SYS_TEST -DPOLL_EPOLL %s -o %t.epoll.exe

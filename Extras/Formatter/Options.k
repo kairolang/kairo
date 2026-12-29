@@ -155,7 +155,7 @@ pub struct Rules {
     /// 5.2: names inside an import's braces are sorted like 5.4.
     var import_sort_items: bool = true
     /// 5.4: a blank line inside an import run is a barrier (imports above and
-    /// below sort separately). Off, as Scripts/import_lint.py does: blank
+    /// below sort separately). Off, as Scripts/check.py imports does: blank
     /// lines inside the run go and the whole run sorts as one.
     var import_blank_barrier: bool = false
     /// 7.5: a type body written on one line stays on one line while it fits

@@ -6,10 +6,10 @@
 // is taken back with it (sema/incremental/Retract.k); rows_done and
 // panic_done are not, and the comment there says why.
 //
-// inputs/rearm.replay under the oracle (Scripts/incr_replay_check.py). Its
+// inputs/rearm.replay under the oracle (Scripts/fuzz.py replay). Its
 // exit status is not read: see the steps that are not asserted, below.
 // RUN: rm -rf %t.d && mkdir -p %t.d/p && cp -r %S/inputs/rearm %t.d/p/s
-// RUN: { python3 %S/../../../Scripts/incr_replay_check.py --kairo %kairo_bin --root %t.d/p --entry s/main.k --flag=-I --flag=s --flag=--threads=2 --flag=--incr-replay-in-place --two-tier --overlay --script %S/inputs/rearm.replay --scratch %t.d/scratch || true; } | %FileCheck %s
+// RUN: { python3 %S/../../../Scripts/fuzz.py replay --kairo %kairo_bin --root %t.d/p --entry s/main.k --flag=-I --flag=s --flag=--threads=2 --flag=--incr-replay-in-place --two-tier --overlay --script %S/inputs/rearm.replay --scratch %t.d/scratch || true; } | %FileCheck %s
 
 // CHECK: step 0 initial: full (the first check) {{.*}} ok
 // CHECK: step 1 witness_renamed: refresh {{.*}} ok

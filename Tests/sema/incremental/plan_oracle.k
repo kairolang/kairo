@@ -1,6 +1,6 @@
 // Incremental Sema: the compiler's own invalidation rules
 // (Compiler/Sema/Incremental/Plan.k) give the re-check set that
-// Scripts/incr_oracle.py predicts, for every scenario of inputs/proj.
+// Scripts/fuzz.py incremental predicts, for every scenario of inputs/proj.
 //
 // The oracle works from the two dumps; the compiler from the records an
 // --incremental-sema run of the unedited project stored (a run with three
@@ -11,7 +11,7 @@
 // it leaves out has the interface and diagnostics of its record).
 
 // RUN: rm -rf %t.d && mkdir -p %t.d && cp -r %S/inputs/proj %t.d/proj
-// RUN: env KAIRO_NO_CACHE=0 python3 %S/../../../Scripts/incr_oracle.py --kairo %kairo_bin --root %t.d/proj --scenarios %t.d/proj/scenarios.json --flag=--threads=2 --scratch %t.d/scratch --compiler-plan | %FileCheck %s --implicit-check-not=HOLE --implicit-check-not=UNEXPECTED --implicit-check-not=DIFFERS
+// RUN: env KAIRO_NO_CACHE=0 python3 %S/../../../Scripts/fuzz.py incremental --kairo %kairo_bin --root %t.d/proj --scenarios %t.d/proj/scenarios.json --flag=--threads=2 --scratch %t.d/scratch --compiler-plan | %FileCheck %s --implicit-check-not=HOLE --implicit-check-not=UNEXPECTED --implicit-check-not=DIFFERS
 
 // CHECK: scenario predicted changed over verdict
 // CHECK: body_plain 1 1 0 ok plan-agrees

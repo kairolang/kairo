@@ -17,7 +17,7 @@
 // --- lit wiring -----------------------------------------------------------
 // REQUIRES: shell, qemu-system-aarch64, qemu-system-riscv64
 // RUN: rm -rf %t.sys %t.a64 %t.rv64 %t.none
-// RUN: python3 %S/../../../Scripts/sys_gen.py gen --out %t.sys
+// RUN: python3 %S/../../../Scripts/gen.py sys gen --out %t.sys
 // RUN: %kairo --sys-dir %t.sys %S/../legacy/inputs/wall_clock.k -DSTATED --target=aarch64-unknown-none-elf --image=virt -o %t.a64
 // RUN: python3 %S/../../os/virt/inputs/qemu_virt.py aarch64 %t.a64 | %FileCheck %s
 // RUN: %kairo --sys-dir %t.sys %S/../legacy/inputs/wall_clock.k -DSTATED --target=riscv64-unknown-none-elf --image=virt -o %t.rv64

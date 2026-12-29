@@ -2,7 +2,7 @@
 // decimal (or hex) digits: EmitIR hands the digits to F256::lit_ /
 // F512::lit_ (num/softfloat_text.k). Each line prints a literal's encoding;
 // the expected encodings come from an exact oracle (fractions.Fraction,
-// Scripts/softfloat_oracle/textor.py). a11 and b07 are the exact decimal of
+// Scripts/gen/softfloat_oracle/textor.py). a11 and b07 are the exact decimal of
 // the midpoint between 1.0 and the next value up (tie: to even, 1.0); a12 is
 // that midpoint plus a final digit (rounds up). a04/a05 straddle half the
 // smallest subnormal; a07 and b05 overflow to infinity; a08 has separators.

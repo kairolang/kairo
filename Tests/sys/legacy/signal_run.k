@@ -210,7 +210,7 @@ fn main() -> i32 {
 // --- lit wiring -----------------------------------------------------------
 // REQUIRES: shell, qemu-system-x86
 // RUN: rm -rf %t.sys %t.elf %t.out
-// RUN: python3 %S/../../../Scripts/sys_gen.py gen --out %t.sys
+// RUN: python3 %S/../../../Scripts/gen.py sys gen --out %t.sys
 // RUN: %kairo --sys-dir %t.sys %s --target=i686-unknown-none-elf --image=multiboot2 -o %t.elf
 // RUN: python3 %S/../../os/legacy/inputs/qemu_kernel.py %t.elf --smp 1 --until "signal done" --timeout 90 > %t.out
 // RUN: FileCheck %s --input-file=%t.out

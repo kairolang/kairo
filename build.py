@@ -9,7 +9,7 @@ Kairo source, and a released compiler (the seed) builds it.
 
     Source              Output                                Registry object
     the repo            build/<triple>/<mode>                 compiled here from build/registry, which
-                                                              gen_diag.py writes on every build
+                                                              gen.py diag writes on every build
 
     python3 build.py --print-jobs          # show the clang jobs and the link, build nothing
 
@@ -46,7 +46,7 @@ except ImportError:
 
 ROOT = Path(__file__).resolve().parent
 EXE = ".exe" if os.name == "nt" else ""
-# The full registry source (declarations + bodies, one module), written by gen_diag.py on
+# The full registry source (declarations + bodies, one module), written by gen.py diag on
 # every build from Compiler/Diagnostic/TableGen; never committed.
 REGISTRY_DIR = ROOT / "build" / "registry"
 # Compiler/ and Linker/ are Kairo source that a released compiler builds; kbld does not
@@ -101,7 +101,7 @@ def host_arch() -> str:
 
 
 def host_triple() -> str:
-    """The build/<triple> directory name, exactly as stage_tree.py / build_llvm.py
+    """The build/<triple> directory name, exactly as llvm.py stage / llvm.py host
     spell it (KBLD_TRIPLE overrides, as there)."""
     t = os.environ.get("KBLD_TRIPLE")
     if t:
@@ -141,7 +141,7 @@ PROJECT = {
     "name": "Kairo",
     "version": f"kairo-{KAIRO_VERSION}",
     "author": "Dhruvan, Ojas and Arnav",
-    "license": "CC-BY-4.0",
+    "license": "Apache-2.0 WITH AdditionRef-Kairo-Runtime-exception",
 }
 
 
@@ -150,7 +150,7 @@ _RUNTIMES_REV = None
 
 def runtimes_revision() -> str:
     """The LLVM fork revision the runtimes come from, exactly as
-    Scripts/package_release.py writes it to share/kairo/runtimes/REVISION (one
+    Scripts/release.py package writes it to share/kairo/runtimes/REVISION (one
     function, imported, so the two can never spell it differently). Embedded in
     every tool (`kairo --print-runtimes-revision`, `ksys --print-runtimes-revision`):
     ksys refuses a share tree whose REVISION differs. "unknown" without the
@@ -158,8 +158,8 @@ def runtimes_revision() -> str:
     global _RUNTIMES_REV
     if _RUNTIMES_REV is None:
         try:
-            import package_release
-            _RUNTIMES_REV = package_release.runtimes_revision()
+            from release import package
+            _RUNTIMES_REV = package.runtimes_revision()
         except Exception:
             _RUNTIMES_REV = "unknown"
     return _RUNTIMES_REV
@@ -389,7 +389,7 @@ def llvm_static_libs(llvm_build: Path) -> list:
     """The LLVM archives a static link names: the core, each built backend's components,
     then the rest. The backends are read from the build's own Targets.def, the list
     InitializeAllTargets() and friends expand at compile time, so a link names exactly the
-    backends its headers register (Scripts/build_llvm.py TARGETS, or LLVM_TARGETS for a
+    backends its headers register (Scripts/llvm/host.py TARGETS, or LLVM_TARGETS for a
     narrower build): a hardcoded list left every backend added to the build an undefined
     LLVMInitialize<T>* on the static (Windows, cross) links. A component the backend does
     not have is skipped by its absence from lib/."""
@@ -418,7 +418,7 @@ LLD_LIBS = ["lldCommon", "lldELF", "lldCOFF", "lldMinGW", "lldMachO", "lldWasm"]
 def llvm_args(llvm_src: Path, llvm_build: Path, out_lib: Path, os_: str) -> list:
     if not (llvm_build / "include").is_dir():
         die(f"vendored LLVM not found at {llvm_build}. The patched llvm-project fork is "
-            "REQUIRED; there is no system fallback. Run Scripts/build_llvm.py, or "
+            "REQUIRED; there is no system fallback. Run Scripts/llvm.py host, or "
             "`git submodule update --init --recursive Lib/llvm-runtimes`.")
     a = []
     for inc in (llvm_build / "include", llvm_src / "llvm" / "include", llvm_src / "lld" / "include",
@@ -444,16 +444,16 @@ def llvm_args(llvm_src: Path, llvm_build: Path, out_lib: Path, os_: str) -> list
     return a
 
 
-# --- cross targets (Scripts/cross_llvm.py) -------------------------------------
+# --- cross targets (Scripts/llvm.py cross) -------------------------------------
 #
 # A shipping tree for another target, built on this host: the target's LLVM comes from
-# Scripts/cross_llvm.py (kcc + our sysroot, static, ThinLTO, mimalloc), never from
+# Scripts/llvm.py cross (kcc + our sysroot, static, ThinLTO, mimalloc), never from
 # build/llvm. Linkage is STATIC on every cross target: there is no libLLVM.so to ship
 # beside a static musl binary, and Windows is static anyway (invariant above).
-# Every cross target, with its CPU floor, is Scripts/cross_llvm.py's FAMILIES: one table,
+# Every cross target, with its CPU floor, is Scripts/llvm/cross.py's FAMILIES: one table,
 # so the LLVM a tree links and the tree itself always agree on the floor.
 sys.path.insert(0, str(ROOT / "Scripts"))
-import cross_llvm  # noqa: E402
+from llvm import cross as cross_llvm  # noqa: E402
 
 CROSS = {t: ({"Linux": "linux", "Windows": "windows", "Darwin": "macos", "FreeBSD": "freebsd", "NetBSD": "netbsd"}[f[0]], f[2])
          for t, f in cross_llvm.FAMILIES.items()}
@@ -462,7 +462,7 @@ MINGW_SYSTEM_LIBS = ["version", "advapi32", "shell32", "ole32", "uuid", "ntdll",
 
 
 def floor_args(flags: list) -> list:
-    """cross_llvm.py's clang-spelled CPU floor as kairo flags (it compiles C++ inputs and
+    """llvm.py cross's clang-spelled CPU floor as kairo flags (it compiles C++ inputs and
     Kairo code alike with them)."""
     out = []
     for f in flags:
@@ -539,7 +539,7 @@ def cross_llvm_args(llvm_src: Path, target: str) -> list:
     llvm_build = cross_dir(target) / "llvm"
     deps = cross_dir(target) / "deps" / "prefix"
     if not (llvm_build / "lib" / "libLLVMCore.a").exists():
-        die(f"no cross LLVM for {target} at {llvm_build}; run python3 Scripts/cross_llvm.py {target} "
+        die(f"no cross LLVM for {target} at {llvm_build}; run python3 Scripts/llvm.py cross {target} "
             "(in a worktree: link build/cross-llvm to the main checkout's)")
     tos, floor = CROSS[target]
     a = []
@@ -593,7 +593,7 @@ def cross_llvm_args(llvm_src: Path, target: str) -> list:
         a += [f"--ld-flags=@{rsp}"]
     # No mimalloc object here: the Kairo runtime (Lib/rt/mimalloc.c) already is mimalloc
     # and replaces malloc on ELF, so a Kairo binary has it; a second copy is duplicate
-    # symbols. cross_llvm.py links one into the LLVM tools (clang, lld), which are not Kairo.
+    # symbols. llvm.py cross links one into the LLVM tools (clang, lld), which are not Kairo
     a += ["--target", target, *floor_args(floor)]
     return a
 
@@ -607,7 +607,7 @@ def use_native(os_: str, no_native: bool, host_sysroot: bool, target) -> bool:
 def shared_libcxx_args(os_: str, native: bool) -> list:
     """Under --native the driver links the bundled libc++.a / libc++abi.a by path,
     but libLLVM.so / libclang-cpp.so need the shared libc++.so.1 (the one the vendored
-    LLVM was linked against, which stage_tree.py bundles into lib/). Two copies in one
+    LLVM was linked against, which llvm.py stage bundles into lib/). Two copies in one
     process throw std::bad_cast from ios_base::Init before main. Naming the shared
     libraries first, as user libraries, resolves every libc++ symbol from them, so the
     linker pulls no member out of the archives that follow."""
@@ -652,15 +652,15 @@ def windows_sdk_args() -> list:
 
 
 def host_sysroot_args() -> list:
-    """Opt-in: KAIRO_HOST_SYSROOT names an old-glibc sysroot (Scripts/host_sysroot.py)
+    """Opt-in: KAIRO_HOST_SYSROOT names an old-glibc sysroot (Scripts/llvm.py host-sysroot)
     so the shipped binaries need that glibc, not the build host's. Only valid if LLVM
-    was configured against the same sysroot (build_llvm.py reads the same variable)."""
+    was configured against the same sysroot (llvm.py host reads the same variable)."""
     if not os.environ.get("KAIRO_HOST_SYSROOT"):
         return []
-    script = str(ROOT / "Scripts" / "host_sysroot.py")
-    run_or_die([sys.executable, script, "--check"])
-    cflags = run_or_die([sys.executable, script, "--cflags"]).split()
-    ldflags = run_or_die([sys.executable, script, "--ldflags"]).split()
+    script = [sys.executable, str(ROOT / "Scripts" / "llvm.py"), "host-sysroot"]
+    run_or_die([*script, "--check"])
+    cflags = run_or_die([*script, "--cflags"]).split()
+    ldflags = run_or_die([*script, "--ldflags"]).split()
     # The compile side reaches C/C++ inputs and ffi headers through --cxx-flags; the
     # link side is lld's.
     return [f"--cxx-flags={f}" for f in cflags] + [f"--ld-flags={f}" for f in ldflags]
@@ -716,13 +716,13 @@ def run_streaming(argv: list, cwd: Path = ROOT, env=None) -> None:
 
 
 def gen_registry(src: Path) -> Path:
-    """gen_diag.py: Compiler/Diagnostic/Registry.k (declarations; only when the source tree
+    """gen.py diag: Compiler/Diagnostic/Registry.k (declarations; only when the source tree
     IS the repo) and build/registry/Compiler/Diagnostic/Registry.k (declarations + bodies),
     both Stage 1, both rewritten only when their text changes. ~0.3 s."""
     reg_k = REGISTRY_DIR / "Compiler" / "Diagnostic" / "Registry.k"
     decl = (src / "Compiler" / "Diagnostic" / "Registry.k") if src == ROOT \
         else (REGISTRY_DIR / "Unused" / "Registry.k")
-    run_or_die([sys.executable, str(ROOT / "Scripts" / "gen_diag.py"),
+    run_or_die([sys.executable, str(ROOT / "Scripts" / "gen.py"), "diag",
                 str(src / "Compiler" / "Diagnostic" / "TableGen"),
                 f"--output={decl}", f"--full-output={reg_k}"])
     return reg_k
@@ -731,9 +731,9 @@ def gen_registry(src: Path) -> Path:
 def postbuild(tree: Path, mode: str, triple: str, llvm_build: Path = None, target: str = None,
               src: Path = None) -> None:
     """Stage clang, lld, the resource dir and Lib/ into the tree and make it
-    relocatable (stage_tree.py, every host). Idempotent. `llvm_build`: a cross
+    relocatable (llvm.py stage, every host). Idempotent. `llvm_build`: a cross
     target's LLVM, whose clang / lld are the ones the tree ships."""
-    say(f"postbuild: Scripts/stage_tree.py {tree}")
+    say(f"postbuild: Scripts/llvm.py stage {tree}")
     env = dict(os.environ, KBLD_MODE=mode, KBLD_TRIPLE=triple, KBLD_ROOT=str(ROOT))
     # The tree ships the Lib/ of the source it was built from: with --src, that
     # tree's Lib/, never the checkout's (which may hold unrelated uncommitted work).
@@ -746,12 +746,12 @@ def postbuild(tree: Path, mode: str, triple: str, llvm_build: Path = None, targe
     if target:
         env["KAIRO_TREE_OS"] = {"linux": "Linux", "windows": "Windows", "macos": "Darwin",
                                 "freebsd": "FreeBSD", "netbsd": "NetBSD"}[CROSS[target][0]]
-    run_or_die([sys.executable, str(ROOT / "Scripts" / "stage_tree.py"), str(tree)], env=env)
+    run_or_die([sys.executable, str(ROOT / "Scripts" / "llvm.py"), "stage", str(tree)], env=env)
 
 
 def selfhost_registry(kairo: Path, src: Path, out: Path, prog, extra: list = [], cache_root: Path = None) -> Path:
     """The diagnostic registry for a self-host tree, compiled by the compiler doing the
-    build. Its source, build/registry/Compiler/Diagnostic/Registry.k (gen_diag.py),
+    build. Its source, build/registry/Compiler/Diagnostic/Registry.k (gen.py diag),
     is the declarations plus the bodies as ONE module; its root goes first so it shadows the tree's
     declarations-only Registry.k for this compile only. Rebuilt only when the source or
     the compiler changed (the file is 65k lines). Later: back to a normal import after the
@@ -767,7 +767,7 @@ def selfhost_registry(kairo: Path, src: Path, out: Path, prog, extra: list = [],
     # Plus the modules it imports: an inline body among them (EvalHash's compute_hash)
     # is compiled INTO registry.o, so an edit there must rebuild it.
     deps = b""
-    # The module path of each import: `A::B::*;`, `A::B::name;` or `A::B::{` (gen_diag.py
+    # The module path of each import: `A::B::*;`, `A::B::name;` or `A::B::{` (gen.py diag
     # names what it uses, rules 5.1-5.2 of Extras/Formatter/README).
     for m in re.findall(r"^import ([A-Za-z_][A-Za-z0-9_:]*)::(?:\*|\{|[A-Za-z_][A-Za-z0-9_]*;)", reg_k.read_text(), re.M):
         f = src / "Compiler" / (m.replace("::", "/") + ".k")
@@ -790,7 +790,7 @@ def selfhost_registry(kairo: Path, src: Path, out: Path, prog, extra: list = [],
 def _llvm_identity(lib_dir: Path) -> str:
     """The LLVM a cached native object was compiled against, as the build sees it:
     every LLVM / clang / lld library in lib_dir by name, size and mtime. A rebuild
-    of the fork (build_llvm.py, cross_llvm.py) rewrites them, and that is the only way
+    of the fork (llvm.py host, llvm.py cross) rewrites them, and that is the only way
     its headers or its clang change under a build."""
     rows = []
     if lib_dir.is_dir():
@@ -1244,7 +1244,7 @@ def tree_visibility_args(kairo: Path) -> list:
 def tree_library_args(src: Path, kairo: Path, lib_dir=None) -> list:
     """--builtins-dir / --std-dir naming the source tree's own Lib/builtin and Lib/std,
     and --os-dir naming its Lib/os when the tree has one and `kairo` has the flag;
-    --sys-dir likewise, naming its Lib/sys as Scripts/sys_gen.py generates it.
+    --sys-dir likewise, naming its Lib/sys as Scripts/gen.py sys generates it.
     A compiler finds its library beside itself (<exe>/../lib), which for a release seed
     is the copy staged when that seed was built. The tree is written against the
     library it ships, so it is compiled against that one: a change to the library and
@@ -1262,7 +1262,7 @@ def tree_library_args(src: Path, kairo: Path, lib_dir=None) -> list:
     # Lib/sys is the generator's input: the compiler gets the generated tree
     sys_lib = lib / "sys" if (lib / "sys").is_dir() else src / "Lib" / "sys"
     if sys_lib.is_dir() and kairo_has_flag(kairo, "--sys-dir"):
-        from sys_gen import generate_tree
+        from gen.sys_gen import generate_tree
         out = src / "build" / "gen-sys"
         generate_tree(sys_lib, os_lib, out)
         args += ["--sys-dir", str(out)]
@@ -1273,10 +1273,10 @@ def find_kairo(arg, triple: str) -> Path:
     """The compiler a build uses: --kairo, else $KAIRO_SEED, else
     build/<host>/release/bin/kairo (the last good release), else build/<host>/N-1/bin/kairo
     (the backup a release run leaves), else whatever `kairo` is on PATH. The `kcc` beside
-    it is what builds LLVM (Scripts/cross_llvm.py, find_kcc). release comes before N-1:
+    it is what builds LLVM (Scripts/llvm.py cross, find_kcc). release comes before N-1:
     a release promoted out of place (built elsewhere and renamed over release/) leaves
     N-1 at an older compiler. Neither tree is safe to read while a release run rewrites
-    release/ (step 4 below); that run passes its own kcc to cross_llvm.py."""
+    release/ (step 4 below); that run passes its own kcc to llvm.py cross."""
     for c in (arg, os.environ.get("KAIRO_SEED")):
         if c:
             p = Path(c)
@@ -1531,7 +1531,7 @@ def _update_path(rel: Path, targets: list) -> None:
 
 
 def _cross_llvm_prebuilt(target: str) -> bool:
-    """An unpacked CI archive (Scripts/ci_deps.py): the artifacts with no ninja files,
+    """An unpacked CI archive (Scripts/ci.py llvm): the artifacts with no ninja files,
     and a PREBUILT file naming the fork commit they were built from. Good while the
     checked-out fork is that commit."""
     stamp = cross_dir(target) / "PREBUILT"
@@ -1623,16 +1623,16 @@ def stale_llvm_decide(target: str, why: str, mode: str, interactive: bool, unatt
 
 
 def _rebuild_cross_llvm(target: str, kairo: Path) -> bool:
-    """Scripts/cross_llvm.py for `target`, with the kcc beside `kairo`."""
+    """Rebuilds the LLVM of `target` with the kcc beside `kairo`."""
     kcc = kairo.parent / f"kcc{EXE}"
     if not kcc.exists():
         say(f"cannot rebuild {target}'s LLVM: no kcc beside {kairo} (build kcc first, or pass --kairo)")
         return False
     say(f"rebuilding {target}'s LLVM with {kcc}")
-    r = subprocess.run([sys.executable, str(ROOT / "Scripts" / "cross_llvm.py"), target, "--kcc", str(kcc)],
+    r = subprocess.run([sys.executable, str(ROOT / "Scripts" / "llvm.py"), "cross", target, "--kcc", str(kcc)],
                        cwd=str(ROOT))
     if r.returncode != 0:
-        say(f"FAILED: Scripts/cross_llvm.py {target} (log build/cross-llvm/{target}/llvm.log)")
+        say(f"FAILED: Scripts/llvm.py cross {target} (log build/cross-llvm/{target}/llvm.log)")
         return False
     return True
 
@@ -1662,10 +1662,10 @@ def _cross_llvm_ready(a, host: str, target: str, interactive: bool = None, ask=i
             return False
         kcc = stg / "bin" / f"kcc{EXE}"
     say(f"pipeline: rebuilding {target}'s LLVM with {kcc}")
-    r = subprocess.run([sys.executable, str(ROOT / "Scripts" / "cross_llvm.py"), target, "--kcc", str(kcc)],
+    r = subprocess.run([sys.executable, str(ROOT / "Scripts" / "llvm.py"), "cross", target, "--kcc", str(kcc)],
                        cwd=str(ROOT))
     if r.returncode != 0:
-        say(f"pipeline: FAILED: Scripts/cross_llvm.py {target} (log build/cross-llvm/{target}/llvm.log)")
+        say(f"pipeline: FAILED: Scripts/llvm.py cross {target} (log build/cross-llvm/{target}/llvm.log)")
         return False
     return True
 
@@ -1747,7 +1747,7 @@ def main() -> int:
                          "bundled sysroot's 2.31 floor; see KAIRO_HOST_SYSROOT)")
     ap.add_argument("--target", choices=sorted(CROSS), metavar="TRIPLE",
                     help="build a static shipping tree for another target into build/<TRIPLE>/<stage>/<mode>, "
-                         "against the LLVM Scripts/cross_llvm.py built for it (known: " + ", ".join(sorted(CROSS)) + ")")
+                         "against the LLVM Scripts/llvm.py cross built for it (known: " + ", ".join(sorted(CROSS)) + ")")
     ap.add_argument("--mcpu", metavar="CPU",
                     help="tune and target this CPU (kairo --mcpu, e.g. znver4); the binary then only runs on that "
                          "CPU or newer, so never for a tree you ship")
@@ -1759,12 +1759,12 @@ def main() -> int:
     ap.add_argument("--print-command", action="store_true",
                     help="print each tool's exact kairo command line (shell-quoted, after any pre-build steps it "
                          "depends on) and stop before compiling it")
-    ap.add_argument("--no-prebuild", action="store_true", help="skip build_llvm.py (gen_diag.py always runs: ~0.3 s, writes only on change)")
+    ap.add_argument("--no-prebuild", action="store_true", help="skip llvm.py host (gen.py diag always runs: ~0.3 s, writes only on change)")
     ap.add_argument("--registry-object", metavar="PATH",
                     help="link this diagnostic-registry object instead of build/.kbld/registry.o (implies "
                          "--no-prebuild). A self-host build passes a registry compiled by the compiler under test: "
                          "the prebuilt one is Stage 0's, with Stage 0 symbol names")
-    ap.add_argument("--no-postbuild", action="store_true", help="skip stage_tree.py")
+    ap.add_argument("--no-postbuild", action="store_true", help="skip llvm.py stage")
     ap.add_argument("--reproducible", action=argparse.BooleanOptionalAction, default=None,
                     help="output depends only on (source tree, compiler, flags): fixed epoch and version date, "
                          "path prefix maps, no build-id/timestamps, per-out generated files. OFF unless asked for: a plain release "
@@ -1790,7 +1790,7 @@ def main() -> int:
     ap.add_argument("--stale-llvm", choices=("rebuild", "use"), default=None,
                     help="with --target: when the cross LLVM was built from another fork commit than the tree "
                          "pins, or (without --single) is out of date with its sources, rebuild it "
-                         "(Scripts/cross_llvm.py) or link with the built one, without asking (default: ask on a "
+                         "(Scripts/llvm.py cross) or link with the built one, without asking (default: ask on a "
                          "terminal; with no terminal --single links with the built one and the pipeline rebuilds)")
     ap.add_argument("--single", action="store_true", help=argparse.SUPPRESS)   # one tree; the pipeline's step
     a = ap.parse_args()
@@ -1896,14 +1896,14 @@ def main() -> int:
         if not reg_o.exists():
             die(f"--registry-object {reg_o} does not exist")
     elif selfhost:
-        # Never gen_diag.py into build/.kbld here (that object is Stage 0's, and the
+        # Never gen.py diag into build/.kbld here (that object is Stage 0's, and the
         # repo's kbld build links it); only the LLVM stamp check.
         if not a.no_prebuild and not (a.print_jobs or a.print_command or a.emit_compile_json) and not a.target:
             # macOS stages shared dylibs: into the tree being built, never the seed's.
-            run_streaming([sys.executable, str(ROOT / "Scripts" / "build_llvm.py")],
+            run_streaming([sys.executable, str(ROOT / "Scripts" / "llvm.py"), "host"],
                           env=dict(os.environ, KBLD_OUT_LIB=str(out_lib), KBLD_SEED=str(kairo))
                           if host_os() == "macos" else None)
-        prog.next("registry (gen_diag.py -> build/registry, Diagnostic::Registry)")
+        prog.next("registry (gen.py diag -> build/registry, Diagnostic::Registry)")
         reg_extra = llvm_include_args(llvm_src, cross_dir(a.target) / "llvm" if a.target else llvm_build)
         reg_extra.append("-fduck-generics")  # internal; the compiler tree's own build (see `common`)
         reg_extra += tree_visibility_args(kairo)  # internal; see tree_visibility_args
@@ -1916,7 +1916,7 @@ def main() -> int:
         reg_o = selfhost_registry(kairo, src, out, prog, reg_extra, cache_root)
     else:
         die("this tree is not self-hosted (no .selfhosted marker): Stage 0 sources need kbld and "
-            "a Stage 0 registry.o, which gen_diag.py no longer makes")
+            "a Stage 0 registry.o, which gen.py diag no longer makes")
 
     if a.target:
         common = cross_llvm_args(llvm_src, a.target) + profile_args(debug, a.sanitize_ub)
@@ -1926,7 +1926,7 @@ def main() -> int:
     # libraries. The vendored LLVM was built against the host glibc (2.38 / 2.44 symbol
     # versions), above the bundled sysroot's 2.31 floor, so a sysroot link warns L001W
     # and the binary only runs where that newer glibc is. Drop this once LLVM is built
-    # against the old sysroot (KAIRO_HOST_SYSROOT, build_llvm.py).
+    # against the old sysroot (KAIRO_HOST_SYSROOT, llvm.py host)
     native = use_native(os_, a.no_native, bool(os.environ.get("KAIRO_HOST_SYSROOT")), a.target)
     if native:
         common.append("--native")
@@ -2019,9 +2019,6 @@ def main() -> int:
         # clang's real file system with no mapped reads (Native/UnmappedFS.hh);
         # its classes stay out of the header Kairo imports (UnmappedFS.cpp says why).
         unmapped_fs = src / "Compiler" / "Native" / "UnmappedFS.cpp"
-        # The shipped tools on Linux take no transparent huge pages (NoHugePages.c).
-        tos = CROSS[a.target][0] if a.target else os_
-        no_huge_pages = [str(src / "Compiler" / "Native" / "NoHugePages.c")] if t in STAGED and tos == "linux" else []
         if not (a.print_jobs or a.print_command) and not check_only:
             # No version define: cc1as_main.cpp does not read it, and it would key this
             # object per tool and per day.
@@ -2031,7 +2028,6 @@ def main() -> int:
                                   ROOT / "build" / ".native-objs" / tree_triple, prog,
                                   cache_root / "native")
         argv = [str(kairo), str(src / entry), str(meta), str(reg_o), str(cc1as), str(win32), str(unmapped_fs),
-                *no_huge_pages,
                 "-o", str(out / "bin" / f"{t}{target_exe(a.target)}"), *roots,
                 # The version is in the meta object (write_meta), not a define on every
                 # TU: the tools share one object cache (below), and a per-tool define is
@@ -2075,7 +2071,7 @@ def main() -> int:
             agree[t] = agree_summary(log_path)
 
     if staged:
-        prog.next("stage tree (Scripts/stage_tree.py)")
+        prog.next("stage tree (Scripts/llvm.py stage)")
         link_sysroot(out, triple, prog, kairo)
         postbuild(out, mode_name, tree_triple, cross_dir(a.target) / "llvm" if a.target else None, a.target, src)
     if agree:

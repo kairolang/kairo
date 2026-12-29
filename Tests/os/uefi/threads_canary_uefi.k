@@ -8,6 +8,6 @@
 // --- lit wiring -----------------------------------------------------------
 // REQUIRES: sysroot-x86_64-uefi, shell
 // RUN: rm -rf %t.sys %t.efi %t.aa64.efi %t.rv64.efi
-// RUN: python3 %S/../../../Scripts/sys_gen.py gen --out %t.sys
+// RUN: python3 %S/../../../Scripts/gen.py sys gen --out %t.sys
 // RUN: %kairo --sys-dir %t.sys %S/../legacy/inputs/threads_program.k -DCANARY --target=x86_64-unknown-uefi -o %t.efi
 // RUN: %if uefi-run-x86_64 %{ %uefi_run x86_64 %t.efi --until "thread 2" | %FileCheck %s %}

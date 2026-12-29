@@ -6,8 +6,8 @@ from pathlib import Path
 from types import SimpleNamespace
 
 sys.path.insert(0, sys.argv[1])
-import package_release as p  # noqa: E402
-import runtimes_recipe as r  # noqa: E402
+from release import package as p  # noqa: E402
+from sysroot import runtimes_recipe as r  # noqa: E402
 
 ARCHES = ("aarch64 armv6 armv7 i686 loongarch64 mips mips64 mips64el mipsel powerpc powerpc64 "
           "powerpc64le riscv32 riscv64 s390x x32 x86_64").split()

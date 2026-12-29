@@ -5,7 +5,7 @@
 # FAIL, UNRESOLVED and TIMEOUT fail the run. An XPASS is a warning: drop the
 # test's XFAIL line.
 #
-# A run tests what its changes can break (Scripts/ci/scope.py): the changed
+# A run tests what its changes can break (Scripts/ci.py scope): the changed
 # files map to areas of Tests/areas.toml, and the tests of those areas, their
 # neighbours' and every changed test run. A broad area, the lit configuration
 # or a file in no area runs the whole suite; documentation alone runs nothing.
@@ -15,7 +15,7 @@
 # share of each target's shards. Lit runs with -v on every target: the summary
 # job writes the long report (each failure's whole output) to the run's page,
 # and the short one to the pull request as one comment, edited by every later
-# run (Scripts/ci/gate.py, pr_comment.py).
+# run (Scripts/ci.py gate, ci.py pr-comment).
 #
 # Runs on every push except to main (main only ever fast-forwards to release
 # commits that already ran) and except a push that lands a merged pull
@@ -32,7 +32,7 @@
 #
 # That tests the pull request's head, and the run's checks (Build and Test /
 # <target>, / Self-rebuild (fixed point), / Results) show on the pull request
-# (Scripts/ci/pr_checks.py). Run it again after new commits: each run's checks
+# (Scripts/ci.py pr-checks). Run it again after new commits: each run's checks
 # sit on the head it tested. With `sha`, a head that moved since is refused, so
 # what runs with the secrets is exactly what was read. Only the trigger and
 # summary jobs may write checks and comments; the jobs that run the pull
@@ -71,7 +71,7 @@ jobs:
   # Whether the run tests anything, and which commit: a push's own, unless the
   # push lands a merged pull request; for a maintainer's run, the pull
   # request's head (`ref`), and with `sha` only if the head is still that
-  # commit. Then which tests (scope.py; the ci-scope artifact holds lit's
+  # commit. Then which tests (ci.py scope; the ci-scope artifact holds lit's
   # arguments) and how many shards each target uses. A maintainer's run also
   # opens the pull request's checks. It checks out this workflow's own commit
   # and reads a pull request's commits only as data (their file names, and
@@ -83,7 +83,7 @@ jobs:
       contents: read
       pull-requests: read
       checks: write
-      actions: read          # scope.py: the branch's earlier runs
+      actions: read          # ci.py scope: the branch's earlier runs
     outputs:
       run: ${{ steps.s.outputs.run }}
       reason: ${{ steps.m.outputs.reason }}
@@ -159,11 +159,11 @@ jobs:
           [ "$FULL" != true ] || common+=(--full)
           if [ "$REASON" = maintainer ]; then
             git fetch -q --no-tags --filter=blob:none origin "+refs/pull/$PR/head:refs/remotes/origin/pull/$PR" "$BASE_SHA"
-            python3 Scripts/ci/scope.py pr --head "$HEAD_SHA" --base "$BASE_SHA" "${common[@]}"
+            python3 Scripts/ci.py scope pr --head "$HEAD_SHA" --base "$BASE_SHA" "${common[@]}"
           elif [ "$EVENT" = push ]; then
-            python3 Scripts/ci/scope.py push --sha "$GITHUB_SHA" --branch "$BRANCH" "${common[@]}"
+            python3 Scripts/ci.py scope push --sha "$GITHUB_SHA" --branch "$BRANCH" "${common[@]}"
           else
-            python3 Scripts/ci/scope.py full --sha "$GITHUB_SHA" "${common[@]}"
+            python3 Scripts/ci.py scope full --sha "$GITHUB_SHA" "${common[@]}"
           fi
           cat scope/scope.md >> "$GITHUB_STEP_SUMMARY"
 
@@ -179,7 +179,7 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
           SHA: ${{ steps.m.outputs.ref }}
-        run: python3 Scripts/ci/pr_checks.py note --sha "$SHA" --check summary=Results --title "no test is affected" --summary scope/scope.md
+        run: python3 Scripts/ci.py pr-checks note --sha "$SHA" --check summary=Results --title "no test is affected" --summary scope/scope.md
 
       # the order the pull request lists them in; each name is a job of this workflow
       - id: c
@@ -194,7 +194,7 @@ jobs:
           rebuild='self-rebuild=Self-rebuild (fixed point),'
           [ "$REBUILD" = true ] || rebuild=
           checks="linux-x64=Linux x64,linux-arm64=Linux arm64,win-x64=Windows x64,win-arm64=Windows arm64,mac-arm64=macOS arm64,${rebuild}summary=Results"
-          ids=$(python3 Scripts/ci/pr_checks.py start --sha "$SHA" --checks "$checks")
+          ids=$(python3 Scripts/ci.py pr-checks start --sha "$SHA" --checks "$checks")
           echo "ids=$ids" >> "$GITHUB_OUTPUT"
 
   # Shard counts come from the trigger (its SHARDS, scaled to the run's tests).
@@ -265,7 +265,7 @@ jobs:
           python-version: '3.12'
 
       - name: Check out the sources the build reads
-        run: python3 Scripts/ci/submodules.py Lib/llvm-runtimes Lib/rt/mimalloc Lib/third_party
+        run: python3 Scripts/ci.py submodules Lib/llvm-runtimes Lib/rt/mimalloc Lib/third_party
 
       - name: Install zstd
         run: sudo apt-get install -y --no-install-recommends zstd
@@ -278,10 +278,10 @@ jobs:
       - name: Fetch the cross LLVM
         run: |
           set -euo pipefail
-          llvm=$(python3 Scripts/ci/fetch_seed.py --repo kairolang/ci-deps --tag llvm-23.1.6-d8c5fb3d2479-r1 \
+          llvm=$(python3 Scripts/ci.py fetch-seed --repo kairolang/ci-deps --tag llvm-23.1.6-d8c5fb3d2479-r1 \
                    --archive "kairo-cross-llvm-$TRIPLE.tar.zst" --sums .github/ci/llvm-23.1.6-d8c5fb3d2479-r1.sha256 \
                    --out "$RUNNER_TEMP/llvm" --raw)
-          python3 Scripts/ci_deps.py unpack "$llvm" --root "$PWD"
+          python3 Scripts/ci.py llvm unpack "$llvm" --root "$PWD"
           tar -xzf out-kairo.tar.gz
 
       - name: Build B with A, then C with B
@@ -303,7 +303,7 @@ jobs:
           }
 
   # kfmt from this run's own build, on the Kairo sources the change touches
-  # (scope.py's changed.txt; Scripts/source_checks.py format). Tests are left
+  # (changed.txt of ci.py scope; Scripts/check.py source format). Tests are left
   # alone: many pin line:col positions.
   format:
     name: Formatted (kfmt)
@@ -331,7 +331,7 @@ jobs:
       - name: The changed Kairo sources are as kfmt writes them
         run: |
           tar -xzf out-kfmt.tar.gz
-          python3 Scripts/source_checks.py format --kfmt rel/bin/kfmt --files-from scope/changed.txt
+          python3 Scripts/check.py source format --kfmt rel/bin/kfmt --files-from scope/changed.txt
 
   # Judges the whole run: the long report (every failure's output) on the
   # run's page and in the ci-report artifact with the shards' lit -v logs, the
@@ -375,7 +375,7 @@ jobs:
           TARGETS: ${{ needs.trigger.outputs.targets }}
         run: |
           rc=0
-          python3 Scripts/ci/gate.py results --expect "$EXPECT" --needs "$NEEDS" --sha "$SHA" \
+          python3 Scripts/ci.py gate results --expect "$EXPECT" --needs "$NEEDS" --sha "$SHA" \
             --scope scope/scope.md --comment comment.md --report report.md \
             --failed failed.txt --base-failed scope/base-failed.txt --badges badges --targets "$TARGETS" || rc=1
           cat report.md >> "$GITHUB_STEP_SUMMARY"
@@ -392,7 +392,7 @@ jobs:
             results/*.log
           retention-days: 14
 
-      # scope.py reads it in the branch's next push run: these tests run again
+      # ci.py scope reads it in the branch's next push run: these tests run again
       # whatever that push changes. Kept long, since a branch can sit for weeks.
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: ${{ !cancelled() && steps.j.outputs.failed != '' }}
@@ -416,7 +416,7 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
           PR: ${{ inputs.pr }}
           FAILED: ${{ steps.j.outputs.failed }}
-        run: python3 Scripts/ci/pr_comment.py --body comment.md --failed "$FAILED" --pr "$PR" --sha "$SHA"
+        run: python3 Scripts/ci.py pr-comment --body comment.md --failed "$FAILED" --pr "$PR" --sha "$SHA"
 
       - name: Close the pull request's checks
         if: ${{ always() && needs.trigger.outputs.reason == 'maintainer' }}
@@ -425,7 +425,7 @@ jobs:
           IDS: ${{ needs.trigger.outputs.checks }}
           NEEDS: ${{ toJSON(needs) }}
           RESULT: ${{ job.status }}
-        run: python3 Scripts/ci/pr_checks.py finish --ids "$IDS" --needs "$NEEDS" --result "$RESULT" --summary comment.md
+        run: python3 Scripts/ci.py pr-checks finish --ids "$IDS" --needs "$NEEDS" --result "$RESULT" --summary comment.md
 
   # The README shows the badges' SVG files from the badges branch, which holds
   # only those and their shields.io endpoint files. Only a whole-suite run of a

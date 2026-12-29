@@ -1,7 +1,7 @@
 /// --- The Kairo Project ----------------------------- Sysroot/Template.k --- ///
 ///
 ///   SysTemplate: the runtimes template (build/sysroot-share/FORMAT.md,
-///   "runtimes-template"; made by Scripts/runtimes_template.py from the
+///   "runtimes-template"; made by Scripts/sysroot.py runtimes-template from the
 ///   runtimes-recipe/ tables). Where a table is one target's compiles and
 ///   archives as CMake decided them, the template is the rule they follow:
 ///   ordered fragments of flags and of archive members, each with a `when`

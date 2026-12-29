@@ -135,17 +135,16 @@ area:build:
   - changed-files:
       - any-glob-to-any-file:
           - 'build.py'
-          - 'vcpkg.json'
           - '.gitmodules'
           - '.patches/**'
           - 'Lib/llvm-runtimes'
           - 'Lib/llvm-runtimes/**'
           - 'Lib/third_party/**'
-      - all-globs-to-any-file: ['Scripts/**', '!Scripts/ci/**']
+      - all-globs-to-any-file: ['Scripts/**', '!Scripts/ci/**', '!Scripts/ci.py']
 
 area:ci:
   - changed-files:
-      - any-glob-to-any-file: ['.github/**', 'Scripts/ci/**']
+      - any-glob-to-any-file: ['.github/**', 'Scripts/ci/**', 'Scripts/ci.py']
 
 area:tests:
   - changed-files:

@@ -12,7 +12,7 @@
 // --- lit wiring -----------------------------------------------------------
 // REQUIRES: qemu-system-aarch64, qemu-system-riscv64, shell
 // RUN: rm -rf %t.sys %t.a64.elf %t.rv64.elf
-// RUN: python3 %S/../../../Scripts/sys_gen.py gen --out %t.sys
+// RUN: python3 %S/../../../Scripts/gen.py sys gen --out %t.sys
 // RUN: %kairo --sys-dir %t.sys %S/../legacy/inputs/overflow_handler_program.k %S/../uefi/inputs/canary_smp.c -DVIRT --target=aarch64-unknown-none-elf --image=virt -o %t.a64.elf
 // RUN: python3 %S/inputs/qemu_virt.py aarch64 %t.a64.elf --smp 1 --timeout 120 | %FileCheck %s
 // RUN: python3 %S/inputs/qemu_virt.py aarch64 %t.a64.elf --smp 2 --timeout 120 | %FileCheck %s

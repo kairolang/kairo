@@ -21,7 +21,7 @@
 ///   "refused", nothing is brought up to date). A full check, and a
 ///   refresh once nothing is queued, are meant to print what a fresh run
 ///   prints, and the oracle compares them with one: --incr-replay, and
-///   Scripts/incr_replay_check.py, which runs a clean check per step. While
+///   Scripts/fuzz.py replay, which runs a clean check per step. While
 ///   files are queued the result mixes new and old (`two_tier`); a kept
 ///   C++ instance can make a refresh wrong (`strict_cxx`); and a
 ///   `past_syntax` check in an `aside` copy is not what a run prints.

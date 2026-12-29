@@ -23,7 +23,7 @@
 // --- lit wiring -----------------------------------------------------------
 // REQUIRES: qemu-system-x86, shell
 // RUN: rm -rf %t.sys %t.xs %t.xa %t.stage %t.x64
-// RUN: python3 %S/../../../Scripts/sys_gen.py gen --out %t.sys
+// RUN: python3 %S/../../../Scripts/gen.py sys gen --out %t.sys
 // RUN: %kairo --sys-dir %t.sys %S/inputs/threads_cores.k %S/inputs/threads_smp.c %S/inputs/threads_xsave.c -DXSAVE --target=i686-unknown-none-elf --image=multiboot2 -o %t.xs
 // RUN: python3 %S/inputs/qemu_extra.py '-smp 1,maxcpus=2 -device max-i386-cpu,apic-id=1' %t.xs --cpu max --until "cores: done" | %FileCheck %s --check-prefix=FIT
 // RUN: python3 %S/inputs/qemu_extra.py '-smp 1,maxcpus=2 -device max-i386-cpu,apic-id=1,xsave=off' %t.xs --cpu max --until "cores: done" | %FileCheck %s --check-prefix=NOXSAVE

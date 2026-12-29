@@ -13,7 +13,7 @@ fn main() -> i32 {
 // REQUIRES: sysroot-x86_64-windows-gnu, sysroot-x86_64-windows-msvc, sysroot-arm64-macosx
 // REQUIRES: sysroot-x86_64-macosx, sysroot-wasm32-wasi
 // RUN: rm -rf %t.sys
-// RUN: python3 %S/../../../Scripts/sys_gen.py gen --out %t.sys
+// RUN: python3 %S/../../../Scripts/gen.py sys gen --out %t.sys
 // RUN: %kairo --type-check-only --sys-dir %t.sys --target x86_64-linux-musl --mcpu=x86-64 %S/lib/use_simd.k 2>&1 | %FileCheck --allow-empty %s
 // RUN: %kairo --type-check-only --sys-dir %t.sys --target x86_64-linux-musl --mcpu=x86-64-v3 --cpu-dispatch=static %S/lib/use_simd.k 2>&1 | %FileCheck --allow-empty %s
 // RUN: %kairo --type-check-only --sys-dir %t.sys --target x86_64-linux-musl --mcpu=x86-64-v4 %S/lib/use_simd.k 2>&1 | %FileCheck --allow-empty %s

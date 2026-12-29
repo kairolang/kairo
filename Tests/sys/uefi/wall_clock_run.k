@@ -22,7 +22,7 @@
 // --- lit wiring -----------------------------------------------------------
 // REQUIRES: shell, sysroot-x86_64-uefi
 // RUN: rm -rf %t.sys %t.efi %t.ebs.efi %t.pair.efi %t.aa64.efi %t.aa64ebs.efi
-// RUN: python3 %S/../../../Scripts/sys_gen.py gen --out %t.sys
+// RUN: python3 %S/../../../Scripts/gen.py sys gen --out %t.sys
 // RUN: %kairo --sys-dir %t.sys %S/../legacy/inputs/wall_clock.k --target=x86_64-unknown-uefi -o %t.efi
 // RUN: %kairo --sys-dir %t.sys %S/../legacy/inputs/wall_clock.k -DEBS --target=x86_64-unknown-uefi -o %t.ebs.efi
 // RUN: %kairo --sys-dir %t.sys %S/../legacy/inputs/wall_clock.k -DEBS -DTHREADS --target=x86_64-unknown-uefi -o %t.pair.efi

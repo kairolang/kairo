@@ -20,7 +20,7 @@
 // --- lit wiring -----------------------------------------------------------
 // REQUIRES: sysroot-aarch64-uefi, uefi-run-aarch64, shell
 // RUN: rm -rf %t.sys %t.*.efi
-// RUN: python3 %S/../../../Scripts/sys_gen.py gen --out %t.sys
+// RUN: python3 %S/../../../Scripts/gen.py sys gen --out %t.sys
 // RUN: %kairo --sys-dir %t.sys %S/inputs/threads_cores_program.k %S/inputs/threads_cores.c -DSPREAD --target=aarch64-unknown-uefi -o %t.spread.efi
 // RUN: %uefi_run aarch64 %t.spread.efi '--qemu=-machine gic-version=3 -smp 1' --until "cores: done" --timeout 120 | %FileCheck %s --check-prefix=SPREAD1
 // RUN: %uefi_run aarch64 %t.spread.efi '--qemu=-machine gic-version=3 -smp 2' --until "cores: done" --timeout 120 | %FileCheck %s --check-prefix=SPREAD2

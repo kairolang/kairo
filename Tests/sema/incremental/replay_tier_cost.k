@@ -17,14 +17,14 @@
 // COST: incr-replay: step 2 entry_body: refresh (1 of 50 files, 0 pending)
 
 // The results: after every step the diagnostics and the interface dump are a
-// fresh run's, byte for byte (Scripts/incr_replay_check.py). What a step keeps
+// fresh run's, byte for byte (Scripts/fuzz.py replay). What a step keeps
 // from the one before it is what these edits change: the import order (an
 // import added, removed, swapped, a cycle made and undone, a first @create,
 // which imports the allocator), the queue (a second edit while it is half
 // done) and the diagnostics (a warning of a file re-checked because of another
 // file, errors that come and go with the file they are about unedited).
 // RUN: rm -rf %t.o && mkdir -p %t.o/p && cp -r %S/inputs/tier_cost %t.o/p/s
-// RUN: python3 %S/../../../Scripts/incr_replay_check.py --kairo %kairo_bin --root %t.o/p --entry s/main.k --flag=-I --flag=s --flag=-A --flag=R058W --flag=--threads=2 --flag=--incr-replay-in-place --two-tier --overlay --script %S/inputs/tier_cost.replay --scratch %t.o/scratch | %FileCheck %s --implicit-check-not=DIFFERS
+// RUN: python3 %S/../../../Scripts/fuzz.py replay --kairo %kairo_bin --root %t.o/p --entry s/main.k --flag=-I --flag=s --flag=-A --flag=R058W --flag=--threads=2 --flag=--incr-replay-in-place --two-tier --overlay --script %S/inputs/tier_cost.replay --scratch %t.o/scratch | %FileCheck %s --implicit-check-not=DIFFERS
 // CHECK: step 0 initial: full (the first check) {{.*}} ok
 // CHECK: step 1 core_body: refresh (6 of 50 files, 0 pending) {{.*}} ok
 // CHECK: step 3 create_added: refresh (2 of 50 files, 0 pending) {{.*}} ok
@@ -42,5 +42,5 @@
 // The same with an error limit that the broken steps go over: a report the limit
 // held back is in the diagnostic engine's memory and in no file's list.
 // RUN: rm -rf %t.l && mkdir -p %t.l/p && cp -r %S/inputs/tier_cost %t.l/p/s
-// RUN: python3 %S/../../../Scripts/incr_replay_check.py --kairo %kairo_bin --root %t.l/p --entry s/main.k --flag=-I --flag=s --flag=-A --flag=R058W --flag=--cmax-errors=1 --flag=--threads=2 --flag=--incr-replay-in-place --two-tier --overlay --script %S/inputs/tier_cost.replay --scratch %t.l/scratch | %FileCheck %s --check-prefix=LIMIT --implicit-check-not=DIFFERS
+// RUN: python3 %S/../../../Scripts/fuzz.py replay --kairo %kairo_bin --root %t.l/p --entry s/main.k --flag=-I --flag=s --flag=-A --flag=R058W --flag=--cmax-errors=1 --flag=--threads=2 --flag=--incr-replay-in-place --two-tier --overlay --script %S/inputs/tier_cost.replay --scratch %t.l/scratch | %FileCheck %s --check-prefix=LIMIT --implicit-check-not=DIFFERS
 // LIMIT: modes: full 6, refresh 14; 20 steps

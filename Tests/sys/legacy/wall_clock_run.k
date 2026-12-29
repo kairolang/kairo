@@ -25,7 +25,7 @@
 // --- lit wiring -----------------------------------------------------------
 // REQUIRES: shell, qemu-system-x86
 // RUN: rm -rf %t.sys %t.s1 %t.s2 %t.elf %t.x64 %t.stated %t.zone %t.pair
-// RUN: python3 %S/../../../Scripts/sys_gen.py gen --out %t.sys
+// RUN: python3 %S/../../../Scripts/gen.py sys gen --out %t.sys
 // RUN: %kairo %S/../../os/legacy/inputs/stage1_big.k --target=i686-unknown-none-code16 --no-builtins --no-syslib --no-stdlib --no-crt --no-default-libs -Oz --image=boot-sector -o %t.s1
 // RUN: %kairo --sys-dir %t.sys %S/inputs/wall_clock.k --target=i686-unknown-none-code16 -Oz --image=flat -o %t.s2
 // RUN: %qemu_boot %t.disk %t.s1 %t.s2@1 --rtc base=2027-03-04T05:06:07 --until "wall clock done" | %FileCheck %s

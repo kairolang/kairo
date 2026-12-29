@@ -6,7 +6,7 @@ import zipfile
 from pathlib import Path
 
 sys.path.insert(0, sys.argv[1])
-import package_release as p  # noqa: E402
+from release import package as p  # noqa: E402
 
 # the zip writer starts worker processes, which import this file again
 if __name__ == "__main__":

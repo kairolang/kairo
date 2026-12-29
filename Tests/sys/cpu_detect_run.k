@@ -41,7 +41,7 @@ fn main() -> i32 {
 // --- lit wiring -----------------------------------------------------------
 // REQUIRES: shell, host-linux, run-x86_64-linux-musl
 // RUN: rm -rf %t.sys %t.exe
-// RUN: python3 %S/../../Scripts/sys_gen.py gen --out %t.sys
+// RUN: python3 %S/../../Scripts/gen.py sys gen --out %t.sys
 // RUN: %kairo --sys-dir %t.sys --target x86_64-linux-musl --mcpu=x86-64 %s -o %t.exe
 // RUN: %t.exe > %t.out
 // RUN: python3 %S/cpu_lib/check_cpuinfo.py %t.out | %FileCheck %s

@@ -1,9 +1,9 @@
 name: Sema fuzz
 
-# Weekly: the latest release against Scripts/sema_fuzz.py, half the time on mutants of the lit
+# Weekly: the latest release against Scripts/fuzz.py sema, half the time on mutants of the lit
 # tests and half on generated programs that combine features (--cross). A finding is a compiler
 # bug: a crash, a hang, an internal error, a program Sema accepts and the backend rejects, or one
-# that runs to the wrong exit code. The job fails on a finding Scripts/sema_fuzz_known.txt does not
+# that runs to the wrong exit code. The job fails on a finding Scripts/fuzz/sema_known.txt does not
 # list. Each finding is a directory with its input and signature in the uploaded artifact.
 on:
   schedule:
@@ -42,15 +42,15 @@ jobs:
 
       - name: Fuzz mutants of the lit tests
         run: |
-          python3 Scripts/sema_fuzz.py --kairo "$RUNNER_TEMP/kairo/bin/kairo" \
-            --out "$RUNNER_TEMP/fuzz/mutants" --known Scripts/sema_fuzz_known.txt \
+          python3 Scripts/fuzz.py sema --kairo "$RUNNER_TEMP/kairo/bin/kairo" \
+            --out "$RUNNER_TEMP/fuzz/mutants" --known Scripts/fuzz/sema_known.txt \
             --time "$SECONDS_EACH" -j 4
 
       - name: Fuzz feature-crossing programs
         if: ${{ !cancelled() }}
         run: |
-          python3 Scripts/sema_fuzz.py --kairo "$RUNNER_TEMP/kairo/bin/kairo" \
-            --out "$RUNNER_TEMP/fuzz/cross" --known Scripts/sema_fuzz_known.txt \
+          python3 Scripts/fuzz.py sema --kairo "$RUNNER_TEMP/kairo/bin/kairo" \
+            --out "$RUNNER_TEMP/fuzz/cross" --known Scripts/fuzz/sema_known.txt \
             --cross --time "$SECONDS_EACH" -j 4
 
       - name: List the findings

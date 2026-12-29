@@ -1209,7 +1209,7 @@ extend CompilerInstance {
 
     /// The highest-versioned directory under `base` holding the clang
     /// builtin headers (<ver>/include/stddef.h); "" for none. Highest, the
-    /// rule lit.cfg.py and Scripts/stage_tree.py use, so a stale old version
+    /// rule lit.cfg.py and Scripts/llvm/stage.py use, so a stale old version
     /// left beside the current one is never picked. Versions compare as
     /// numbers: longer first, then by spelling ("22" over "9").
     priv static fn _pick_resource_dir(const base: string) -> string {
@@ -1237,7 +1237,7 @@ extend CompilerInstance {
     /// Fills --resource-dir and each library's directory (--builtins-dir,
     /// --std-dir and the other flags of Config/LibraryRoots.k) that were not
     /// given from the toolchain layout beside this binary, so a staged tree
-    /// (Scripts/stage_tree.py) runs with no flags:
+    /// (Scripts/llvm.py stage) runs with no flags:
     ///
     ///   --resource-dir   <prefix>/lib/clang/<ver>
     ///   --builtins-dir   <prefix>/lib/builtin

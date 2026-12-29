@@ -138,7 +138,7 @@ pub class SysGen {
     pub var jobs:       usize  = 0     ///< -j: compiles in flight, 0 = SysRun::jobs()
     /// --libc-only (build): the libc stages alone, published as include/ +
     /// lib/ + SYSROOT.toml, for a target no runtimes table serves yet (the
-    /// root runtimes_recipe.py --headers derives its tables from).
+    /// root sysroot.py runtimes-recipe --headers derives its tables from)
     pub var libc_only: bool = false
 
     pub fn SysGen(self) = default

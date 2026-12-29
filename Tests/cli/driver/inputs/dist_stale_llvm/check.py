@@ -1,4 +1,4 @@
-"""Asks Scripts/dist.py which cross LLVM trees it refuses, on fake trees.
+"""Asks Scripts/release.py dist which cross LLVM trees it refuses, on fake trees.
 
     check.py <repo root> <scratch dir>
 
@@ -11,7 +11,7 @@ from pathlib import Path
 root, scratch = Path(sys.argv[1]).resolve(), Path(sys.argv[2])
 sys.path[:0] = [str(root), str(root / "Scripts")]
 import build  # noqa: E402
-import dist  # noqa: E402
+from release import dist  # noqa: E402
 
 OLD = "8f7e268535dd8e82207b41a07a7fb685e7a79e1b"
 PIN = "a47beecca7198bb65cc363bb2e674fdc68bd42ce"

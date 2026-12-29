@@ -28,7 +28,7 @@ import std::io
 /// deriving it, the released compiler this tree builds with misreads
 /// llvm::MapVector and DenseMap members in unrelated files. A node class
 /// that owns such a member with no HeapOwner among its bases fails
-/// Scripts/check_arena_owning.py.
+/// Scripts/check.py arena-owning
 pub class HeapOwner {
     fn HeapOwner(self) = default
     @move fn HeapOwner(self, other: Self) = default

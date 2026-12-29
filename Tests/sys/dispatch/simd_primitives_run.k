@@ -16,7 +16,7 @@ fn main() -> i32 {
 // RUN: rm -rf %t.src %t.sys %t.*.exe
 // RUN: cp -r %S/../../../Lib/sys %t.src
 // RUN: cp %S/lib/check_simd.k.in %t.src/
-// RUN: python3 %S/../../../Scripts/sys_gen.py --sys %t.src gen --out %t.sys
+// RUN: python3 %S/../../../Scripts/gen.py sys --sys %t.src gen --out %t.sys
 // RUN: %kairo -A SC031 --sys-dir %t.sys --target x86_64-linux-musl --mcpu=x86-64 -O2 %s -o %t.v1.exe
 // RUN: qemu-x86_64 -cpu qemu64 %t.v1.exe | %FileCheck %s
 // RUN: %kairo -A SC031 --sys-dir %t.sys --target x86_64-linux-musl --mcpu=x86-64-v2 -O2 %s -o %t.v2.exe

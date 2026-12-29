@@ -8,7 +8,7 @@
 // RUN: rm -rf %t && mkdir -p %t
 // RUN: cp -r %S/../../../Lib/sys %t/src
 // RUN: cp %S/../dispatch/lib/disp.k %S/../dispatch/lib/disp_levels.k %t/src/
-// RUN: python3 %S/../../../Scripts/sys_gen.py --sys %t/src gen --out %t/sys
+// RUN: python3 %S/../../../Scripts/gen.py sys --sys %t/src gen --out %t/sys
 // RUN: %kairo --sys-dir %t/sys --target x86_64-linux-musl --mcpu=x86-64-v4 -O2 %S/../dispatch/lib/cost_prog.k -o %t/folded
 // RUN: %kairo --sys-dir %t/sys --target x86_64-linux-musl --mcpu=x86-64 -O2 %S/../dispatch/lib/cost_prog.k -o %t/dispatched
 // RUN: python3 %S/dispatch_cost.py %t/folded %t/dispatched | %FileCheck %s

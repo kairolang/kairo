@@ -685,6 +685,7 @@ cli/driver/cache_dir_unchanged_object.k	drv.caches	-
 cli/driver/case_dir_beside_file.k	mod.paths	drv.target,drv.caches
 cli/driver/case_pair_files.k	mod.paths	drv.target
 cli/driver/ci_comment_base_failures.k	build.infra	-
+cli/driver/ci_lit_sysroots_close.k	build.infra	-
 cli/driver/clean_run_stderr_empty.k	drv.pipeline	drv.info,alloc.heap
 cli/driver/cmax_threads.k	drv.pipeline	drv.info,cg.backend
 cli/driver/compile_only_leaves_named_objects.k	drv.pipeline	drv.link
@@ -1377,6 +1378,7 @@ cli/sysroot/provenance_paths.k	ksys.core	build.infra
 cli/sysroot/publish_error.k	ksys.core	drv.caches
 cli/sysroot/qemu/kairo_library_non_x86.k	ksys.providers	lib.root,drv.target
 cli/sysroot/revision.k	drv.info	ksys.core
+cli/sysroot/runtimes_work_folder_own_files.k	ksys.providers	ksys.core
 cli/sysroot/schema2.k	ksys.core	drv.caches,drv.target
 cli/sysroot/sdk_stage.k	ksys.providers	ksys.core,drv.target
 cli/sysroot/share_relative_path.k	ksys.core	drv.target

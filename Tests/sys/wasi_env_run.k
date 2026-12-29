@@ -21,6 +21,6 @@ fn main() -> i32 {
 // --- lit wiring -----------------------------------------------------------
 // REQUIRES: shell, sysroot-wasm32-wasi, wasmtime
 // RUN: rm -rf %t.sys %t.wasm
-// RUN: python3 %S/../../Scripts/sys_gen.py gen --out %t.sys
+// RUN: python3 %S/../../Scripts/gen.py sys gen --out %t.sys
 // RUN: %kairo --sys-dir %t.sys --target wasm32-wasi %s -o %t.wasm
 // RUN: %wasmtime run --env GIVEN=1 --env MIMALLOC_VERBOSE=1 %t.wasm 2>&1 | %FileCheck %s

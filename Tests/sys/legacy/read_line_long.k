@@ -11,6 +11,6 @@
 // --- lit wiring -----------------------------------------------------------
 // REQUIRES: shell, qemu-system-x86, long-tests
 // RUN: rm -rf %t.sys %t.elf
-// RUN: python3 %S/../../../Scripts/sys_gen.py gen --out %t.sys
+// RUN: python3 %S/../../../Scripts/gen.py sys gen --out %t.sys
 // RUN: %kairo --sys-dir %t.sys %S/inputs/read_pieces.k -DLONG --target=i686-unknown-none-elf --image=multiboot2 -o %t.elf
 // RUN: python3 %S/../../os/legacy/inputs/qemu_kernel.py %t.elf --timeout 300 --send "long> " "$(printf 'abcdefghij%.0s' $(seq 103))"'\x7fZ\r' --send "next> " 'ok\r' --until "pieces done" | %FileCheck %s

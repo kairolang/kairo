@@ -13,7 +13,7 @@
 // --- lit wiring -----------------------------------------------------------
 // REQUIRES: shell, sysroot-loongarch64-uefi
 // RUN: rm -rf %t.sys %t.fw.efi %t.own.efi
-// RUN: python3 %S/../../../Scripts/sys_gen.py gen --out %t.sys
+// RUN: python3 %S/../../../Scripts/gen.py sys gen --out %t.sys
 // RUN: %kairo --sys-dir %t.sys %S/../legacy/inputs/threads_program.k -DPREEMPT --target=loongarch64-unknown-uefi -o %t.fw.efi
 // RUN: %if uefi-run-loongarch64 %{ %uefi_run loongarch64 %t.fw.efi --until "done" --timeout 60 | %FileCheck %s --check-prefix=FW %}
 // RUN: %kairo --sys-dir %t.sys %S/inputs/threads_la_ebs.k %S/inputs/threads_la_trap.c --target=loongarch64-unknown-uefi -o %t.own.efi

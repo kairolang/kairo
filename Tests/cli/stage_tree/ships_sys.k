@@ -1,4 +1,4 @@
-// The staged tree ships the sys library as Scripts/sys_gen.py generates it, in
+// The staged tree ships the sys library as Scripts/gen.py sys generates it, in
 // lib/sys beside lib/std, so a program imports sys with no --sys-dir.
 
 import sys::handle

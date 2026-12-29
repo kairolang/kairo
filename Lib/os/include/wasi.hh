@@ -33,7 +33,7 @@
 #include <unistd.h>
 #include <wasi/api.h>
 
-/* the socket headers os_gen harvests (some are preview 2's alone) */
+/* the socket headers gen.py os harvests (some are preview 2's alone) */
 #if __has_include(<netdb.h>)
 #include <netdb.h>
 #endif

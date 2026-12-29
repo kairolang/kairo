@@ -1,8 +1,7 @@
-#!/usr/bin/env python3
 """Makes the repository's labels match .github/labels.toml and the areas of Tests/areas.toml
 (labels.yml).
 
-    sync_labels.py [--apply] [--file PATH]
+    ci.py sync-labels [--apply] [--file PATH]
 
 Without --apply it prints the plan and changes nothing. What each entry of the
 file does is described at the top of the file.
@@ -10,12 +9,10 @@ file does is described at the top of the file.
 Environment: GITHUB_TOKEN (issues: write and pull-requests: write for
 --apply), GITHUB_REPOSITORY.
 """
-import argparse, os, re, sys, tomllib
+import argparse, re, sys, tomllib
 
-from gh_api import call, paged, q
-
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from check_test_areas import load_table  # noqa: E402
+from ci.gh_api import call, paged, q
+from check.test_areas import load_table
 
 DESCRIPTION_MAX = 100
 
@@ -114,7 +111,3 @@ def main():
     elif not a.apply:
         print(f"{len(steps)} changes; run with --apply to make them")
     return 0
-
-
-if __name__ == "__main__":
-    sys.exit(main())

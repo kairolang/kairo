@@ -8,7 +8,7 @@
 // REQUIRES: kcc, sysroot-x86_64-freebsd
 // RUN: rm -rf %t && mkdir -p %t
 // RUN: echo '#include "freebsd.hh"' | %kcc --target=x86_64-unknown-freebsd -x c++ -std=c++20 -fsyntax-only -I %S/../../../Lib/os/include -
-// RUN: python3 %S/../../../Scripts/os_gen.py oracle --family posix --target x86_64-unknown-freebsd --tmp %t --kairo %kairo_bin
-// RUN: python3 %S/../../../Scripts/os_gen.py oracle --family freebsd --target x86_64-unknown-freebsd --tmp %t --kairo %kairo_bin
+// RUN: python3 %S/../../../Scripts/gen.py os oracle --family posix --target x86_64-unknown-freebsd --tmp %t --kairo %kairo_bin
+// RUN: python3 %S/../../../Scripts/gen.py os oracle --family freebsd --target x86_64-unknown-freebsd --tmp %t --kairo %kairo_bin
 // RUN: %kairo %S/../../../Tests/os/posix/smoke.k --target x86_64-unknown-freebsd -o %t/posix.exe
 // RUN: %kairo %S/smoke.k --target x86_64-unknown-freebsd -o %t/freebsd.exe

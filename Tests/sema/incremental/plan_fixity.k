@@ -48,7 +48,7 @@
 // PLAN-NEXT: incremental: plan: verified
 //
 // RUN: rm -rf %t.r && mkdir -p %t.r/p && cp -r %S/inputs/fixity %t.r/p/s
-// RUN: python3 %S/../../../Scripts/incr_replay_check.py --kairo %kairo_bin --root %t.r/p --entry s/main.k --flag=-I --flag=s --flag=--threads=2 --flag=--incr-replay-in-place --script %S/inputs/fixity.replay --scratch %t.r/scratch | %FileCheck %s --check-prefix=REPLAY --implicit-check-not=DIFFERS
+// RUN: python3 %S/../../../Scripts/fuzz.py replay --kairo %kairo_bin --root %t.r/p --entry s/main.k --flag=-I --flag=s --flag=--threads=2 --flag=--incr-replay-in-place --script %S/inputs/fixity.replay --scratch %t.r/scratch | %FileCheck %s --check-prefix=REPLAY --implicit-check-not=DIFFERS
 //
 // REPLAY: step 0 initial: full (the first check) {{.*}} ok
 // REPLAY: step 1 op_body: refresh {{.*}} ok

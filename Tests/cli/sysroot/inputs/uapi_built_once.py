@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""uapi_built_once.py: glibc_crt_recipe.uapi builds one kernel ARCH once however many pool jobs
+"""uapi_built_once.py: glibc_crt.uapi builds one kernel ARCH once however many pool jobs
 ask for it together (x86_64, x32 and i686 share ARCH=x86; aarch64 and aarch64_be share arm64)."""
 import os
 import sys
@@ -8,7 +8,7 @@ import threading
 from pathlib import Path
 
 sys.path.insert(0, str(Path(sys.argv[1]).resolve()))
-import glibc_crt_recipe as gcr  # noqa: E402
+from sysroot import glibc_crt as gcr  # noqa: E402
 
 with tempfile.TemporaryDirectory() as tmp:
     d = Path(tmp)

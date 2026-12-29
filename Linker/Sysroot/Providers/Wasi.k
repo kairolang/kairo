@@ -3,7 +3,7 @@
 ///   The wasi provider: wasm32-wasi and wasm32-wasip2, each with its own
 ///   wasi-libc table (SysRoot.md 4.4, 4.6). The C library is
 ///   built from the wasi-libc input (FORMAT.md "wasi-libc"; the reference
-///   runner is Scripts/build_wasi_libc_direct.py): its headers laid out, its
+///   runner is Scripts/sysroot.py wasi-build): its headers laid out, its
 ///   sources compiled, its archives written, its shared libraries linked by
 ///   kld's wasm flavor. libc++, libc++abi and libunwind are the runtimes
 ///   stage's, like every other family's.
@@ -95,7 +95,6 @@ pub class WasiProvider derives SysrootProvider {
                 tables.copy() + "/src",
                 tables.copy() + "/gen",
                 dst.copy() + "/" + h->key,
-                false,
                 &err,
             ) {
                 return out.refuse(f"{t.path}: [headers] {h->key}: {err}", "")
@@ -139,7 +138,6 @@ pub class WasiProvider derives SysrootProvider {
                 env.src,
                 tables.copy() + "/gen",
                 env.sysroot.copy() + "/" + h->key,
-                true,
                 &err,
             ) {
                 return out.refuse(f"{t.path}: [headers] {h->key}: {err}", "")

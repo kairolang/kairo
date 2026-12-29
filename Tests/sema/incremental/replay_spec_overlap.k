@@ -2,12 +2,12 @@
 // each other overlap (SC333E) after an edit of one of them, or stop
 // overlapping after an edit of a third. The report is in a file no step
 // edits, and each step prints what a fresh run does, in one batch and in
-// slices (Scripts/incr_replay_check.py).
+// slices (Scripts/fuzz.py replay)
 
 // RUN: rm -rf %t.d && mkdir -p %t.d/p && cp -r %S/inputs/spec_overlap %t.d/p/s
-// RUN: python3 %S/../../../Scripts/incr_replay_check.py --kairo %kairo_bin --root %t.d/p --entry s/main.k --flag=-I --flag=s --flag=--threads=2 --flag=--incr-replay-in-place --script %S/inputs/spec_overlap.replay --scratch %t.d/scratch | %FileCheck %s --implicit-check-not=DIFFERS
+// RUN: python3 %S/../../../Scripts/fuzz.py replay --kairo %kairo_bin --root %t.d/p --entry s/main.k --flag=-I --flag=s --flag=--threads=2 --flag=--incr-replay-in-place --script %S/inputs/spec_overlap.replay --scratch %t.d/scratch | %FileCheck %s --implicit-check-not=DIFFERS
 // RUN: rm -rf %t.e && mkdir -p %t.e/p && cp -r %S/inputs/spec_overlap %t.e/p/s
-// RUN: python3 %S/../../../Scripts/incr_replay_check.py --kairo %kairo_bin --root %t.e/p --entry s/main.k --flag=-I --flag=s --flag=--threads=2 --flag=--incr-replay-in-place --two-tier --overlay --script %S/inputs/spec_overlap.replay --scratch %t.e/scratch | %FileCheck %s --implicit-check-not=DIFFERS
+// RUN: python3 %S/../../../Scripts/fuzz.py replay --kairo %kairo_bin --root %t.e/p --entry s/main.k --flag=-I --flag=s --flag=--threads=2 --flag=--incr-replay-in-place --two-tier --overlay --script %S/inputs/spec_overlap.replay --scratch %t.e/scratch | %FileCheck %s --implicit-check-not=DIFFERS
 
 // CHECK: step 0 initial: full (the first check) {{.*}} ok
 // CHECK: step 1 overlaps: refresh {{.*}} ok

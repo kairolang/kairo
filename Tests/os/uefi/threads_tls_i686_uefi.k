@@ -10,7 +10,7 @@
 // --- lit wiring -----------------------------------------------------------
 // REQUIRES: sysroot-i686-uefi, shell
 // RUN: rm -rf %t.sys %t.efi %t.main.efi
-// RUN: python3 %S/../../../Scripts/sys_gen.py gen --out %t.sys
+// RUN: python3 %S/../../../Scripts/gen.py sys gen --out %t.sys
 // RUN: %kairo --sys-dir %t.sys %S/../legacy/inputs/threads_program.k -DTLS --target=i686-unknown-uefi -o %t.efi
 // RUN: %if uefi-run-i686 %{ %uefi_run i686 %t.efi --until "done" | %FileCheck %s %}
 // RUN: %kairo %S/../legacy/inputs/tls_program.k --target=i686-unknown-uefi -o %t.main.efi

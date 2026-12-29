@@ -11,7 +11,7 @@ fn main() -> i32 {
 // --- lit wiring -----------------------------------------------------------
 // REQUIRES: shell, llvm-nm, sysroot-x86_64-freebsd, sysroot-aarch64-freebsd
 // RUN: rm -rf %t.sys %t.x86_64 %t.aarch64 %t.x86_64.exe %t.aarch64.exe
-// RUN: python3 %S/../../Scripts/sys_gen.py gen --out %t.sys
+// RUN: python3 %S/../../Scripts/gen.py sys gen --out %t.sys
 // RUN: %kairo -c --sys-dir %t.sys --target x86_64-unknown-freebsd --cache-dir %t.x86_64 %S/watch_lib/use_watch.k
 // RUN: %nm %t.x86_64/kairo/sys/watch.o | %FileCheck --check-prefix=BOTH %s
 // RUN: %kairo --sys-dir %t.sys --target x86_64-unknown-freebsd %S/watch_lib/use_watch.k -o %t.x86_64.exe

@@ -9,7 +9,7 @@ No flags or environment needed, on any host. Any `lit` works: pip's, the
 distro's (lit 23 deprecated the external shell this suite uses; lit.cfg.py
 forces it), or the one in build/llvm. FileCheck, clang and the clang resource
 dir default to the toolchain staged beside the compiler (Scripts/
-stage_tree.py), then build/llvm, then PATH. builtin and std are always this
+llvm.py stage), then build/llvm, then PATH. builtin and std are always this
 checkout's Lib/. No --sysroot: the compiler picks the sysroot bundled for
 its default target, as a bare `kairo` does. Every default can be overridden:
 --param filecheck= / clang= (or CLANG_BIN) / resource_dir= / sysroot=.
@@ -88,13 +88,13 @@ every lit test a primary area and secondary ones:
     <test path under Tests/>  <primary area>  <secondary,areas>
 
 A new test needs its row in the same commit, and a new source file or
-diagnostic code needs an area that covers it. Scripts/check_test_areas.py
+diagnostic code needs an area that covers it. Scripts/check.py test-areas
 checks both (the pre-commit hook runs it with --staged; CI runs it on every
 push), and sorts the table.
 
-Scripts/test_scope.py picks the tests a change needs from the same tables:
+Scripts/ci.py test-scope picks the tests a change needs from the same tables:
 
-    python3 Scripts/test_scope.py --base <branch or commit> --list
+    python3 Scripts/ci.py test-scope --base <branch or commit> --list
 
 It prints `Tests` (the whole suite) when a broad area or the lit config
 changed. CI runs only the tests it picks.

@@ -10,7 +10,7 @@
 // --- lit wiring -----------------------------------------------------------
 // REQUIRES: shell, sysroot-x86_64-uefi, llvm-nm, llvm-objdump
 // RUN: rm -rf %t.sys %t.efi %t.efi.kobj %t.exe %t.exe.kobj
-// RUN: python3 %S/../../../Scripts/sys_gen.py gen --out %t.sys
+// RUN: python3 %S/../../../Scripts/gen.py sys gen --out %t.sys
 // RUN: %kairo --sys-dir %t.sys %S/fs_run.k --target=x86_64-unknown-uefi --save-temps -o %t.efi
 // RUN: test ! -e %t.efi.kobj/kairo/sys/start.o
 // RUN: %nm -C %t.efi.kobj/kairo/sys/*.o | %FileCheck --check-prefix=UEFI %s

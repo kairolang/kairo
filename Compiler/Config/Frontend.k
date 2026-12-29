@@ -197,7 +197,7 @@ pub class FrontendOptions {
     pub var print_macros:                bool   = false
     pub var print_imports:               bool   = false
     pub var print_unchecked_assumptions: bool   = false ///< --print-unchecked-assumptions: each TU's list, after its checks.
-    pub var dump_import_uses:            string = "" ///< --dump-import-uses=<path.json>: Scripts/import_lint.py's input
+    pub var dump_import_uses:            string = "" ///< --dump-import-uses=<path.json>: Scripts/check.py imports' input
     /// --dump-interface=<path.json> / --dump-deps=<path.json>: incremental
     /// Sema's phase 1 facts (Compiler/Spec/IncrementalSema.md). Either one
     /// turns dependency logging on for the run.

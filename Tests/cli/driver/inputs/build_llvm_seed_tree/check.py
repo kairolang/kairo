@@ -5,7 +5,7 @@ import tempfile
 from pathlib import Path
 
 sys.path.insert(0, os.path.join(sys.argv[1], "Scripts"))
-import build_llvm as b
+from llvm import host as b
 
 root = Path(tempfile.mkdtemp())
 for t in ("seed", "out"):

@@ -1,7 +1,7 @@
 // Incremental Sema, phase 1 (Compiler/Spec/IncrementalSema.md): the
 // dependency log is complete for every edit in inputs/proj/scenarios.json.
 //
-// Scripts/incr_oracle.py applies each edit to a copy of inputs/proj, predicts
+// Scripts/fuzz.py incremental applies each edit to a copy of inputs/proj, predicts
 // from the dumps taken BEFORE the edit and the interface diff which files
 // must be re-checked, and compares every other file's --print-sema section
 // and diagnostics before and after. A file predicted unaffected that differs
@@ -16,7 +16,7 @@
 // operator, a private name), each of which a scenario makes go away.
 
 // RUN: rm -rf %t.d && mkdir -p %t.d && cp -r %S/inputs/proj %t.d/proj
-// RUN: python3 %S/../../../Scripts/incr_oracle.py --kairo %kairo_bin --root %t.d/proj --scenarios %t.d/proj/scenarios.json --flag=--threads=2 --scratch %t.d/scratch | %FileCheck %s --implicit-check-not=HOLE --implicit-check-not=UNEXPECTED
+// RUN: python3 %S/../../../Scripts/fuzz.py incremental --kairo %kairo_bin --root %t.d/proj --scenarios %t.d/proj/scenarios.json --flag=--threads=2 --scratch %t.d/scratch | %FileCheck %s --implicit-check-not=HOLE --implicit-check-not=UNEXPECTED
 
 // CHECK: scenario predicted changed over verdict
 // CHECK: body_plain 1 1 0 ok

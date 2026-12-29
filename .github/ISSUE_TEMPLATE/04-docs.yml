@@ -1,5 +1,5 @@
 name: Documentation issue
-description: A docs page is wrong, missing, outdated, or unclear.
+description: A docs page is wrong, missing, outdated, or unclear
 title: "[docs] "
 labels: ["documentation"]
 body:
@@ -7,7 +7,6 @@ body:
     id: page
     attributes:
       label: Page or section
-      description: URL or path to the affected documentation.
       placeholder: "https://www.kairolang.org/docs/language/classes"
     validations:
       required: true
@@ -29,6 +28,6 @@ body:
     id: details
     attributes:
       label: Details
-      description: What's wrong and what should it say instead.
+      description: What is wrong, and what it should say
     validations:
       required: true

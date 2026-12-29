@@ -25,7 +25,7 @@ fn main() -> i32 {
 // --- lit wiring -----------------------------------------------------------
 // REQUIRES: shell, sysroot-wasm32-wasi
 // RUN: rm -rf %t.sys
-// RUN: python3 %S/../../Scripts/sys_gen.py gen --out %t.sys
+// RUN: python3 %S/../../Scripts/gen.py sys gen --out %t.sys
 // RUN: { %kairo --type-check-only --sys-dir %t.sys --target wasm32-wasi %s || true; } 2>&1 | %FileCheck %s
 // CHECK-DAG: error [SC396E]: 'set_mode' is unavailable: WASI has no permission bits
 // CHECK-DAG: error [SC396E]: 'lock' is unavailable: WASI has no file locks

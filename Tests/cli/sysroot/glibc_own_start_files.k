@@ -1,4 +1,4 @@
-// glibc's start files without glibc's own LGPL-only sources (Scripts/glibc-own/,
+// glibc's start files without glibc's own LGPL-only sources (Scripts/sysroot/glibc-own/,
 // NOTICE "GNU C Library start files"): the shipped glibc/src has Kairo's replacements
 // for csu/init.c, csu/static-reloc.c, aarch64's start.S (2.32/2.33 eras) and __read_tp.S,
 // and the generic crti.S/crtn.S, and powerpc32's ppc-mcount.S is dropped. The built
@@ -13,7 +13,7 @@ fn main() -> i32 { return 0 }
 // RUN: echo 'env KAIRO_SYSROOT_CACHE=%t/cache %t/tc/bin/ksys --share %t/share "$@"' > %t/ksys.sh
 //
 // The audit over the shipped tables: no compiled .c/.S source lacks both.
-// RUN: python3 %S/../../../Scripts/audit_glibc_exception.py --share %sysgen_share | %FileCheck %s --check-prefix=AUDIT
+// RUN: python3 %S/../../../Scripts/check.py glibc-exception --share %sysgen_share | %FileCheck %s --check-prefix=AUDIT
 // AUDIT: 0 file(s) with neither the link exception nor Kairo's SPDX id
 //
 // x86_64: _IO_stdin_used (4 bytes, .rodata) in both start objects, the empty static-PIE hook in crt1.o.

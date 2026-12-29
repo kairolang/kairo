@@ -31,7 +31,7 @@ pub
 const HASH_MAX: u64 = u64::MAX
 
 /// Standard FNV-1a, for the hashes that are not the token/DiagID hash above
-/// (FNV_OFFSET_BASIS is Kairo's own basis, pinned by eval_hash.py; these are
+/// (FNV_OFFSET_BASIS is Kairo's own basis, pinned by gen/eval_hash.py; these are
 /// the published ones). `eval`, not `const`: an imported `const` reaches the
 /// importing C++ unit as an extern load, an `eval` as the literal itself,
 /// and these sit in per-byte loops.

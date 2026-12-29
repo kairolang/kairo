@@ -2,7 +2,7 @@
 
     check.py <repo root> <scratch dir>
 
-The ninja check and Scripts/cross_llvm.py are stubbed: each case prints the warning
+The ninja check and Scripts/llvm.py cross are stubbed: each case prints the warning
 build.py prints, whether a rebuild would run, and whether the build goes on. Also reads
 a VCSRevision.h in LLVM 23's raw-string form.
 """
@@ -38,7 +38,7 @@ build.find_kairo = lambda k, host: seed / ("kairo" + build.EXE)
 
 
 def fake_run(cmd, **kw):
-    print("rebuild:", Path(cmd[1]).name, cmd[2], flush=True)
+    print("rebuild:", Path(cmd[1]).name, *cmd[2:4], flush=True)
     return SimpleNamespace(returncode=0, stdout="")
 
 

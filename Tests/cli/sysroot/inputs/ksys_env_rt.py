@@ -3,7 +3,7 @@
 
 As ksys_env.py (OUT/tc/ a toolchain prefix with no sysroot/, OUT/share/ SHARE's entries
 symlinked), except that OUT/share/runtimes/ is a real runtimes source, staged by
-Scripts/package_release.py stage_runtimes() exactly as a release ships it: the builtins
+Scripts/release/package.py stage_runtimes() exactly as a release ships it: the builtins
 and runtimes stages compile it with the runtimes-recipe/ tables. Its REVISION is the one
 this ksys wants and registry.toml carries the staged tree's hash, so the test is about
 ksys, not about whether build/sysroot-share was regenerated after the last checkout.
@@ -40,9 +40,9 @@ def main():
         if d not in ("bin", "sysroot"):
             os.symlink(os.path.join(prefix, d), os.path.join(tc, d))
 
-    import package_release
+    from release import package
     stage = Path(out) / "rt"
-    package_release.stage_runtimes(stage)
+    package.stage_runtimes(stage)
     rt = stage / "share" / "kairo" / "runtimes"
     rev = subprocess.run([ksys, "--print-runtimes-revision"], check=True, capture_output=True,
                          text=True).stdout.strip()

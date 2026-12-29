@@ -1,9 +1,8 @@
-#!/usr/bin/env python3
 """The tests a CI run needs (ci.yml's trigger job).
 
-    scope.py push --sha SHA --branch NAME [--base SHA [--carry RUN]]
-    scope.py pr --head SHA --base SHA
-    scope.py full [--sha SHA]
+    ci.py scope push --sha SHA --branch NAME [--base SHA [--carry RUN]]
+    ci.py scope pr --head SHA --base SHA
+    ci.py scope full [--sha SHA]
     common: --shards TARGET:N,... --out DIR [--full]
 
 The changed files are every file a commit of the range touched, plus every file
@@ -16,7 +15,7 @@ lists). The range ends at the tested commit and starts at:
         build failed, tested nothing, so its commits fall into the next range.
         Every test that failed in that run runs again, whatever changed: a
         failure stays in each push run until one passes it. The names come from
-        the run's ci-failed artifact (gate.py --failed), or from its lit results
+        the run's ci-failed artifact (ci.py gate --failed), or from its lit results
         when it has none; when neither can be read, the whole suite runs.
         With no such run, from where the branch left main or a release branch
         (the nearest); with neither, the whole suite. --base names the start
@@ -28,13 +27,13 @@ lists). The range ends at the tested commit and starts at:
         request, on every run, so a failure the request's changes selected runs
         again anyway; nothing is carried.
 
-Selection is Scripts/test_scope.py's, strict: a changed file that no area of
+Selection is Scripts/ci.py test-scope's, strict: a changed file that no area of
 Tests/areas.toml names, other than its no_tests, runs the whole suite. The
 areas are read from the tested commit, so a new test's row counts.
 
 Writes DIR/base-failed.txt for a change that is not a release branch's own (the
 tests that failed in the last tested push run of the branch it goes to, which
-gate.py lists apart), DIR/scope.txt (lit's arguments, one per line: `Tests`, or each selected
+ci.py gate lists apart), DIR/scope.txt (lit's arguments, one per line: `Tests`, or each selected
 test), DIR/scope.md (what was picked and why), DIR/changed.txt (the changed
 files, one a line; empty for a run with no range: ci.yml's kfmt check reads it),
 and to $GITHUB_OUTPUT:
@@ -51,13 +50,12 @@ for `push` without --base.
 """
 import argparse, json, math, os, sys
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from check_test_areas import ROOT, git  # noqa: E402
-from gate import format_failed, parse_failed  # noqa: E402
-from test_scope import no_tests, select  # noqa: E402
+from check.test_areas import ROOT, git
+from ci.gate import format_failed, parse_failed
+from ci.test_scope import no_tests, select
 
 WORKFLOW = "ci.yml"
-# gate.py --failed's file, uploaded by ci.yml's summary job
+# the file of ci.py gate --failed, uploaded by ci.yml's summary job
 FAILED_ARTIFACT = "ci-failed"
 # push runs searched for the last one that tested something
 RUNS = 30
@@ -70,7 +68,7 @@ TEST_JOB = " / Test "
 
 
 def tested(run_id):
-    from gh_api import jobs
+    from ci.gh_api import jobs
     js = jobs(run_id)
     summary = [j for j in js if j["name"] == RESULTS_JOB]
     builds = [j for j in js if BUILD_JOB in j["name"]]
@@ -91,7 +89,7 @@ def git_ok(*args):
 
 def last_tested(branch):
     """(sha, run url, run id) of this branch's newest push run that tested something, or None."""
-    from gh_api import call, q
+    from ci.gh_api import call, q
     runs = call("GET", f"actions/workflows/{WORKFLOW}/runs?branch={q(branch)}&event=push&per_page={RUNS}")
     me = os.environ.get("GITHUB_RUN_ID")
     for r in runs["workflow_runs"]:
@@ -106,11 +104,11 @@ def last_tested(branch):
 
 
 def failed_in(run_id):
-    """{test: targets} of the tests that failed in RUN_ID (gate.py's BAD codes), or None when the
+    """{test: targets} of the tests that failed in RUN_ID (ci.gate's BAD codes), or None when the
     run's ci-failed artifact and its lit results have all expired. No targets: the run did not say."""
     import io, zipfile
-    from gate import BAD
-    from gh_api import api, call
+    from ci.gate import BAD
+    from ci.gh_api import api, call
     arts, page = [], 1
     while True:
         r = call("GET", f"actions/runs/{run_id}/artifacts?per_page=100&page={page}")
@@ -222,7 +220,7 @@ def main():
     files, why, carried, run_url = None, [], set(), ""
     if a.event == "pr":
         files, commits = changed(a.base, head, direct=False)
-        since = f"{len(files)} changed files in the pull request's {commits} commits"
+        since = ""
     elif a.event == "push":
         start = (a.base, None, a.carry) if a.base else last_tested(a.branch)
         fp = None if a.base else fork_point(head, a.branch)
@@ -230,7 +228,7 @@ def main():
             files, commits = changed(start[0], head, direct=True)
             run = f" ([run]({start[1]}))" if start[1] else ""
             run_url = run
-            since = f"{len(files)} changed files in {commits} commits since {code(start[0][:12])}, the last tested push{run}"
+            since = f", for the changes since {code(start[0][:12])}{run}"
             if start[2]:
                 # a failure must not drop out of the runs just because the next push
                 # changes nothing it reads: unknown failures mean the whole suite
@@ -249,22 +247,20 @@ def main():
             # a release branch's own pushes are what tests the commits main has
             if not start or (own[1] < commits and not a.branch.startswith("release/")):
                 files, commits = own
-                since = (f"{len(files)} changed files in {commits} commits since {code(fp[0][:12])}, where the "
-                         f"branch left {code(fp[1].removeprefix('origin/'))}"
-                         + ("" if start else " (no earlier push of it was tested)"))
+                since = f", for the changes since {code(fp[1].removeprefix('origin/'))}"
         elif not start:
-            why.append("no earlier push of this branch was tested and it shares no history with main or a release branch")
+            why.append("no tested commit to compare with")
     else:
-        why.append("a run on a branch, not on a push or a pull request")
+        why.append("started by hand")
     if a.full:
-        why.append("the whole suite was asked for")
+        why.append("requested")
 
     if files is not None and not why:
         # the tested commit's areas and tests, so a test the range adds has its row
         if git("rev-parse", "HEAD").strip() != head:
             # only on a runner: locally this would overwrite the checkout's own Tests/
             if os.environ.get("GITHUB_ACTIONS") != "true":
-                sys.exit(f"scope.py: HEAD is not {head[:12]}; check it out first (CI checks out its Tests/)")
+                sys.exit(f"ci.py scope: HEAD is not {head[:12]}; check it out first (CI checks out its Tests/)")
             git("checkout", head, "--", "Tests")
         s = select(files, strict=True)
     else:
@@ -293,26 +289,21 @@ def main():
     with open(os.path.join(a.out, "scope.txt"), "w", newline="\n") as f:
         f.write("Tests\n" if full else "".join(f"Tests/{t}\n" for t in s["tests"]))
     if full:
-        lines = [f"Ran the whole suite ({count} tests): " + "; ".join(s["why_full"][:6])
-                 + (f"; and {len(s['why_full']) - 6} more" if len(s["why_full"]) > 6 else "") + "."]
-        if files is not None:
-            lines.append(f"From {since}.")
+        lines = [f"Whole suite, {count} tests: " + "; ".join(s["why_full"][:6])
+                 + (f"; and {len(s['why_full']) - 6} more" if len(s["why_full"]) > 6 else "")]
     elif count:
-        lines = [f"Ran {count} of {s['total']} tests, from {since}."]
+        lines = [f"{count} of {s['total']} tests{since}"]
         if s["areas"]:
-            lines.append(f"Areas changed: {', '.join(map(code, s['areas']))}; with their neighbours, "
-                         f"{len(s['selected'])} areas' tests run, and every changed test.")
+            lines.append(f"Areas: {', '.join(map(code, s['areas']))} and their neighbors, {len(s['selected'])} in all")
         elif len(again) < count:
-            lines.append("No area's sources changed: the changed tests and the tests that read changed fixtures run.")
+            lines.append("Changed tests and fixtures only")
         if again:
             shown = ", ".join(map(code, again[:20])) + (f" and {len(again) - 20} more" if len(again) > 20 else "")
-            lines.append(f"{len(again)} of them failed in the last tested push run{run_url} and run again "
-                         f"whatever changed: {shown}.")
+            lines.append(f"Failed in the last run{run_url}: {shown}")
     else:
-        lines = [f"No test is affected: {since}, all documentation or configuration that no test reads."]
+        lines = ["No test is affected"]
     if gone:
-        lines.append(f"{len(gone)} tests that failed in the last tested push run no longer exist: "
-                     + ", ".join(map(code, gone[:20])) + ".")
+        lines.append("Failed in the last run, deleted since: " + ", ".join(map(code, gone[:20])))
     with open(os.path.join(a.out, "scope.md"), "w") as f:
         f.write("\n\n".join(lines) + "\n")
 
@@ -325,7 +316,3 @@ def main():
             f.write(text)
     print(text + "\n" + "\n\n".join(lines))
     return 0
-
-
-if __name__ == "__main__":
-    sys.exit(main())

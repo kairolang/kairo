@@ -1,10 +1,9 @@
-#!/usr/bin/env python3
 """Judge lit JSON results (`lit -o`) and write the run's reports.
 
 FAIL, UNRESOLVED and TIMEOUT fail the gate. XPASS does not: it is reported as a
 warning because the test's XFAIL line is stale and has to be dropped.
 
-    gate.py RESULTS... [--expect N] [--needs JSON] [--sha SHA] [--scope FILE]
+    ci.py gate RESULTS... [--expect N] [--needs JSON] [--sha SHA] [--scope FILE]
                        [--comment FILE] [--report FILE] [--failed FILE]
                        [--base-failed FILE]
                        [--badges DIR --targets T:N,...]
@@ -16,14 +15,14 @@ context: a job other than trigger that neither succeeded nor was skipped fails
 it too.
 
 --comment writes the short form a pull request shows (the counts per target,
-each failed test with the end of its output, a link to the run); --report the
+each failed test with the end of its output); --report the
 long form, every failure's whole output as `lit -v` prints it, for the run's
-summary page. SCOPE (scope.py's scope.md) says which tests ran and why.
+summary page. SCOPE (the scope.md of ci.py scope) says which tests ran and why.
 --failed writes the name and the targets of every test that failed, one a line
-after a `#` header line; scope.py runs them again in the next push run.
+after a `#` header line; ci.py scope runs them again in the next push run.
 
---base-failed names scope.py's base-failed.txt, the same lines for the branch the
-change goes to: a test that failed there on every target it fails on here is
+--base-failed names the base-failed.txt of ci.py scope, the same lines for the branch
+the change goes to: a test that failed there on every target it fails on here is
 listed apart. It fails the gate all the same.
 
 With --badges DIR --targets T:N,..., it also writes the badges, each as NAME.svg
@@ -155,7 +154,7 @@ def tail(text):
     if len(out) > TAIL_CHARS:
         out = out[-TAIL_CHARS:]
     if len(cut) < len(lines) or len(out) < len("\n".join(cut)):
-        out = "(the end of the output)\n" + out
+        out = "...\n" + out
     return out
 
 
@@ -193,23 +192,26 @@ def table(per, targets):
     return "\n".join(rows)
 
 
-def headline(sha, fails, jobs, missing, old=0, base=""):
+def headline(sha, fails, jobs, missing, old=0, base="", run_url=""):
     at = f" on `{sha[:12]}`" if sha else ""
+    ci = f"[CI]({run_url})" if run_url else "CI"
     if fails:
         n = len(fails)
         also = f", {'all' if old == n else old} of them on `{base}` too" if old else ""
-        return f"### CI{at}: {n} test{'s' if n != 1 else ''} failed{also}"
+        return f"### {ci}{at}: {n} test{'s' if n != 1 else ''} failed{also}"
     if jobs or missing:
-        return f"### CI{at}: failed"
-    return f"### CI{at}: passed"
+        return f"### {ci}{at}: failed"
+    return f"### {ci}{at}: passed"
 
 
-def problems(jobs, missing, expect):
+def problems(per, jobs, missing, expect):
     out = []
-    if jobs:
-        out.append("Jobs that did not succeed: " + ", ".join(f"`{n}` ({r})" for n, r in jobs) + ".")
+    # a target with failed tests is in the table
+    other = [(n, r) for n, r in jobs if not any(per.get(n, {"counts": {}})["counts"].get(c) for c in BAD)]
+    if other:
+        out.append("Failed jobs: " + ", ".join(f"`{n}`" + ("" if r == "failure" else f" ({r})") for n, r in other))
     if missing:
-        out.append(f"{missing} of {expect} lit shards sent no results (a build failed or a shard did not finish).")
+        out.append(f"No results from {missing} of {expect} shards")
     return out
 
 
@@ -219,25 +221,22 @@ def where(entries):
 
 def comment(per, targets, sha, scope, fails, xpass, jobs, missing, expect, run_url, base=("", "", {})):
     old = {n for n, e in fails.items() if known_in(base[2], n, e)}
-    parts = [headline(sha, fails, jobs, missing, len(old), base[0])]
+    parts = [headline(sha, fails, jobs, missing, len(old), base[0], run_url)]
     if scope:
         parts.append(scope.strip())
     parts.append(table(per, targets))
-    parts += problems(jobs, missing, expect)
+    parts += problems(per, jobs, missing, expect)
     end = []
     if xpass:
-        end.append("Passed while marked XFAIL (drop the XFAIL line):\n"
+        end.append("Passed while marked XFAIL:\n"
                    + "\n".join(f"- `{n}`: {', '.join(label(t) for t in ts)}" for n, ts in sorted(xpass.items())[:LISTED]))
-    if run_url:
-        end.append(f"Each failure's whole output, as `lit -v` prints it, is in the [run's report]({run_url}); "
-                   "the lit logs are in its `ci-report` artifact.")
     if old:
         end.insert(0, f"Failed in the [last run of `{base[0]}`]({base[1]}) too:\n"
                    + "\n".join(f"- `{n}`: {where(fails[n])}" for n in sorted(old)[:LISTED])
                    + (f"\n- and {len(old) - LISTED} more" if len(old) > LISTED else ""))
     names = sorted(set(fails) - old)
     if names:
-        parts.append(("New failures" if old else "Failed tests") + " (open one for the end of its output):")
+        parts.append(("New failures" if old else "Failed tests") + ":")
         listed = "\n".join(f"- `{n}`: {where(fails[n])}" for n in names[:LISTED])
         room = COMMENT_MAX - sum(len(p) + 2 for p in parts + end) - len(listed) - 200
         shown = 0
@@ -261,7 +260,7 @@ def report(per, targets, sha, scope, fails, xpass, jobs, missing, expect):
     if scope:
         parts.append(scope.strip())
     parts.append(table(per, targets))
-    parts += problems(jobs, missing, expect)
+    parts += problems(per, jobs, missing, expect)
     for name in sorted(fails):
         for t, c, out in fails[name]:
             parts.append(f"#### `{name}` on {label(t)}: {c}\n\n{block(out or '(no output)')}")
@@ -270,7 +269,7 @@ def report(per, targets, sha, scope, fails, xpass, jobs, missing, expect):
                      + "\n".join(f"- `{n}`: {', '.join(label(t) for t in ts)}" for n, ts in sorted(xpass.items())))
     text = "\n\n".join(parts) + "\n"
     if len(text) > REPORT_MAX:
-        text = text[:REPORT_MAX] + "\n\n(cut here; every failure's output is in the `ci-report` artifact's lit logs)\n"
+        text = text[:REPORT_MAX] + "\n\n(cut; the rest is in the `ci-report` artifact)\n"
     return text
 
 
@@ -296,11 +295,11 @@ def main():
     ap.add_argument("--expect", type=int, default=0, help="minimum number of result files")
     ap.add_argument("--needs", help="toJSON(needs) of the summary job")
     ap.add_argument("--sha", default="", help="the tested commit")
-    ap.add_argument("--scope", help="scope.py's scope.md")
+    ap.add_argument("--scope", help="the scope.md of ci.py scope")
     ap.add_argument("--comment", help="write the pull request's comment here")
     ap.add_argument("--report", help="write the long report here")
-    ap.add_argument("--failed", help="write the failed tests' names here (scope.py's carry)")
-    ap.add_argument("--base-failed", help="scope.py's base-failed.txt")
+    ap.add_argument("--failed", help="write the failed tests' names here (carried by ci.py scope)")
+    ap.add_argument("--base-failed", help="the base-failed.txt of ci.py scope")
     ap.add_argument("--badges", help="write the badges to this directory")
     ap.add_argument("--targets", default="", help="target:shards,...")
     a = ap.parse_args()
@@ -316,11 +315,11 @@ def main():
         for t, c, _ in fails[name]:
             print(f"::error title={c}::{name} ({label(t)})")
     for name in sorted(xpass):
-        print(f"::warning title=XPASS::{name}: passes now, drop its XFAIL line")
+        print(f"::warning title=XPASS::{name}: drop its XFAIL line")
     for n, r in jobs:
-        print(f"::error title={n}::{n} did not succeed ({r})")
+        print(f"::error title={n}::{r}")
     if missing:
-        print(f"::error title=missing results::{missing} of {a.expect} result files absent")
+        print(f"::error title=missing results::{missing} of {a.expect} shards")
 
     scope = open(a.scope).read() if a.scope and os.path.exists(a.scope) else ""
     e = os.environ
@@ -344,7 +343,3 @@ def main():
                      + format_failed({n: {t for t, _, _ in e} for n, e in fails.items()}))
     print(short)
     return 1 if fails or jobs or missing else 0
-
-
-if __name__ == "__main__":
-    sys.exit(main())

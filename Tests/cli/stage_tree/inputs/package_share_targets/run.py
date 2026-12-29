@@ -3,9 +3,9 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, sys.argv[1])
-import package_release as p  # noqa: E402
-import runtimes_recipe as r  # noqa: E402
-import ship_sysroot_inputs as ship  # noqa: E402
+from release import package as p  # noqa: E402
+from sysroot import runtimes_recipe as r  # noqa: E402
+from sysroot import inputs as ship  # noqa: E402
 
 left_out = []
 names = [t.name for t in r.all_targets(ship, missing=left_out)] + left_out

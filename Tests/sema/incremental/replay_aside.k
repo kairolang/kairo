@@ -10,7 +10,7 @@
 // checked as --check-past-syntax-errors checks it (the bodies dropped); one
 // with an error anywhere else is refused, and has its syntax errors alone.
 //
-// The oracle (Scripts/incr_replay_check.py), per aside: the diagnostics the
+// The oracle (Scripts/fuzz.py replay), per aside: the diagnostics the
 // copy reported for the file are the ones a fresh
 // `kairo --type-check-only --check-past-syntax-errors` reports there for the
 // same texts. And per step, as always: stderr and --dump-interface equal a
@@ -23,7 +23,7 @@
 // (no importers, so no queue) with an undeclared name and with a broken body.
 // UNSUPPORTED: host-windows
 // RUN: rm -rf %t.d && mkdir -p %t.d/p && cp -r %S/inputs/aside %t.d/p/s
-// RUN: python3 %S/../../../Scripts/incr_replay_check.py --kairo %kairo_bin --root %t.d/p --entry s/main.k --flag=-I --flag=s --flag=--threads=2 --flag=--incr-replay-in-place --two-tier --overlay --script %S/inputs/aside.replay --scratch %t.d/scratch --expect-aside break_outside_a_body=refused --expect-aside break_then_edit_another_file=refresh,refresh --expect-aside try_the_entry=refresh,refresh | %FileCheck %s --implicit-check-not=DIFFERS --implicit-check-not=UNEXPECTED
+// RUN: python3 %S/../../../Scripts/fuzz.py replay --kairo %kairo_bin --root %t.d/p --entry s/main.k --flag=-I --flag=s --flag=--threads=2 --flag=--incr-replay-in-place --two-tier --overlay --script %S/inputs/aside.replay --scratch %t.d/scratch --expect-aside break_outside_a_body=refused --expect-aside break_then_edit_another_file=refresh,refresh --expect-aside try_the_entry=refresh,refresh | %FileCheck %s --implicit-check-not=DIFFERS --implicit-check-not=UNEXPECTED
 
 // CHECK: step 0 initial: full (the first check) {{.*}} ok
 // CHECK: step 1 semantic_error_in_a_healthy_function: refresh {{.*}} ok

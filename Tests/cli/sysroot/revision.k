@@ -1,6 +1,6 @@
 // kairo --print-runtimes-revision and ksys --print-runtimes-revision print
 // the LLVM runtimes revision the toolchain was built from (build.py embeds
-// package_release.runtimes_revision()): the one share/kairo/runtimes/REVISION
+// package.runtimes_revision()): the one share/kairo/runtimes/REVISION
 // must equal (Compiler/Spec/SysRoot.md section 3). Both binaries carry the
 // same string, and it is one line.
 

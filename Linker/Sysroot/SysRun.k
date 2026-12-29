@@ -278,7 +278,7 @@ pub class SysRun {
     /// The link-free path inside `root` that the recorded link `rel`
     /// names, through chains and dir links as the OS would resolve them;
     /// "" when it escapes `root`, loops or dangles. The twin of
-    /// Scripts/ship_sysroot_inputs.py resolve_recorded().
+    /// Scripts/sysroot/inputs.py resolve_recorded()
     priv static fn _resolve_recorded(const root: string,
                                      const rel:  string,
                                      const rels: [string],

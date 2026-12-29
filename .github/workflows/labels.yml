@@ -1,7 +1,7 @@
 name: Sync repository labels
 
 # Makes the repository's labels match .github/labels.toml
-# (Scripts/ci/sync_labels.py) on each push that changes it. A manual run
+# (Scripts/ci.py sync-labels) on each push that changes it. A manual run
 # prints the plan, and changes the labels only with apply.
 on:
   push:
@@ -33,7 +33,9 @@ jobs:
           sparse-checkout: |
             .github/labels.toml
             Scripts/ci/
-            Scripts/check_test_areas.py
+            Scripts/ci.py
+            Scripts/common.py
+            Scripts/check/
             Tests/areas.toml
           sparse-checkout-cone-mode: false
           persist-credentials: false
@@ -43,7 +45,7 @@ jobs:
           APPLY: ${{ github.event_name == 'push' || inputs.apply }}
         run: |
           if [ "$APPLY" = true ]; then
-            python3 Scripts/ci/sync_labels.py --apply
+            python3 Scripts/ci.py sync-labels --apply
           else
-            python3 Scripts/ci/sync_labels.py
+            python3 Scripts/ci.py sync-labels
           fi

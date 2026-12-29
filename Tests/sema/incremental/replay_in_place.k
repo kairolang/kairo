@@ -5,14 +5,14 @@
 // kept as it stands: trees, types, diagnostics, the C header set. An edit
 // that cannot be re-checked in place is a full check that says why.
 //
-// The oracle is Scripts/incr_replay_check.py: every step's stderr and
+// The oracle is Scripts/fuzz.py replay: every step's stderr and
 // --dump-interface equal a fresh run's, byte for byte.
 //
 // inputs/plan.replay over inputs/plan: the modes are pinned, so an edit
 // cannot slide to the full path, or off it, without this test saying so.
 
 // RUN: rm -rf %t.d && mkdir -p %t.d/p && cp -r %S/inputs/plan %t.d/p/s
-// RUN: python3 %S/../../../Scripts/incr_replay_check.py --kairo %kairo_bin --root %t.d/p --entry s/main.k --flag=-I --flag=s --flag=--threads=2 --flag=--incr-replay-in-place --script %S/inputs/plan.replay --scratch %t.d/scratch | %FileCheck %s --implicit-check-not=DIFFERS
+// RUN: python3 %S/../../../Scripts/fuzz.py replay --kairo %kairo_bin --root %t.d/p --entry s/main.k --flag=-I --flag=s --flag=--threads=2 --flag=--incr-replay-in-place --script %S/inputs/plan.replay --scratch %t.d/scratch | %FileCheck %s --implicit-check-not=DIFFERS
 
 // CHECK: step 0 initial: full (the first check) {{.*}} ok
 // CHECK: step 1 body: refresh (3 of 51 files) {{.*}} ok

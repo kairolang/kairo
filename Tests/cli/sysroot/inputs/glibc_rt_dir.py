@@ -2,7 +2,7 @@
 
     python3 glibc_rt_dir.py <clang> <scratch dir>
 
-The dir comes from the real recipe (Scripts/ship_sysroot_inputs.py, FAMILIES["glibc"]
+The dir comes from the real recipe (Scripts/sysroot/inputs.py, FAMILIES["glibc"]
 resource_layout), so a root ksys assembles from it is one a clang handed the same
 target and -resource-dir=<root>/compiler-rt finds. Each arch is tried with the
 recipe's triple and with the vendor-unknown spelling kairo reports. Prints one line
@@ -13,7 +13,7 @@ import subprocess
 import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "..", "Scripts"))
-import ship_sysroot_inputs as ship  # noqa: E402
+from sysroot import inputs as ship  # noqa: E402
 
 clang, out = sys.argv[1], sys.argv[2]
 rec = ship.load_recipe(ship.FAMILIES["glibc"])

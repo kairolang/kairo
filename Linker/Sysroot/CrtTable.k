@@ -8,8 +8,8 @@
 ///   reads one, SysCrt runs its compiles. What follows the compiles (import
 ///   libraries and archive merges, wasm links) is the provider's.
 ///
-///   Ports of Scripts/build_mingw_crt_direct.py and
-///   Scripts/build_wasi_libc_direct.py, the reference runners: same
+///   Ports of Scripts/sysroot/mingw_build.py and
+///   Scripts/sysroot/wasi_build.py, the reference runners: same
 ///   commands, same order, so a root built here and one built there can be
 ///   compared byte for byte.
 ///
@@ -417,12 +417,12 @@ pub class SysCrt {
     }
 
     /// Lays the [files] / [headers] row `how` (`gen:<path>` from `gen`,
-    /// `src:<path>` from `src`) at `to`.
+    /// `src:<path>` from `src`) at `to`, as a copy (SysRuntimes::_materialise
+    /// has the reason)
     pub static fn put_ref(const how:  string,
                           const src:  string,
                           const gen:  string,
                           const to:   string,
-                          hard:       bool,
                           @inout err: string) -> bool {
         var colon = LinkText::find(how, ":", 0)
         var kind = if (colon < how.size()) => (LinkText::slice(how, 0, colon)) else => ""
@@ -433,7 +433,7 @@ pub class SysCrt {
 
         var rel = LinkText::slice(how, colon + 1, how.size())
         var from = if (kind == "src") => (src.copy() + "/" + rel) else => gen.copy() + "/" + rel
-        if !SysRun::put_file(from, to, hard) {
+        if !SysRun::put_file(from, to, false) {
             err = f"cannot copy {from} to {to}"
             return false
         }

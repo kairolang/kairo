@@ -1,7 +1,6 @@
-#!/usr/bin/env python3
 """Labels a new issue from its text (label-issue.yml).
 
-    label_issue.py [--event FILE] [--dry-run]
+    ci.py label-issue [--event FILE] [--dry-run]
 
 The issue forms add their own labels. This adds:
 
@@ -18,7 +17,7 @@ issues event (GITHUB_EVENT_PATH); the issue's text is matched, never run.
 
 Environment: GITHUB_TOKEN (issues: write), GITHUB_REPOSITORY, GITHUB_EVENT_PATH.
 """
-import argparse, json, os, re, sys
+import argparse, json, os, re
 
 MAINTAINERS = {"OWNER", "MEMBER", "COLLABORATOR"}
 
@@ -97,7 +96,7 @@ def main():
     if a.dry_run:
         print(json.dumps(want))
         return 0
-    from gh_api import call, paged
+    from ci.gh_api import call, paged
     exists = {l["name"].lower(): l["name"] for l in paged("labels")}
     have = {l["name"].lower() for l in issue.get("labels", [])}
     missing = [w for w in want if w.lower() not in exists]
@@ -108,7 +107,3 @@ def main():
         call("POST", f"issues/{issue['number']}/labels", {"labels": add})
     print(f"#{issue['number']}: added {add or 'nothing'}")
     return 0
-
-
-if __name__ == "__main__":
-    sys.exit(main())

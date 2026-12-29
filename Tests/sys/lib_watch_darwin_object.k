@@ -30,6 +30,6 @@ fn main() -> i32 {
 // --- lit wiring -----------------------------------------------------------
 // REQUIRES: host-darwin || sysroot-arm64-macosx
 // RUN: rm -rf %t && mkdir -p %t
-// RUN: python3 %S/../../Scripts/sys_gen.py gen --out %t/sys
+// RUN: python3 %S/../../Scripts/gen.py sys gen --out %t/sys
 // RUN: %kairo --sys-dir %t/sys --target=arm64-apple-macosx -c %s -o %t/arm64.o
 // RUN: test -s %t/arm64.o

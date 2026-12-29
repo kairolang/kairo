@@ -8,7 +8,7 @@ fn main() -> i32 {
 // --- lit wiring -----------------------------------------------------------
 // REQUIRES: shell
 // RUN: rm -rf %t.sys
-// RUN: python3 %S/../../Scripts/sys_gen.py gen --out %t.sys
+// RUN: python3 %S/../../Scripts/gen.py sys gen --out %t.sys
 // RUN: sed -n '/^pub fn sync_data(/,/^}/p' %t.sys/fs.k | %FileCheck %s
 
 // CHECK: defined!(__UEFI__) {

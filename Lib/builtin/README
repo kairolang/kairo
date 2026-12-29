@@ -44,15 +44,15 @@ sees them, so a new file is listed there or nothing outside builtin sees it.
     num/float_ext.k           extend f16 .. f80         the float methods (sqrt, fma,
                                                         abs, copysign, to_bits, is_*);
                                                         generated, see
-                                                        Scripts/gen_float_ext.py
+                                                        Scripts/gen.py float-ext
     num/f128_ext.k            extend f128               f128's (sqrt / fma: the engine)
     num/f8_ext.k              extend f8e4m3, f8e5m2     the 8-bit floats' methods
                                                         (imported by Float8.k);
                                                         generated, see
-                                                        Scripts/gen_float_ext.py
+                                                        Scripts/gen.py float-ext
     num/f256_t.k              F256, extend f256         f256's C++ spelling (IEEE
                                                         binary256); generated, see
-                                                        Scripts/gen_softfloat.py
+                                                        Scripts/gen.py softfloat
     num/f512_t.k              F512, extend f512         f512's C++ spelling
                               (f128_ext, f256_t, f512_t and the two engine
                               files are not pub imported: the compiler

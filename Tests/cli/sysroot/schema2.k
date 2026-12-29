@@ -22,7 +22,7 @@ fn main() -> i32 { return 0 }
 // RUN: printf 'upper\n' > %t/s/base/usr/include/xt_MARK.h.kcase && printf 'deep\n' > %t/s/base/usr/include/sub/a.h
 // RUN: printf 'usr/include/link.h\tsub/a.h\tf\nusr/lib/include\t../include\td\nusr/lib/libc.so\tlibc.so.7\tf\nusr/lib/libc.so.7\tlibc.a\tf\n' > %t/s/base/links.tsv
 // RUN: printf 'usr/include/xt_MARK.h.kcase\tusr/include/xt_MARK.h\n' > %t/s/base/casefold.tsv
-// RUN: python3 -c "import sys; sys.path.insert(0, sys.argv[1]); import ship_sysroot_inputs as s; from pathlib import Path; print('schema = 2\n\n[inputs]\n\x22base\x22 = \x22' + s.tree_sha256(Path(sys.argv[2]), legacy=False) + '\x22\n\n[licenses]\n\x22base\x22 = \x22BSD-2-Clause\x22')" %S/../../../Scripts %t/s/base > %t/s/registry.toml
+// RUN: python3 -c "import sys; sys.path.insert(0, sys.argv[1]); from sysroot import inputs as s; from pathlib import Path; print('schema = 2\n\n[inputs]\n\x22base\x22 = \x22' + s.tree_sha256(Path(sys.argv[2]), legacy=False) + '\x22\n\n[licenses]\n\x22base\x22 = \x22BSD-2-Clause\x22')" %S/../../../Scripts %t/s/base > %t/s/registry.toml
 //
 // RUN: %ksys --share %t/s verify-share | %FileCheck %s --check-prefix=VERIFY
 // VERIFY: ok        base

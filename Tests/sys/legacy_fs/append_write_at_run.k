@@ -8,7 +8,7 @@ fn main() -> i32 {
 // --- lit wiring -----------------------------------------------------------
 // REQUIRES: shell, qemu-system-x86
 // RUN: rm -rf %t.sys %t.elf %t.v16 %t.d16
-// RUN: python3 %S/../../../Scripts/sys_gen.py gen --out %t.sys
+// RUN: python3 %S/../../../Scripts/gen.py sys gen --out %t.sys
 // RUN: %kairo --sys-dir %t.sys %S/../lib_fs_append_write_at_run.k --target=i686-unknown-none-elf --image=multiboot2 -o %t.elf
 // RUN: %mkfs_fat -F 16 -C %t.v16 16384
 // RUN: %fat_tool disk %t.d16 --part %t.v16@2048:active

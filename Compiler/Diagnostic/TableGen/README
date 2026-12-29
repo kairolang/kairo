@@ -18,16 +18,16 @@ Files
 
 Generated from these files (never edit by hand):
 
-  Compiler/Diagnostic/Registry.k          by Scripts/gen_diag.py
-  Compiler/Diagnostic/ClangDiagLookup.k   by Scripts/gen_clang_diag_table.py
+  Compiler/Diagnostic/Registry.k          by Scripts/gen.py diag
+  Compiler/Diagnostic/ClangDiagLookup.k   by Scripts/gen.py clang-diag
 
 Regenerating
 
-The clang table first, since gen_diag.py reads its output (only needed when
+The clang table first, since gen.py diag reads its output (only needed when
 the clang version changes):
 
   ./build/x86_64-linux-gnu/debug/bin/clang-diag-identity \
-      | python3 Scripts/gen_clang_diag_table.py \
+      | python3 Scripts/gen.py clang-diag \
           --manifest Compiler/Diagnostic/TableGen/ClangDiagCodes.toml \
           --output Compiler/Diagnostic/TableGen/Clang.diag.toml \
           --lookup-output Compiler/Diagnostic/ClangDiagLookup.k
@@ -35,7 +35,7 @@ the clang version changes):
 Then the registry. build.py's prebuild step runs this on every build, so by
 hand it is only needed to inspect the output:
 
-  python3 Scripts/gen_diag.py Compiler/Diagnostic/TableGen \
+  python3 Scripts/gen.py diag Compiler/Diagnostic/TableGen \
       --output=Compiler/Diagnostic/Registry.k \
       --full-output=build/registry/Compiler/Diagnostic/Registry.k
 
@@ -51,6 +51,6 @@ That object is linked into EVERY tool build.py makes, including ones whose
 graph never reaches the compiler (kld, katar, clang-diag-identity), and it is
 compiled --emit-scope=inputs. So it must be self-contained: it may reference
 no symbol of a compiler module, only types and inline bodies. That is why
-diag_from_string's hash is written out by gen_diag.py (constants from
-Scripts/eval_hash.py) instead of calling Support/EvalHash.k's
+diag_from_string's hash is written out by gen.py diag (constants from
+Scripts/gen/eval_hash.py) instead of calling Support/EvalHash.k's
 compute_hash. Check with `llvm-nm -u -C <cache root>/registry/registry.o`.

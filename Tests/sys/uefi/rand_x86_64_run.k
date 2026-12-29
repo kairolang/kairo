@@ -20,7 +20,7 @@
 // --- lit wiring -----------------------------------------------------------
 // REQUIRES: shell, sysroot-x86_64-uefi
 // RUN: rm -rf %t.sys %t.efi %t.ebs.efi %t.1 %t.2 %t.r1 %t.r2
-// RUN: python3 %S/../../../Scripts/sys_gen.py gen --out %t.sys
+// RUN: python3 %S/../../../Scripts/gen.py sys gen --out %t.sys
 // RUN: %kairo --sys-dir %t.sys %S/inputs/rand_program.k --target=x86_64-unknown-uefi -o %t.efi
 // RUN: %kairo --sys-dir %t.sys %S/inputs/rand_program.k -DEBS --target=x86_64-unknown-uefi -o %t.ebs.efi
 // RUN: %if uefi-run-x86_64 %{ %uefi_run x86_64 %t.efi --until "rand done" "--qemu=-device virtio-rng-pci" > %t.1 %}

@@ -1,4 +1,4 @@
-// Scripts/package_release.py writes folders 0755 and files readable by everyone,
+// Scripts/release.py package writes folders 0755 and files readable by everyone,
 // owned by root, whatever modes the staged tree has
 
 // --- lit wiring -----------------------------------------------------------

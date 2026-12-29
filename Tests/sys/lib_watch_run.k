@@ -1308,7 +1308,7 @@ fn main() -> i32 {
 }
 
 // RUN: rm -rf %t && mkdir -p %t/run %t/epoll
-// RUN: python3 %S/../../Scripts/sys_gen.py gen --out %t/sys
+// RUN: python3 %S/../../Scripts/gen.py sys gen --out %t/sys
 // RUN: %kairo --sys-dir %t/sys -DKAIRO_SYS_TEST %s -o %t/watch.exe
 // RUN: %kairo --sys-dir %t/sys -DKAIRO_SYS_TEST -DPOLL_EPOLL %s -o %t/watch_epoll.exe
 // RUN: cd %t/run && %t/watch.exe | %FileCheck %s

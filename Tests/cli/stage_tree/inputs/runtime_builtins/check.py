@@ -1,4 +1,4 @@
-"""Stages share/kairo/runtimes as a release does (package_release.stage_runtimes) and
+"""Stages share/kairo/runtimes as a release does (package.stage_runtimes) and
 reports whether every compiler-rt source the driver compiles into a runtime is in it.
 
     check.py <Scripts dir> <scratch dir>
@@ -7,11 +7,11 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, sys.argv[1])
-import package_release  # noqa: E402
+from release import package  # noqa: E402
 
 dst = Path(sys.argv[2])
-package_release.stage_runtimes(dst)
-names = package_release.runtime_builtins_sources()
+package.stage_runtimes(dst)
+names = package.runtime_builtins_sources()
 src = dst / "share" / "kairo" / "runtimes" / "compiler-rt" / "lib" / "builtins"
 missing = [n for n in names if not (src / n).is_file()]
 print(f"missing: {missing}")

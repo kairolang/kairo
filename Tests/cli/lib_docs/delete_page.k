@@ -5,10 +5,10 @@
 // RUN: rm -rf %t.d && mkdir -p %t.d/docs/library/std
 // RUN: cp %S/inputs/want/library/std/io.mdx %t.d/docs/library/std/gone.mdx
 // RUN: echo "by hand" > %t.d/docs/library/std/hand.mdx
-// RUN: not python3 %S/../../../Scripts/gen_lib_docs.py --lib %S/inputs/Lib --docs %t.d/docs --allow-undocumented 2>&1 | %FileCheck %s
+// RUN: not python3 %S/../../../Scripts/gen.py lib-docs --lib %S/inputs/Lib --docs %t.d/docs --allow-undocumented 2>&1 | %FileCheck %s
 // RUN: test -f %t.d/docs/library/std/gone.mdx
 // RUN: test ! -e %t.d/docs/library/std/io.mdx
-// RUN: python3 %S/../../../Scripts/gen_lib_docs.py --lib %S/inputs/Lib --docs %t.d/docs --allow-undocumented --delete-pages
+// RUN: python3 %S/../../../Scripts/gen.py lib-docs --lib %S/inputs/Lib --docs %t.d/docs --allow-undocumented --delete-pages
 // RUN: test ! -e %t.d/docs/library/std/gone.mdx
 // RUN: test -f %t.d/docs/library/std/hand.mdx
 // RUN: test -f %t.d/docs/library/std/io.mdx

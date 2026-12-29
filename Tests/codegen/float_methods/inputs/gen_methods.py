@@ -1,7 +1,7 @@
 """Generates ../methods.k: the float-method checks and their expected
 encodings, computed exactly here (fractions.Fraction, round to nearest even)
 for f16, bf16, f32, f64, f80 (x87, explicit integer bit) and f128. The
-output is formatted with kfmt, as Scripts/gen_softfloat.py does.
+output is formatted with kfmt, as Scripts/gen.py softfloat does.
 
 usage: python3 Tests/codegen/float_methods/inputs/gen_methods.py
 """
@@ -13,7 +13,7 @@ from fractions import Fraction as F
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(HERE))))
 sys.path.insert(0, os.path.join(ROOT, 'Scripts'))
-from gen_softfloat import kfmt  # noqa: E402
+from gen.softfloat import kfmt  # noqa: E402
 
 
 class o:  # the oracle, as a namespace

@@ -38,12 +38,12 @@
 # Tests/areas.tsv gives each lit test its areas, one row per test after the
 # header row: the path (relative to Tests/), the primary area, and the
 # secondary areas (comma-separated, or -). A change in any listed area
-# selects the test (Scripts/test_scope.py); Scripts/check_test_areas.py keeps
+# selects the test (Scripts/ci.py test-scope); Scripts/check.py test-areas keeps
 # every lit test covered and the rows sorted by path.
 #
 # no_tests lists the paths whose changes select no tests: documentation,
 # editor configuration, the issue forms and the label automation. In CI
-# (test_scope.py --strict) any other changed file that no area's `sources`
+# (ci.py test-scope --strict) any other changed file that no area's `sources`
 # name selects the whole suite.
 #
 # Globs match tracked paths: "*" stays inside one path segment and "**",
@@ -63,7 +63,7 @@ no_tests = [
   "*.md", "**/*.md", "**/*.mdx", "**/README", "**/README.txt",
   "Docs/**", "Compiler/Spec/**", "Assets/**", "LICENSES/**",
   "LICENSE", "NOTICE", ".github/CONTRIBUTING.md", ".github/SECURITY.md", "TRADEMARKS",
-  ".clang-format", ".clang-tidy", ".clangd", ".vscode/**", "compile_flags.txt",
+  ".clang-format", ".clang-tidy", ".clangd", ".vscode/**",
   ".github/ISSUE_TEMPLATE/**", ".github/labels.toml", ".github/labeler.yml",
   ".github/workflows/ci-command.yml", ".github/workflows/label-issue.yml",
   ".github/workflows/label-pr.yml", ".github/workflows/labels.yml",
@@ -71,8 +71,8 @@ no_tests = [
   ".github/workflows/welcome.yml", ".github/workflows/source-checks.yml",
   ".github/workflows/archive-smoke.yml",
   "Scripts/ci/label_issue.py", "Scripts/ci/label_pr.py", "Scripts/ci/sync_labels.py",
-  "Scripts/check_test_areas.py", "Scripts/test_scope.py", "Scripts/git-hooks/**",
-  "Scripts/source_checks.py", ".github/workflows/sema-fuzz.yml",
+  "Scripts/check/test_areas.py", "Scripts/ci/test_scope.py", "Scripts/git-hooks/**",
+  "Scripts/check/source.py", ".github/workflows/sema-fuzz.yml",
 ]
 
 [[area]]
@@ -80,7 +80,7 @@ id = "lex.tokens"
 title = "Tokens and delimiters"
 summary = "Turning source text into tokens: token kinds, identifiers, operators, comments, delimiter balance and illegal characters."
 pick_when = "Pick when a test checks token boundaries, token kinds, unbalanced or mismatched delimiters, illegal characters or --print-tokens output; pick lex.literals for string and character literal contents."
-sources = ["Compiler/Lexer/Lexer.k", "Compiler/Lexer/BalanceTracker.k", "Compiler/Lexer/module.k", "Compiler/Token/**", "Scripts/check_token_hashes.py"]
+sources = ["Compiler/Lexer/Lexer.k", "Compiler/Lexer/BalanceTracker.k", "Compiler/Lexer/module.k", "Compiler/Token/**", "Scripts/check/token_hashes.py"]
 tests = ["lexer/*.k"]
 codes = ["S011E", "S014E", "S019E", "S020E", "S021E", "S034E", "S035E"]
 neighbours = ["lex.literals", "parse.recovery"]
@@ -106,7 +106,7 @@ id = "lex.utf8"
 title = "UTF-8 source and Unicode identifiers"
 summary = "Decoding source files as UTF-8, rejecting malformed bytes and NUL, and the Unicode identifier character classes."
 pick_when = "Pick when a test feeds malformed or non-ASCII UTF-8, NUL bytes or Unicode identifiers to the compiler; pick lex.literals for Unicode escapes inside a literal."
-sources = ["Compiler/Native/UTF8Decode.k", "Compiler/Native/CharTable.k", "Compiler/Support/UTF8View.k", "Compiler/Support/Ascii.k", "Compiler/Lexer/UnicodeTables.k", "Scripts/gen_unicode_tables.py", "Scripts/find_line_terminators.py", "Compiler/Location/SourceManager.k"]
+sources = ["Compiler/Native/UTF8Decode.k", "Compiler/Native/CharTable.k", "Compiler/Support/UTF8View.k", "Compiler/Support/Ascii.k", "Compiler/Lexer/UnicodeTables.k", "Scripts/gen/unicode.py", "Compiler/Location/SourceManager.k"]
 tests = ["lexer/utf8/**", "lexer/nonascii_ident/**", "lexer/unicode_*", "lexer/illegal_*", "lexer/nul_byte.k", "lexer/nul_byte_import/**"]
 codes = ["S072E"]
 neighbours = ["lex.tokens", "source.locations"]
@@ -244,7 +244,7 @@ id = "parse.recovery"
 title = "Syntax error recovery"
 summary = "Recovering after a syntax error: resynchronising, keeping the following items, checking bodies past errors and not cascading."
 pick_when = "Pick when a test is about what the compiler does after a syntax error (follow-on diagnostics, recovered declarations, --check-past-syntax-errors); pick the grammar area when the test is about the first error itself."
-sources = ["Compiler/Parser/ASTParse.k", "Compiler/Driver/CompilerRecovery.k", "Scripts/syntax_recovery_diff.py", "Compiler/Parser/DeclParse.k", "Compiler/Parser/ExprParse.k"]
+sources = ["Compiler/Parser/ASTParse.k", "Compiler/Driver/CompilerRecovery.k", "Scripts/fuzz/recovery.py", "Compiler/Parser/DeclParse.k", "Compiler/Parser/ExprParse.k"]
 tests = ["sema/syntax_recovery_bodies/**", "sema/syntax_recovery_scope/**", "parser/expr/recovery_*", "parser/stmt/recovery_*", "parser/grammar/eof_*", "parser/grammar/top_level_failed_item.k", "bugs/snapshots/**"]
 codes = ["S045E", "S063E"]
 neighbours = ["parse.decl", "parse.stmt", "parse.expr"]
@@ -296,7 +296,7 @@ id = "ast.serialize"
 title = "Syntax tree serialization"
 summary = "Writing one file's parsed tree as bytes and reading it back: the archive format, its version and the round-trip check."
 pick_when = "Pick when a test round-trips a tree (--ast-roundtrip, --verify-ast-roundtrip), checks the serialized header or the serializer's field coverage."
-sources = ["Compiler/AST/Serialize/**", "Scripts/check_ast_serializer.py", "Scripts/lit_ast_roundtrip.py", "Scripts/ast_roundtrip_corpus.py"]
+sources = ["Compiler/AST/Serialize/**", "Scripts/check/ast_serializer.py", "Scripts/fuzz/roundtrip_lit.py", "Scripts/fuzz/roundtrip.py"]
 tests = ["parser/serialize/**"]
 codes = []
 neighbours = ["ast.core", "incr.sema"]
@@ -313,7 +313,7 @@ id = "mod.paths"
 title = "Import paths and module roots"
 summary = "Finding the file an import names: search directories, module pins in module.k, library roots, walking up to a library, case clashes and import scanning."
 pick_when = "Pick when a test is about which file or directory an import reaches, -I search directories, module pins or two files claiming one path; pick mod.import-forms for which names the import makes visible."
-sources = ["Compiler/Resolution/**", "Compiler/Preprocessor/DepScanner.k", "Compiler/Support/StrongComponents.k", "Compiler/Preprocessor/FileImportIndex.k", "Compiler/Preprocessor/ImportPlace.k", "Compiler/Parser/Shared/ImportGrammar.k", "Compiler/Sema/Verify/ModulePin.k", "Scripts/import_lint.py"]
+sources = ["Compiler/Resolution/**", "Compiler/Preprocessor/DepScanner.k", "Compiler/Support/StrongComponents.k", "Compiler/Preprocessor/FileImportIndex.k", "Compiler/Preprocessor/ImportPlace.k", "Compiler/Parser/Shared/ImportGrammar.k", "Compiler/Sema/Verify/ModulePin.k", "Scripts/check/imports.py"]
 tests = ["sema/imports/module_*", "sema/imports/search_dirs*/**", "sema/imports/primitive_named_files/**", "sema/imports/file_dir_ambiguous.k", "sema/imports/import_anchors.k", "sema/imports/angle_header_*", "sema/imports/call_module_rejected.k", "sema/check/std_file_through_symlink.k", "preprocessor/imp.k", "preprocessor/module_leaf_*", "driver/import_lint_*", "cli/driver/case_dir_beside_file.k", "sema/imports/module_*/**"]
 codes = ["R002E", "R004E", "R005E", "R011E", "R017E", "R018E", "R059E", "R064E", "R068E", "R069E", "P002E", "S089E", "R120E"]
 neighbours = ["mod.import-forms", "mod.prelude"]
@@ -1997,7 +1997,7 @@ id = "target.windows"
 title = "Windows targets"
 summary = "Building for Windows (MSVC and MinGW ABIs) and running the result, the compiler's own Windows host layer and files rewritten while held open."
 pick_when = "Pick when a test targets Windows and runs or inspects the result (windows_run, msvc, wine); pick link.coff for linker flags."
-sources = ["Compiler/Native/Win32.cpp", "Compiler/Native/Win32.hh", "Scripts/run_wine.py", "Scripts/wine_kairo.py", "Scripts/wine_suite_probe.py"]
+sources = ["Compiler/Native/Win32.cpp", "Compiler/Native/Win32.hh", "Scripts/wine.py", "Scripts/wine/**"]
 tests = ["codegen/windows_run/**", "cli/windows_compiler/**", "driver/armv7_windows_*", "cli/driver/target_armv7_windows_thumb.k", "driver/bundled_sysroot_msvc.k"]
 codes = []
 neighbours = ["link.coff", "drv.target"]
@@ -2148,7 +2148,7 @@ id = "diag.rendering"
 title = "Diagnostic engine and rendering"
 summary = "Reporting and printing diagnostics: basic, pretty and JSON formats, carets, labels and notes, fix-its, limits on errors and notes, and allow, warn and forbid controls."
 pick_when = "Pick when a test checks how a diagnostic is printed or controlled (format, caret, label, --cmax-errors, -A/-W/-F, quiet); pick the trigger's area when the test checks when a diagnostic fires."
-sources = ["Compiler/Diagnostic/BasicConsumer.k", "Compiler/Diagnostic/BufferedDiagSink.k", "Compiler/Diagnostic/Consumer.k", "Compiler/Diagnostic/DiagBuilder.k", "Compiler/Diagnostic/DiagSink.k", "Compiler/Diagnostic/Diagnostic.k", "Compiler/Diagnostic/Engine.k", "Compiler/Diagnostic/FileDiagnostics.k", "Compiler/Diagnostic/NoteText.k", "Compiler/Diagnostic/PrettyConsumer.k", "Compiler/Diagnostic/module.k", "Compiler/Config/Diagnostic.k", "Compiler/Support/TermRenderer.k", "Scripts/apply_fixits.py"]
+sources = ["Compiler/Diagnostic/BasicConsumer.k", "Compiler/Diagnostic/BufferedDiagSink.k", "Compiler/Diagnostic/Consumer.k", "Compiler/Diagnostic/DiagBuilder.k", "Compiler/Diagnostic/DiagSink.k", "Compiler/Diagnostic/Diagnostic.k", "Compiler/Diagnostic/Engine.k", "Compiler/Diagnostic/FileDiagnostics.k", "Compiler/Diagnostic/NoteText.k", "Compiler/Diagnostic/PrettyConsumer.k", "Compiler/Diagnostic/module.k", "Compiler/Config/Diagnostic.k", "Compiler/Support/TermRenderer.k", "Scripts/check/fixits.py"]
 tests = ["cli/diag/**"]
 codes = ["I900F", "I957E", "U024W"]
 neighbours = ["diag.registry", "source.locations"]
@@ -2161,7 +2161,7 @@ id = "diag.registry"
 title = "Diagnostic codes and --explain"
 summary = "The diagnostic code tables, the registry built from them, placeholder codes per category, and --explain output."
 pick_when = "Pick when a test checks --explain text, the code scheme or a placeholder code; pick the trigger's area for a specific code firing."
-sources = ["Compiler/Diagnostic/TableGen/Internal.diag.toml", "Compiler/Diagnostic/TableGen/Linker.diag.toml", "Compiler/Diagnostic/TableGen/Lowering.diag.toml", "Compiler/Diagnostic/TableGen/Memory.diag.toml", "Compiler/Diagnostic/TableGen/Optimization.diag.toml", "Compiler/Diagnostic/TableGen/Portability.diag.toml", "Compiler/Diagnostic/TableGen/Resolution.diag.toml", "Compiler/Diagnostic/TableGen/Semantic.diag.toml", "Compiler/Diagnostic/TableGen/Syntax.diag.toml", "Compiler/Diagnostic/TableGen/Uncategorized.diag.toml", "Compiler/Diagnostic/Registry.k", "Compiler/Diagnostic/Meta.k", "Compiler/Diagnostic/Code.k", "Compiler/Diagnostic/Category.k", "Compiler/Diagnostic/Severity.k", "Scripts/gen_diag.py", "Scripts/diag_determinism.py"]
+sources = ["Compiler/Diagnostic/TableGen/Internal.diag.toml", "Compiler/Diagnostic/TableGen/Linker.diag.toml", "Compiler/Diagnostic/TableGen/Lowering.diag.toml", "Compiler/Diagnostic/TableGen/Memory.diag.toml", "Compiler/Diagnostic/TableGen/Optimization.diag.toml", "Compiler/Diagnostic/TableGen/Portability.diag.toml", "Compiler/Diagnostic/TableGen/Resolution.diag.toml", "Compiler/Diagnostic/TableGen/Semantic.diag.toml", "Compiler/Diagnostic/TableGen/Syntax.diag.toml", "Compiler/Diagnostic/TableGen/Uncategorized.diag.toml", "Compiler/Diagnostic/Registry.k", "Compiler/Diagnostic/Meta.k", "Compiler/Diagnostic/Code.k", "Compiler/Diagnostic/Category.k", "Compiler/Diagnostic/Severity.k", "Scripts/gen/diag.py", "Scripts/fuzz/determinism.py"]
 tests = ["driver/explain_*"]
 codes = ["I001F", "L001F", "CL001F", "M001F", "OPT001F", "P001F", "R001F", "SC001F", "S001F"]
 neighbours = ["diag.rendering"]
@@ -2174,7 +2174,7 @@ id = "diag.clang"
 title = "Clang diagnostics"
 summary = "Diagnostics that come from clang: mapping clang warning groups to Kairo codes, adapting their text and locations, and regenerating the tables."
 pick_when = "Pick when a test checks a clang-originated diagnostic's code, wording or location, or the clang code tables."
-sources = ["Compiler/Diagnostic/ClangDiagAdapter.k", "Compiler/Diagnostic/ClangDiagLookup.k", "Compiler/Diagnostic/TableGen/Clang.diag.toml", "Compiler/Diagnostic/TableGen/ClangDiagCodes.toml", "Compiler/Native/ClangDiag.k", "Compiler/Tooling/GenClangDiagIdentity.k", "Scripts/gen_clang_diag_table.py"]
+sources = ["Compiler/Diagnostic/ClangDiagAdapter.k", "Compiler/Diagnostic/ClangDiagLookup.k", "Compiler/Diagnostic/TableGen/Clang.diag.toml", "Compiler/Diagnostic/TableGen/ClangDiagCodes.toml", "Compiler/Native/ClangDiag.k", "Compiler/Tooling/GenClangDiagIdentity.k", "Scripts/gen/clang_diag.py"]
 tests = ["cli/diag/clang_diag_*", "cli/driver/incremental_clang_warnings.k"]
 codes = ["C*"]
 neighbours = ["diag.rendering", "cxx.headers"]
@@ -2191,7 +2191,7 @@ id = "incr.sema"
 title = "Incremental Sema"
 summary = "Re-checking only what a change affects: declaration identities and interface hashes, dependency rows, invalidation plans, per-module records and replay."
 pick_when = "Pick when a test edits a file between builds and checks what Sema re-checked, the plan or the records (sema/incremental, --incr-replay)."
-sources = ["Compiler/Sema/Incremental/**", "Compiler/Driver/ModuleRecords.k", "Compiler/Driver/InputSet.k", "Compiler/Driver/CompilerGraph.k", "Compiler/AST/Context/DepLog.k", "Compiler/Tooling/LiveCheck.k", "Compiler/Tooling/IncrReplay.k", "Scripts/incr_replay_check.py", "Scripts/incr_oracle.py"]
+sources = ["Compiler/Sema/Incremental/**", "Compiler/Driver/ModuleRecords.k", "Compiler/Driver/InputSet.k", "Compiler/Driver/CompilerGraph.k", "Compiler/AST/Context/DepLog.k", "Compiler/Tooling/LiveCheck.k", "Compiler/Tooling/IncrReplay.k", "Scripts/fuzz/replay.py", "Scripts/fuzz/incremental.py"]
 tests = ["sema/incremental/**", "cli/driver/incremental_sema_*", "cli/driver/incremental_body.k", "cli/driver/incremental_interface.k", "cli/driver/incremental_invalidation.k"]
 codes = ["U038E"]
 neighbours = ["drv.caches", "ast.serialize", "kals.server"]
@@ -2217,7 +2217,7 @@ id = "compiler.base"
 title = "Compiler base layer"
 summary = "The layer under the whole compiler: arenas and memory, threads and the pool, file system and paths, assertions, hashing and the C++ shims for what Kairo cannot spell."
 pick_when = "Pick when a test checks the compiler's own building blocks or the language shapes the compiler's source relies on (codegen/compiler_shapes); feature tests never pick it."
-sources = ["Compiler/Native/AddrRanges.hh", "Compiler/Native/ArenaBlock.hh", "Compiler/Native/ArenaBlock.k", "Compiler/Native/FileSystem.hh", "Compiler/Native/GlobalRecycler.k", "Compiler/Native/Log.hh", "Compiler/Native/NoHugePages.c", "Compiler/Native/Placement.hh", "Compiler/Native/Prelude.hh", "Compiler/Native/Shims.hh", "Compiler/Native/Shims.k", "Compiler/Native/SmallFunction.hh", "Compiler/Native/Thread.hh", "Compiler/Native/Thread.k", "Compiler/Native/TokenArray.hh", "Compiler/Native/Types.hh", "Compiler/Native/Types.k", "Compiler/Native/UnmappedFS.cpp", "Compiler/Native/UnmappedFS.hh", "Compiler/Native/module.k", "Compiler/Memory/ArenaAllocator.k", "Compiler/Memory/ArenaCleanups.k", "Scripts/check_arena_owning.py", "Compiler/Memory/ArenaList.k", "Compiler/Memory/ArenaScope.k", "Compiler/Memory/SmallList.k", "Compiler/Memory/module.k", "Compiler/Threading/**", "Compiler/Support/Assert.k", "Compiler/Support/EvalHash.k", "Compiler/Support/ExitCodes.k", "Compiler/Support/FlagSet.k", "Compiler/Support/NullAddr.k", "Compiler/Support/module.k", "Compiler/Support/FileIO/AtomicFile.k", "Compiler/Support/FileIO/FileSystem.k", "Compiler/Support/FileIO/Path.k", "Scripts/eval_hash.py"]
+sources = ["Compiler/Native/AddrRanges.hh", "Compiler/Native/ArenaBlock.hh", "Compiler/Native/ArenaBlock.k", "Compiler/Native/FileSystem.hh", "Compiler/Native/GlobalRecycler.k", "Compiler/Native/Log.hh", "Compiler/Native/Placement.hh", "Compiler/Native/Prelude.hh", "Compiler/Native/Shims.hh", "Compiler/Native/Shims.k", "Compiler/Native/SmallFunction.hh", "Compiler/Native/Thread.hh", "Compiler/Native/Thread.k", "Compiler/Native/TokenArray.hh", "Compiler/Native/Types.hh", "Compiler/Native/Types.k", "Compiler/Native/UnmappedFS.cpp", "Compiler/Native/UnmappedFS.hh", "Compiler/Native/module.k", "Compiler/Memory/ArenaAllocator.k", "Compiler/Memory/ArenaCleanups.k", "Scripts/check/arena_owning.py", "Compiler/Memory/ArenaList.k", "Compiler/Memory/ArenaScope.k", "Compiler/Memory/SmallList.k", "Compiler/Memory/module.k", "Compiler/Threading/**", "Compiler/Support/Assert.k", "Compiler/Support/EvalHash.k", "Compiler/Support/ExitCodes.k", "Compiler/Support/FlagSet.k", "Compiler/Support/NullAddr.k", "Compiler/Support/module.k", "Compiler/Support/FileIO/AtomicFile.k", "Compiler/Support/FileIO/FileSystem.k", "Compiler/Support/FileIO/Path.k", "Scripts/gen/eval_hash.py"]
 tests = ["codegen/compiler_shapes/**", "cli/driver/huge_pages/**"]
 codes = []
 neighbours = ["drv.pipeline"]
@@ -2230,7 +2230,7 @@ id = "build.infra"
 title = "Build and test infrastructure"
 summary = "The staged toolchain tree beside the compiler and the lit configuration, generated check blocks, parity runner and helpers the suite calls."
 pick_when = "Pick only when a test checks the staged tree's layout or the suite's own machinery (lit substitutions, generated checks, parity runner)."
-sources = ["Scripts/stage_tree.py", "Scripts/smoke_release.py", "Tests/lit.cfg.py", "Tests/gen_checks.py", "Tests/gen_checks_selfcheck.py", "Tests/parity_check.py", "Tests/overlay_builtins.py", "Tests/crlf_copy.py", "Tests/lit-tools/**", "Scripts/sema_fuzz.py", "Scripts/sema_fuzz_known.txt", "Scripts/parser_fuzz.py", "Scripts/destroy_fuzz.py"]
+sources = ["Scripts/common.py", "Scripts/llvm.py", "Scripts/llvm/stage.py", "Scripts/release.py", "Scripts/release/smoke.py", "Tests/lit.cfg.py", "Tests/gen_checks.py", "Tests/gen_checks_selfcheck.py", "Tests/parity_check.py", "Tests/overlay_builtins.py", "Tests/crlf_copy.py", "Tests/lit-tools/**", "Scripts/gen.py", "Scripts/check.py", "Scripts/fuzz.py", "Scripts/fuzz/sema.py", "Scripts/fuzz/sema_known.txt", "Scripts/fuzz/parser.py", "Scripts/fuzz/destroy.py"]
 tests = ["cli/stage_tree/**"]
 codes = []
 neighbours = ["drv.target"]
@@ -2241,9 +2241,9 @@ spec = ["Compiler/Spec/BuildSystem.md"]
 [[area]]
 id = "lib.docs"
 title = "Library reference generator"
-summary = "Scripts/gen_lib_docs.py: the library reference pages made from the doc comments of Lib, and the pages it refuses to delete."
+summary = "Scripts/gen.py lib-docs: the library reference pages made from the doc comments of Lib, and the pages it refuses to delete."
 pick_when = "The test runs the documentation generator."
-sources = ["Scripts/gen_lib_docs.py"]
+sources = ["Scripts/gen/lib_docs.py"]
 tests = ["cli/lib_docs/**"]
 codes = []
 neighbours = []
@@ -2338,7 +2338,7 @@ id = "ksys.core"
 title = "ksys sysroot builds"
 summary = "ksys: the sysroot manifest and its schema, templates, the build cache, staging SDKs, sharing and validation, revisions and LLVM version drift."
 pick_when = "Pick when a ksys test checks the manifest, cache, template, share, validation or revision handling; pick ksys.providers for a libc provider's build."
-sources = ["Linker/Sysroot/Cache.k", "Linker/Sysroot/Generator.k", "Linker/Sysroot/KccArgv.k", "Linker/Sysroot/Names.k", "Linker/Sysroot/Outcome.k", "Linker/Sysroot/Provider.k", "Linker/Sysroot/Sdk.k", "Linker/Sysroot/Share.k", "Linker/Sysroot/SysRun.k", "Linker/Sysroot/SysUtil.k", "Linker/Sysroot/Template.k", "Linker/Sysroot/module.k", "Linker/Sysroot/Driver/**", "Scripts/ship_sysroot_inputs.py", "Scripts/runtimes_template.py"]
+sources = ["Linker/Sysroot/Cache.k", "Linker/Sysroot/Generator.k", "Linker/Sysroot/KccArgv.k", "Linker/Sysroot/Names.k", "Linker/Sysroot/Outcome.k", "Linker/Sysroot/Provider.k", "Linker/Sysroot/Sdk.k", "Linker/Sysroot/Share.k", "Linker/Sysroot/SysRun.k", "Linker/Sysroot/SysUtil.k", "Linker/Sysroot/Template.k", "Linker/Sysroot/module.k", "Linker/Sysroot/Driver/**", "Scripts/sysroot.py", "Scripts/sysroot/inputs.py", "Scripts/sysroot/runtimes_template.py", "Scripts/sysroot/tables.py"]
 tests = ["cli/sysroot/parse*", "cli/sysroot/cache.k", "cli/sysroot/hook.k", "cli/sysroot/probe.k", "cli/sysroot/revision.k", "cli/sysroot/schema2.k", "cli/sysroot/sdk_stage.k", "cli/sysroot/share_*", "cli/sysroot/stage_refusal.k", "cli/sysroot/template.k", "cli/sysroot/validate*", "cli/sysroot/llvm_version_drift.k", "cli/sysroot/provenance_paths.k", "cli/sysroot/qemu/**"]
 codes = []
 neighbours = ["ksys.providers", "drv.target"]
@@ -2351,7 +2351,7 @@ id = "ksys.providers"
 title = "Sysroot providers"
 summary = "Building a sysroot's libc and runtimes: glibc with its stubs and start files, musl, MinGW, WASI, bundles and user providers, and the compiler runtimes."
 pick_when = "Pick when a ksys test builds a libc or the runtimes for a target (build_*, glibc_*, newarch_*, x32_*)."
-sources = ["Linker/Sysroot/Providers/**", "Linker/Sysroot/CrtTable.k", "Linker/Sysroot/Runtimes.k", "Scripts/glibc-own/**", "Scripts/audit_glibc_exception.py", "Scripts/glibc_*.py", "Scripts/mingw_crt_recipe.py", "Scripts/wasi_libc_recipe.py", "Scripts/runtimes_recipe.py"]
+sources = ["Linker/Sysroot/Providers/**", "Linker/Sysroot/CrtTable.k", "Linker/Sysroot/Runtimes.k", "Scripts/sysroot/glibc-own/**", "Scripts/check/glibc_exception.py", "Scripts/sysroot/glibc_*.py", "Scripts/sysroot/mingw_recipe.py", "Scripts/sysroot/wasi_recipe.py", "Scripts/sysroot/runtimes_recipe.py"]
 tests = ["cli/sysroot/build_*", "cli/sysroot/glibc_*", "cli/sysroot/newarch_*", "cli/sysroot/x32_*", "cli/sysroot/armv6_*", "cli/sysroot/libc_only_*"]
 codes = []
 neighbours = ["ksys.core", "link.core"]
@@ -2554,7 +2554,7 @@ id = "lib.text-numbers"
 title = "Number text"
 summary = "Parsing and printing integers, floats, characters and bools as text: shortest float output, rounding, error cases and their tables."
 pick_when = "Pick when a test converts numbers or characters to or from text (text_*, parse_*, print_* tables)."
-sources = ["Lib/builtin/base/text_char.k", "Lib/builtin/base/text_float.k", "Lib/builtin/base/text_float_tables.k", "Lib/builtin/base/text_int.k", "Scripts/gen_float_text_tables.py"]
+sources = ["Lib/builtin/base/text_char.k", "Lib/builtin/base/text_float.k", "Lib/builtin/base/text_float_tables.k", "Lib/builtin/base/text_int.k", "Scripts/gen/float_text.py"]
 tests = ["builtins/base/text_*", "builtins/ported/num/**"]
 codes = []
 neighbours = ["lib.fmt", "lib.string"]
@@ -2580,7 +2580,7 @@ id = "lib.num"
 title = "Software floats and big numbers"
 summary = "Wide and small floats implemented in the library (f128 extensions, f256, f512, f8 and bf16 helpers), big integers and big floats, and their methods."
 pick_when = "Pick when a test does arithmetic or conversions on f128, f256, f512, f8 or big numbers."
-sources = ["Lib/builtin/num/**", "Lib/rt/libm_f128.c", "Scripts/gen_softfloat.py", "Scripts/gen_softfloat_tests.py", "Scripts/gen_float_ext.py", "Scripts/softfloat_oracle/**"]
+sources = ["Lib/builtin/num/**", "Lib/rt/libm_f128.c", "Scripts/gen/softfloat.py", "Scripts/gen/softfloat_tests.py", "Scripts/gen/float_ext.py", "Scripts/gen/softfloat_oracle/**"]
 tests = ["codegen/float_methods/**", "codegen/f256_*", "codegen/f512_*", "codegen/f8_*", "codegen/softfloat_*", "codegen/wide_float_*", "sema/eval/eval_wide_float.k"]
 codes = []
 neighbours = ["types.primitives", "lib.text-numbers"]
@@ -2610,7 +2610,7 @@ id = "os.raw"
 title = "Platform layer (os)"
 summary = "os: the raw per-OS layer (Linux syscalls and libc, POSIX libcs, Windows), its C++ shim headers, the constants and syscall-number tables generated from the target's headers, and the kernel-ABI layouts the shim pins."
 pick_when = "Pick when a test imports os or one of its OS modules, checks a constant or layout against the target's headers, or runs a raw syscall; pick cxx.macro-const for NAME! itself."
-sources = ["Lib/os/**", "Scripts/os_gen.py", "Scripts/os_gen_emit.py", "Scripts/os_gen_manifest.py", "Scripts/os_syscalls.py", "Scripts/check_os_depth.py"]
+sources = ["Lib/os/**", "Scripts/gen/os_gen.py", "Scripts/gen/os_gen_emit.py", "Scripts/gen/os_gen_manifest.py", "Scripts/gen/os_syscalls.py", "Scripts/check/os_depth.py"]
 tests = ["os/**"]
 codes = []
 neighbours = ["lib.std", "cxx.macro-const", "ffi.declarations", "eval.if"]
@@ -2621,9 +2621,9 @@ spec = []
 [[area]]
 id = "sys.gen"
 title = "The sys generator"
-summary = "Scripts/sys_gen.py: the directive grammar of the sys library's source files, how each backend line resolves to an os function per target (specificity, cost, floors and probes), argument and result conversions, outcomes, and the generated text with its golden fixtures."
-pick_when = "Pick when a test runs sys_gen.py or checks its generated output; pick os.raw for the os library the generated code calls."
-sources = ["Scripts/sys_gen.py", "Scripts/sys_gen_emit.py", "Scripts/sys_gen_model.py", "Scripts/sys_gen_test.py", "Lib/sys/**"]
+summary = "Scripts/gen.py sys: the directive grammar of the sys library's source files, how each backend line resolves to an os function per target (specificity, cost, floors and probes), argument and result conversions, outcomes, and the generated text with its golden fixtures."
+pick_when = "Pick when a test runs gen.py sys or checks its generated output; pick os.raw for the os library the generated code calls."
+sources = ["Scripts/gen/sys_gen.py", "Scripts/gen/sys_gen_emit.py", "Scripts/gen/sys_gen_model.py", "Scripts/gen/sys_gen_test.py", "Lib/sys/**"]
 tests = ["sys/**"]
 codes = []
 neighbours = ["os.raw", "eval.if"]

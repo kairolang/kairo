@@ -8,7 +8,7 @@ fn main() -> i32 {
 // --- lit wiring -----------------------------------------------------------
 // REQUIRES: shell, sysroot-wasm32-wasi, sysroot-wasm32-wasip2, wasm-component-ld, wasmtime
 // RUN: rm -rf %t.sys %t.dir %t.wasm %t.p2.wasm && mkdir %t.dir
-// RUN: python3 %S/../../Scripts/sys_gen.py gen --out %t.sys
+// RUN: python3 %S/../../Scripts/gen.py sys gen --out %t.sys
 // RUN: %kairo --sys-dir %t.sys --target wasm32-wasi %S/lib_fs_empty_path_run.k -A SC392 -o %t.wasm
 // RUN: %wasmtime run --dir %t.dir::/ %t.wasm | %FileCheck %S/lib_fs_empty_path_run.k
 // RUN: env KAIRO_WASM_COMPONENT_LD=%wasm_component_ld %kairo --sys-dir %t.sys --target wasm32-wasip2 %S/lib_fs_empty_path_run.k -A SC392 -o %t.p2.wasm

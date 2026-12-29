@@ -1464,7 +1464,7 @@ pub class Formatter {
         return -1
     }
 
-    /// 5.1's exception (Scripts/import_lint.py, module_exists): `import
+    /// 5.1's exception (Scripts/check/imports.py, module_exists): `import
     /// P::{x}` without braces names the MODULE `P/x` when that file exists,
     /// so the braces stay. Checked against the file's directory, every
     /// directory above it (the tree roots are among them), their `Lib/`, and
@@ -1607,7 +1607,7 @@ pub class Formatter {
     }
 
     /// 5.4's sort key: the path as printed, then the tail, the visibility and
-    /// the anchor (Scripts/import_lint.py, Import.sort_key). The parts are
+    /// the anchor (Scripts/check/imports.py, Import.sort_key). The parts are
     /// joined by \x01, below every printable byte, so comparing the joined
     /// strings is comparing the tuples.
     fn import_key(self, const im: ImportInfo) -> string {
@@ -1978,7 +1978,7 @@ pub class Formatter {
                     e.first = self._line(im->start)
                     e.last  = self._line(im->end - 1)
                     var cur = self._trailing(im->end, b, &e)
-                    e.cmt_first = false // after the import's last line, as import_lint writes it
+                    e.cmt_first = false // after the import's last line, as check.py imports writes it
                     e.next_kind = self._kind_at(self._sig_after(cur))
                     es->push(e)
                     i = self._lb(cur)
@@ -2192,7 +2192,7 @@ pub class Formatter {
     }
 
     /// The run [i, j) rebuilt: ffi imports first in their order, one blank
-    /// line, then the Kairo imports sorted (Scripts/import_lint.py's layout).
+    /// line, then the Kairo imports sorted (Scripts/check.py imports' layout).
     /// Comment lines directly above an import travel with it.
     priv fn _import_block(self, es: *[Entry], i: usize, j: usize) -> Doc {
         var ffis: [usize] // import entry indices

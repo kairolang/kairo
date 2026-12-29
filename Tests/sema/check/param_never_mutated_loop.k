@@ -119,7 +119,7 @@ class Bag {
 // RUN: { %kairo %s --type-check-only 2>&1 || true; } | %FileCheck %s --implicit-check-not="warning [SC224W]" --implicit-check-not="error ["
 // RUN: rm -rf %t && mkdir -p %t && cp %s %t/pm.k
 // RUN: { %kairo %t/pm.k --type-check-only 2>&1 || true; } > %t/diag.txt
-// RUN: python3 %S/../../../Scripts/apply_fixits.py --code SC224W --from %t/diag.txt 2>&1 | %FileCheck %s --check-prefix=APPLIED
+// RUN: python3 %S/../../../Scripts/check.py fixits --code SC224W --from %t/diag.txt 2>&1 | %FileCheck %s --check-prefix=APPLIED
 // RUN: { %kairo %t/pm.k --type-check-only 2>&1 || true; } | %FileCheck %s --check-prefix=AFTER --allow-empty --implicit-check-not="warning [SC224W]"
 // RUN: %kairo %t/pm.k -w -o %t/pm.exe --cache-dir %t/c
 // RUN: %t/pm.exe

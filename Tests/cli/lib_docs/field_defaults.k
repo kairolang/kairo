@@ -25,7 +25,7 @@ pub var counter: i32 = 7
 
 // --- lit wiring -----------------------------------------------------------
 // RUN: rm -rf %t.d && mkdir -p %t.d/Lib/std && cp %s %t.d/Lib/std/io.k
-// RUN: python3 %S/../../../Scripts/gen_lib_docs.py --lib %t.d/Lib --docs %t.d/docs
+// RUN: python3 %S/../../../Scripts/gen.py lib-docs --lib %t.d/Lib --docs %t.d/docs
 // RUN: %FileCheck %s < %t.d/docs/library/std/io.mdx
 // CHECK-DAG: {{^}}macro Errors! { NotFound, IoError }{{$}}
 // CHECK-DAG: {{^}}macro twice!(x){{$}}

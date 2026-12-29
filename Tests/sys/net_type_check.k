@@ -12,8 +12,8 @@ fn main() -> i32 {
 // REQUIRES: sysroot-x86_64-freebsd, sysroot-x86_64-netbsd, sysroot-x86_64-windows-gnu
 // REQUIRES: sysroot-x86_64-windows-msvc, sysroot-arm64-macosx, sysroot-x86_64-macosx
 // RUN: rm -rf %t.sys
-// RUN: python3 %S/../../Scripts/sys_gen.py matrix | %FileCheck --check-prefix=MATRIX %s
-// RUN: python3 %S/../../Scripts/sys_gen.py gen --out %t.sys
+// RUN: python3 %S/../../Scripts/gen.py sys matrix | %FileCheck --check-prefix=MATRIX %s
+// RUN: python3 %S/../../Scripts/gen.py sys gen --out %t.sys
 // RUN: %kairo --type-check-only --sys-dir %t.sys --target x86_64-linux-musl %S/net_lib/use_net.k 2>&1 | %FileCheck --allow-empty --check-prefix=CLEAN %s
 // RUN: %kairo --type-check-only --sys-dir %t.sys --target x86_64-linux-gnu %S/net_lib/use_net.k 2>&1 | %FileCheck --allow-empty --check-prefix=CLEAN %s
 // RUN: %kairo --type-check-only --sys-dir %t.sys --target aarch64-linux-musl %S/net_lib/use_net.k 2>&1 | %FileCheck --allow-empty --check-prefix=CLEAN %s

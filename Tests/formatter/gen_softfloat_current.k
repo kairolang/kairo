@@ -3,11 +3,11 @@
 // A formatter that fails stops the generator before it writes.
 
 // --- lit wiring -----------------------------------------------------------
-// RUN: python3 -B %S/../../Scripts/gen_softfloat.py --check --kfmt %kfmt
-// RUN: { python3 -B %S/../../Scripts/gen_softfloat.py --bogus 2>&1 || true; } | %FileCheck %s
+// RUN: python3 -B %S/../../Scripts/gen.py softfloat --check --kfmt %kfmt
+// RUN: { python3 -B %S/../../Scripts/gen.py softfloat --bogus 2>&1 || true; } | %FileCheck %s
 // CHECK: usage:
 // CHECK: unrecognized arguments: --bogus
-// RUN: python3 -B %S/../../Scripts/gen_float_ext.py --check --kfmt %kfmt
-// RUN: { python3 -B %S/../../Scripts/gen_softfloat.py --check --kfmt false 2>&1 || true; } | %FileCheck --check-prefix=FAILS %s
+// RUN: python3 -B %S/../../Scripts/gen.py float-ext --check --kfmt %kfmt
+// RUN: { python3 -B %S/../../Scripts/gen.py softfloat --check --kfmt false 2>&1 || true; } | %FileCheck --check-prefix=FAILS %s
 // FAILS-NOT: stale
 // FAILS: false failed on f256_t.k

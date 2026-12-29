@@ -6,7 +6,7 @@
 
 // REQUIRES: host-linux, host-x86_64, perf
 // RUN: rm -rf %t && mkdir -p %t
-// RUN: python3 %S/../../../Scripts/sys_gen.py gen --out %t/sys
+// RUN: python3 %S/../../../Scripts/gen.py sys gen --out %t/sys
 // RUN: %kairo --sys-dir %t/sys -O2 -DKAIRO_SYS_TEST %S/hot.k -o %t/hot_t
 // RUN: python3 %S/run.py --check-instr --exe %t/hot_t poll=260 poll_epoll=290 | %FileCheck %s
 // CHECK: poll: within 260{{$}}

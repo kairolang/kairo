@@ -19,7 +19,7 @@
 // --- lit wiring -----------------------------------------------------------
 // REQUIRES: shell, qemu-system-x86
 // RUN: rm -rf %t.sys %t.elf %t.term %t.h %t.ht %t.d %t.c
-// RUN: python3 %S/../../../Scripts/sys_gen.py gen --out %t.sys
+// RUN: python3 %S/../../../Scripts/gen.py sys gen --out %t.sys
 // RUN: %kairo --sys-dir %t.sys %S/inputs/signal_default.k --target=i686-unknown-none-elf --image=multiboot2 -o %t.elf
 // RUN: %kairo --sys-dir %t.sys %S/inputs/signal_default.k -DTERM --target=i686-unknown-none-elf --image=multiboot2 -o %t.term
 // RUN: %kairo --sys-dir %t.sys %S/inputs/signal_default.k %S/inputs/signal_hooks.k --target=i686-unknown-none-elf --image=multiboot2 -o %t.h

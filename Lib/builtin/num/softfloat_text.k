@@ -73,7 +73,7 @@ pub struct SfB {
 //
 // The same routines as softfloat.k's sfw_*, at this width: a mechanical copy
 // (SfW -> SfB), kept separate so the arithmetic's buffers stay small.
-// Scripts/gen_softfloat.py writes the block; edit softfloat.k instead.
+// Scripts/gen.py softfloat writes the block; edit softfloat.k instead
 
 // BEGIN-GENERATED(sfb)
 /// Zeroes limbs [0, n).

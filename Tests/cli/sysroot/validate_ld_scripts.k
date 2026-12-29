@@ -3,7 +3,7 @@
 // <root><path>, and a bare one beside the script, then on the -L path; -l
 // operands are searched like -l. Ubuntu glibc's libm.a names the host path
 // /usr/lib/x86_64-linux-gnu/libm-2.31.a, so `ksys validate` fails the root at
-// its linker scripts. Scripts/package_release.py rewrites such an operand to
+// its linker scripts. Scripts/release.py package rewrites such an operand to
 // the bare name of the file beside the script when it ships a root, keeps an
 // absolute operand that exists inside the root, and stops on one that
 // resolves neither way.
@@ -25,7 +25,7 @@ fn main() -> i32 { return 0 }
 // HOST: exit 3
 //
 // RUN: cp %t/root/lib/libm.a %t/libm.a.orig && ln %t/root/lib/libm.a %t/libm.a.link
-// RUN: python3 -c "import sys; sys.path.insert(0, sys.argv[1]); import package_release as p; from pathlib import Path; print(len(p.fix_ld_scripts(Path(sys.argv[2]))))" %S/../../../Scripts %t/root | %FileCheck %s --check-prefix=FIX
+// RUN: python3 -c "import sys; sys.path.insert(0, sys.argv[1]); from release import package as p; from pathlib import Path; print(len(p.fix_ld_scripts(Path(sys.argv[2]))))" %S/../../../Scripts %t/root | %FileCheck %s --check-prefix=FIX
 // FIX: [package]   linker script lib/libm.a: host paths made bare names
 // FIX-NEXT: 1
 // RUN: grep -E 'GROUP|INPUT' %t/root/lib/libm.a %t/root/lib/libc.so %t/root/lib/libc++.so | %FileCheck %s --check-prefix=BARE
@@ -48,6 +48,6 @@ fn main() -> i32 { return 0 }
 // MISSING: exit 3
 //
 // RUN: rm %t/root/lib/libz.so && printf 'GROUP ( /opt/nowhere/libq-1.a )\n' > %t/root/lib/libq.a
-// RUN: { python3 -c "import sys; sys.path.insert(0, sys.argv[1]); import package_release as p; from pathlib import Path; p.fix_ld_scripts(Path(sys.argv[2]))" %S/../../../Scripts %t/root; echo "exit $?"; } | %FileCheck %s --check-prefix=STOP
+// RUN: { python3 -c "import sys; sys.path.insert(0, sys.argv[1]); from release import package as p; from pathlib import Path; p.fix_ld_scripts(Path(sys.argv[2]))" %S/../../../Scripts %t/root; echo "exit $?"; } | %FileCheck %s --check-prefix=STOP
 // STOP: [package] FAIL: root: linker scripts name files that are not in the root: lib/libq.a: /opt/nowhere/libq-1.a
 // STOP: exit 1

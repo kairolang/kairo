@@ -30,7 +30,7 @@ fn main() -> i32 {
 // --- lit wiring -----------------------------------------------------------
 // REQUIRES: shell, wine, sysroot-x86_64-windows-gnu
 // RUN: rm -rf %t.d && mkdir -p %t.d
-// RUN: python3 %S/../../../Scripts/sys_gen.py gen --out %t.d/sys
+// RUN: python3 %S/../../../Scripts/gen.py sys gen --out %t.d/sys
 // RUN: %kairo --sys-dir %t.d/sys --target=x86_64-windows-gnu %s -o %t.d/links.exe --cache-dir %t.d/c
 // RUN: %kairo --sys-dir %t.d/sys --target=x86_64-windows-gnu %S/../../../Extras/KaTAR/KTDecompress.k -I %S/../../../Extras/KaTAR -o %t.d/ktextract.exe --cache-dir %t.d/c
 // RUN: { python3 -I %S/inputs/links_wine.py %t.d %wine || true; } | %FileCheck %s

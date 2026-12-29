@@ -1,7 +1,6 @@
-#!/usr/bin/env python3
 """The tests a CI target is known to fail, as the value of lit's LIT_XFAIL.
 
-    known_failures.py FILE TARGET
+    ci.py known-failures FILE TARGET
 
 FILE (.github/ci/known-failures.txt) has one line per test and target set:
 `target[,target...] | test path under Tests/ | reason`; `#` starts a comment line.
@@ -12,8 +11,11 @@ job warns about it: drop its line.
 """
 import os, sys
 
+from common import help_if_asked
+
 
 def main():
+    help_if_asked(__doc__)
     path, target = sys.argv[1], sys.argv[2]
     tests = os.path.join(os.path.dirname(os.path.abspath(path)), "..", "..", "Tests")
     names = []
@@ -29,6 +31,3 @@ def main():
         if target in targets.replace(" ", "").split(","):
             names.append(f"Kairo :: {test}")
     print(";".join(names))
-
-
-main()

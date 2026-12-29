@@ -72,7 +72,7 @@ ffi "c" fn efi_main(image: EFI_HANDLE, st: unsafe *EFI_SYSTEM_TABLE) -> EFI_STAT
 // --- lit wiring -----------------------------------------------------------
 // REQUIRES: shell
 // RUN: rm -rf %t.sys %t.efi %t.img
-// RUN: python3 %S/../../../Scripts/sys_gen.py gen --out %t.sys
+// RUN: python3 %S/../../../Scripts/gen.py sys gen --out %t.sys
 // RUN: %kairo --sys-dir %t.sys %s --target=x86_64-unknown-uefi -o %t.efi
 // RUN: python3 %S/../legacy_fs/inputs/fat_tool.py mkfs -F 16 -C %t.img 16384
 // RUN: python3 %S/../legacy_fs/inputs/fat_tool.py seed %t.img %t.efi A B C D

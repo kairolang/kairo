@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""installer_key.py: package_release does not release an installer whose two halves do not name one
+"""installer_key.py: release/package.py does not release an installer whose two halves do not name one
 release public key."""
 import contextlib, io, re, sys
 from pathlib import Path
 
 scripts, tmp = Path(sys.argv[1]).resolve(), Path(sys.argv[2])
 sys.path.insert(0, str(scripts))
-import package_release as pr
+from release import package as pr
 
 tree = pr.INSTALLER.read_text()
 
@@ -28,7 +28,7 @@ print("keys checked")
 tmp.mkdir(parents=True)
 pr.INSTALLER = tmp / "install-release"
 pr.INSTALLER.write_text(keyed(placeholder, placeholder))
-sys.argv = ["package_release.py", "x86_64-linux-musl", "--out", str(tmp / "out")]
+sys.argv = ["release.py package", "x86_64-linux-musl", "--out", str(tmp / "out")]
 err = io.StringIO()
 with contextlib.redirect_stdout(err), contextlib.redirect_stderr(err):
     try:

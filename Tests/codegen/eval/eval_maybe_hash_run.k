@@ -1,7 +1,7 @@
 // `eval(maybe) fn` is one body for both uses: an enum discriminant runs it at
 // compile time, and run-time code calls it as an ordinary function with a
 // string it only has at run time. `spelling_hash` is the FNV variant the lexer
-// hashes spellings with, so the expected values are what Scripts/eval_hash.py
+// hashes spellings with, so the expected values are what Scripts/gen.py eval-hash
 // prints for each spelling.
 
 import std::io

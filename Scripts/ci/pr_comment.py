@@ -1,7 +1,6 @@
-#!/usr/bin/env python3
 """Puts a CI run's result on its pull requests as one comment (ci.yml's summary job).
 
-    pr_comment.py --body FILE --failed BOOL (--pr N | --sha SHA)
+    ci.py pr-comment --body FILE --failed BOOL (--pr N | --sha SHA)
 
 The pull requests are N, or the open ones whose head is SHA (a push to a
 branch with a pull request). Each pull request carries at most one such
@@ -11,9 +10,9 @@ edits one that is there, so a pull request that never failed gets no comment.
 
 Environment: GITHUB_TOKEN (pull-requests: write), GITHUB_REPOSITORY.
 """
-import argparse, sys
+import argparse
 
-from gh_api import call, paged
+from ci.gh_api import call, paged
 
 MARKER = "<!-- kairo-ci-result -->"
 
@@ -45,7 +44,3 @@ def main():
         else:
             print(f"#{n}: passed, no earlier comment: none added")
     return 0
-
-
-if __name__ == "__main__":
-    sys.exit(main())

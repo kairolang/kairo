@@ -61,7 +61,7 @@ fn main() -> i32 {
 // --- lit wiring -----------------------------------------------------------
 // REQUIRES: shell, host-linux || host-darwin
 // RUN: rm -rf %t && mkdir -p %t
-// RUN: python3 %S/../../Scripts/sys_gen.py gen --out %t/sys
+// RUN: python3 %S/../../Scripts/gen.py sys gen --out %t/sys
 // RUN: %kairo --sys-dir %t/sys -DKAIRO_SYS_TEST %s -o %t/cores.exe
 // RUN: %t/cores.exe | %FileCheck %s
 // CHECK: table 0,2

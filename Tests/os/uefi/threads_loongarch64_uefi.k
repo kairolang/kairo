@@ -23,7 +23,7 @@
 // --- lit wiring -----------------------------------------------------------
 // REQUIRES: shell, sysroot-loongarch64-uefi
 // RUN: rm -rf %t.sys %t.d && mkdir -p %t.d
-// RUN: python3 %S/../../../Scripts/sys_gen.py gen --out %t.sys
+// RUN: python3 %S/../../../Scripts/gen.py sys gen --out %t.sys
 // RUN: %kairo --sys-dir %t.sys %S/../legacy/inputs/threads_program.k -DJOIN --target=loongarch64-unknown-uefi -o %t.d/join.efi
 // RUN: %if uefi-run-loongarch64 %{ %uefi_run loongarch64 %t.d/join.efi --until "done" | %FileCheck %s --check-prefix=JOIN %}
 // RUN: %kairo --sys-dir %t.sys %S/../legacy/inputs/threads_program.k -DTLS --target=loongarch64-unknown-uefi -o %t.d/tls.efi

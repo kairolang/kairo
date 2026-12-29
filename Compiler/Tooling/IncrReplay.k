@@ -39,7 +39,7 @@
 ///   <files> files, <errors> errors, <ms> ms`; on stderr a line
 ///   `== incr-replay step <n> <name>` and then the diagnostics exactly as a
 ///   run of `kairo --type-check-only` on the files as they then stand prints
-///   them. That equality is what Scripts/incr_replay_check.py checks, with
+///   them. That equality is what Scripts/fuzz.py replay checks, with
 ///   --incr-replay-dump's interface dumps, against a fresh process per step.
 ///   The exit status is 1 only when the script cannot be applied.
 ///   With --time-passes the timing report so far follows each step and
@@ -312,7 +312,7 @@ fn replay_apply(const line: string, touched: *[string], bufs: *ReplayBuffers) ->
 
 /// --incr-replay-two-tier: the first tier of an edit of `file`, at once.
 /// On stdout what it did; on stderr `== incr-replay fg <n> <file>` and the
-/// diagnostics `file` owns now, which Scripts/incr_replay_check.py
+/// diagnostics `file` owns now, which Scripts/fuzz.py replay
 /// compares with that file's part of the step's fresh run.
 fn replay_fg(live:       *LiveCheck,
              bufs:       *ReplayBuffers,

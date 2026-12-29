@@ -41,6 +41,6 @@ fn on_crash(msg: *const u8, len: usize, code: i32) -> ! {
 // RUN: od -An -v -tx1 %t.img | %FileCheck %s --check-prefix=VALUE
 // RUN: { %kairo %s -DBIG_BSS --target=i686-unknown-none-code16 --no-builtins --no-oslib --no-syslib --no-stdlib --no-crt --no-default-libs -fno-exceptions --image=flat -o %t.bss 2>&1 || true; } | %FileCheck %s --check-prefix=BSS
 // RUN: test ! -e %t.bss
-// RUN: python3 %S/../../../Scripts/sys_gen.py gen --out %t.sys
+// RUN: python3 %S/../../../Scripts/gen.py sys gen --out %t.sys
 // RUN: { %kairo --sys-dir %t.sys %S/../../sys/legacy_fs/inputs/fs_ops.k --target=i686-unknown-none-code16 -Oz --image=flat -o %t.big 2>&1 || true; } | %FileCheck %s --check-prefix=CODE
 // RUN: test ! -e %t.big

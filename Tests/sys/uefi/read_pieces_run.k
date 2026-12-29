@@ -21,7 +21,7 @@
 // --- lit wiring -----------------------------------------------------------
 // REQUIRES: shell, sysroot-x86_64-uefi
 // RUN: rm -rf %t.sys %t.efi %t.pair.efi
-// RUN: python3 %S/../../../Scripts/sys_gen.py gen --out %t.sys
+// RUN: python3 %S/../../../Scripts/gen.py sys gen --out %t.sys
 // RUN: %kairo --sys-dir %t.sys %S/../legacy/inputs/read_pieces.k --target=x86_64-unknown-uefi -o %t.efi
 // RUN: %kairo --sys-dir %t.sys %S/../legacy/inputs/read_pieces.k -DTHREADS --target=x86_64-unknown-uefi -o %t.pair.efi
 // RUN: %if uefi-run-x86_64 %{ %uefi_run x86_64 %t.efi --send "one> " 'hi\r' --send "three> " '0123456789\r' --send "back> " 'ab\x7fc\r' --send "two> " 'x\ry\r' --send "wide> " '\xe2\x82\xac\r' --send "raw> " '\x1b[A' --until "pieces done" | %FileCheck %s %}

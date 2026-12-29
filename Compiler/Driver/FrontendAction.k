@@ -6165,7 +6165,7 @@ pub class FrontendAction {
     /// --dump-import-uses: per TU, its written imports and every name the overlay
     /// answered, attributed to the import(s) that folded it, with the spelled
     /// use sites NameLookup logged (ImportUseLog). The input of
-    /// Scripts/import_lint.py, which turns wildcard imports into selective or
+    /// Scripts/check.py imports, which turns wildcard imports into selective or
     /// qualified ones and drops dead ones; it trusts this dump to be complete,
     /// so a name looked up with no spelled site is still listed (`implicit`).
     ///
@@ -6370,7 +6370,7 @@ pub class FrontendAction {
     }
 
     /// --dump-interface / --dump-deps (Compiler/Spec/IncrementalSema.md has
-    /// both formats and Scripts/incr_oracle.py reads them). Files are sorted
+    /// both formats and Scripts/fuzz.py incremental reads them). Files are sorted
     /// by module path and every list inside one is sorted, so two runs, two
     /// checkouts and two import orders write the same bytes; the only
     /// absolute path is the top-level `root` (the working directory), and a

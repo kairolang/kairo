@@ -10,7 +10,7 @@
 ///   archive primitive and is stored. A field a later stage writes (the
 ///   node files say which pass: "One writer: ...") is listed in the
 ///   function's DEBUG block, where the writer checks it is still unset.
-///   Scripts/check_ast_serializer.py holds this file to that: a field
+///   Scripts/check.py ast-serializer holds this file to that: a field
 ///   named in neither place fails it.
 ///
 ///   Part of the Kairo Project, under the Apache License v2.0 with the

@@ -1,6 +1,6 @@
 # Not a lit test: the two-tier script for this repository's own graph (entry
 # analyzer/driver/kals.k), run by hand with a release compiler:
-#   python3 Scripts/incr_replay_check.py --kairo <release kairo> --root . --entry analyzer/driver/kals.k \
+#   python3 Scripts/fuzz.py replay --kairo <release kairo> --root . --entry analyzer/driver/kals.k \
 #     --flags-file <the entry's args from kairo_compile.json, one a line> --flag=--incr-replay-in-place \
 #     --two-tier --overlay --restore --script <this file> --scratch <dir>
 step tuning

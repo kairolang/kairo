@@ -2857,7 +2857,7 @@ pub fn register_kairo_flags(cmd: *Command) {
         "dump-import-uses",
         "",
         "dump-import-uses",
-        "after sema, write each TU's imports and the names resolved through each one, with use sites, as JSON to this path (Scripts/import_lint.py)",
+        "after sema, write each TU's imports and the names resolved through each one, with use sites, as JSON to this path (Scripts/check.py imports)",
         "",
     )
 
@@ -2909,7 +2909,7 @@ pub fn register_kairo_flags(cmd: *Command) {
         "incr-replay",
         "",
         "incr-replay",
-        "type-check the entry, then apply the edits of this script one step at a time in the same process, printing each step's diagnostics (`step <name>`, `replace <file>:::<old>:::<new>`, `write <file>:::<text>`, `remove <file>`; Compiler/Spec/IncrementalSema.md#phase-4). Scripts/incr_replay_check.py compares every step with a clean run",
+        "type-check the entry, then apply the edits of this script one step at a time in the same process, printing each step's diagnostics (`step <name>`, `replace <file>:::<old>:::<new>`, `write <file>:::<text>`, `remove <file>`; Compiler/Spec/IncrementalSema.md#phase-4). Scripts/fuzz.py replay compares every step with a clean run",
         "",
     )
 

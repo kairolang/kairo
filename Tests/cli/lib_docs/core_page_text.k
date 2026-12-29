@@ -9,7 +9,7 @@ pub enum Ordering { Less, Equal, Greater }
 // RUN: rm -rf %t.d && mkdir -p %t.d/Lib/builtin/base
 // RUN: cp %s %t.d/Lib/builtin/base/cmp.k
 // RUN: cp %s %t.d/Lib/builtin/base/range.k
-// RUN: python3 %S/../../../Scripts/gen_lib_docs.py --lib %t.d/Lib --docs %t.d/docs
+// RUN: python3 %S/../../../Scripts/gen.py lib-docs --lib %t.d/Lib --docs %t.d/docs
 // RUN: %FileCheck %s --check-prefix=RANGE < %t.d/docs/library/core/ranges-ordering.mdx
 // RUN: %FileCheck %s --check-prefix=IFACE < %t.d/docs/library/core/interfaces.mdx
 // RANGE: title: "Ranges"

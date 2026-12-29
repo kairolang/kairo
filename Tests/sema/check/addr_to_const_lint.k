@@ -58,7 +58,7 @@ fn main() -> i32 {
 // RUN: { %kairo %s --type-check-only 2>&1 || true; } | %FileCheck %s --implicit-check-not="warning [SC310W]" --implicit-check-not="error ["
 // RUN: rm -rf %t && mkdir -p %t && cp %s %t/al.k
 // RUN: { %kairo %t/al.k --type-check-only 2>&1 || true; } > %t/diag.txt
-// RUN: python3 %S/../../../Scripts/apply_fixits.py --code SC310W --from %t/diag.txt 2>&1 | %FileCheck %s --check-prefix=APPLIED
+// RUN: python3 %S/../../../Scripts/check.py fixits --code SC310W --from %t/diag.txt 2>&1 | %FileCheck %s --check-prefix=APPLIED
 // RUN: { %kairo %t/al.k --type-check-only 2>&1 || true; } | %FileCheck %s --check-prefix=AFTER --allow-empty --implicit-check-not="warning [SC310W]"
 // RUN: %kairo %t/al.k -w -o %t/al.exe --cache-dir %t/c
 // RUN: %t/al.exe

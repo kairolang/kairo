@@ -1,6 +1,6 @@
 name: Label new issues
 
-# Labels a new issue from its text (Scripts/ci/label_issue.py): needs-triage,
+# Labels a new issue from its text (Scripts/ci.py label-issue): needs-triage,
 # platform:*, area:*, crash. The issue forms add their own labels first. Runs
 # from the default branch; the issue's text comes from the event and is only
 # matched, never run.
@@ -25,4 +25,4 @@ jobs:
       - name: Label the issue
         env:
           GITHUB_TOKEN: ${{ github.token }}
-        run: python3 Scripts/ci/label_issue.py
+        run: python3 Scripts/ci.py label-issue

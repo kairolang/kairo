@@ -16,11 +16,15 @@ on:
                 type: string
     push:
         paths:
-            - Scripts/check_manifest_urls.py
+            - Scripts/check.py
+            - Scripts/check/manifest_urls.py
+            - Scripts/common.py
             - .github/workflows/sysroot-manifest.yml
     pull_request:
         paths:
-            - Scripts/check_manifest_urls.py
+            - Scripts/check.py
+            - Scripts/check/manifest_urls.py
+            - Scripts/common.py
             - .github/workflows/sysroot-manifest.yml
 
 permissions:
@@ -42,4 +46,4 @@ jobs:
             - name: Check every manifest URL resolves
               env:
                   MANIFEST: ${{ inputs.manifest }}
-              run: python3 Scripts/check_manifest_urls.py ${MANIFEST:+"$MANIFEST"}
+              run: python3 Scripts/check.py manifest-urls ${MANIFEST:+"$MANIFEST"}

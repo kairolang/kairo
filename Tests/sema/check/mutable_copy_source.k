@@ -60,7 +60,7 @@ fn main() -> i32 {
 // RUN: { %kairo %s --type-check-only 2>&1 || true; } | %FileCheck %s --implicit-check-not="error ["
 // RUN: rm -rf %t && mkdir -p %t && cp %s %t/mc.k
 // RUN: { %kairo %t/mc.k --type-check-only 2>&1 || true; } > %t/diag.txt
-// RUN: python3 %S/../../../Scripts/apply_fixits.py --from %t/diag.txt 2>&1 | %FileCheck %s --check-prefix=APPLIED
+// RUN: python3 %S/../../../Scripts/check.py fixits --from %t/diag.txt 2>&1 | %FileCheck %s --check-prefix=APPLIED
 // RUN: %kairo %t/mc.k -o %t/mc.exe --cache-dir %t/c
 // RUN: %t/mc.exe
 //

@@ -1,13 +1,12 @@
-#!/usr/bin/env python3
 """Checks on a pull request for a maintainer's run of ci.yml.
 
 A workflow_dispatch run reports its own jobs on the commit it ran from, not on
 the pull request it tested, so the pull request would show none of them. This
 adds one check run per CI check to the pull request's head instead:
 
-    pr_checks.py start --sha SHA --checks JOB=NAME,...  prints {"JOB": [id, "NAME"], ...}
-    pr_checks.py finish --ids JSON --needs JSON --result RESULT [--summary FILE]
-    pr_checks.py note --sha SHA --check JOB=NAME --title TITLE [--summary FILE]
+    ci.py pr-checks start --sha SHA --checks JOB=NAME,...  prints {"JOB": [id, "NAME"], ...}
+    ci.py pr-checks finish --ids JSON --needs JSON --result RESULT [--summary FILE]
+    ci.py pr-checks note --sha SHA --check JOB=NAME --title TITLE [--summary FILE]
 
 JOB is a ci.yml job's id and NAME its `name:`; each check is called
 "<workflow> / NAME", as the run's own checks are. `start` opens each check as in
@@ -15,15 +14,15 @@ progress, linked to the run. `finish` closes each with the result of job JOB
 (NEEDS is the summary job's `needs` context); a reusable-workflow call's jobs
 are "NAME / Build <tool>" and "NAME / Test (shard i of n)", and its check's
 title counts the shards that passed. The summary job's check takes RESULT and
-the markdown in FILE (gate.py's) as its own. `note` adds one check, already
+the markdown in FILE (ci.py gate's) as its own. `note` adds one check, already
 passed: a run whose change selects no test.
 
 Environment: GITHUB_TOKEN (checks: write; actions: read for finish),
 GITHUB_REPOSITORY, GITHUB_RUN_ID, GITHUB_SERVER_URL, GITHUB_WORKFLOW.
 """
-import argparse, datetime, json, os, sys, urllib.error
+import argparse, datetime, json, os, urllib.error
 
-from gh_api import call, jobs as run_jobs
+from ci.gh_api import call, jobs as run_jobs
 
 # the summary job's id
 SUMMARY = "summary"
@@ -90,7 +89,7 @@ def finish(ids, needs, result, summary_file):
         else:
             (title, url), text = describe(name, r, jobs), ""
         if len(text) > OUTPUT_MAX:
-            text = text[:OUTPUT_MAX - 200] + f"\n\n(cut here; the whole summary is on the run: {run_url()})\n"
+            text = text[:OUTPUT_MAX - 200] + f"\n\n(cut; the rest: {run_url()})\n"
         try:
             call("PATCH", f"check-runs/{cid}", {
                 "status": "completed", "conclusion": CONCLUSION.get(r, "neutral"), "completed_at": now(),
@@ -134,7 +133,3 @@ def main():
         start(a.sha, pairs(a.checks))
         return 0
     return finish(json.loads(a.ids), json.loads(a.needs), a.result, a.summary)
-
-
-if __name__ == "__main__":
-    sys.exit(main())

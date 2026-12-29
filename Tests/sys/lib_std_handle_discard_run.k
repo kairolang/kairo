@@ -26,7 +26,7 @@ fn main() -> i32 {
 // --- lit wiring -----------------------------------------------------------
 // REQUIRES: shell, host-linux
 // RUN: rm -rf %t.sys %t.exe
-// RUN: python3 %S/../../Scripts/sys_gen.py gen --out %t.sys
+// RUN: python3 %S/../../Scripts/gen.py sys gen --out %t.sys
 // RUN: %kairo --sys-dir %t.sys %s -o %t.exe
 // RUN: env -u SYS_TEST_BAD %t.exe 1>&- 2>&-
 // RUN: env SYS_TEST_BAD=1 not --crash %t.exe 2>&1 | %FileCheck %s

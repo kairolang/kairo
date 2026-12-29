@@ -2,7 +2,7 @@
 # five hosts (x86_64 and aarch64 Linux, x86_64 and aarch64 Windows, arm64
 # macOS) and these nine ship kairo, kcc and kld all the same. Each job
 # downloads one archive, checks it against the release's SHA256SUMS, unpacks
-# it and runs Scripts/smoke_release.py --tier archive on it: the header check
+# it and runs Scripts/release.py smoke --tier archive on it: the header check
 # of every program in bin/, kairo --version, a Kairo hello with an f-string,
 # a C++ hello through kcc, and ksys validate on the host root.
 #
@@ -137,7 +137,7 @@ jobs:
           EMULATOR: ${{ matrix.emulator }}
           NO_RUN: ${{ matrix.route == 'header' && '--no-run' || '' }}
         run: |
-          python3 Scripts/smoke_release.py "$TREE" --tier archive --scratch "$RUNNER_TEMP/smoke" \
+          python3 Scripts/release.py smoke "$TREE" --tier archive --scratch "$RUNNER_TEMP/smoke" \
             --emulator "$EMULATOR" $NO_RUN
 
       # unverified: vmactions/freebsd-vm with arch aarch64 runs the VM under
@@ -155,7 +155,7 @@ jobs:
             set -eu
             tar -xJf "$ARCHIVE"
             rm -f "$ARCHIVE"
-            python3 Scripts/smoke_release.py "$TREE" --tier archive --scratch /tmp/smoke
+            python3 Scripts/release.py smoke "$TREE" --tier archive --scratch /tmp/smoke
 
       # unverified: vmactions/netbsd-vm, pkg_add's python311 and its
       # python3.11 name
@@ -171,7 +171,7 @@ jobs:
             set -eu
             tar -xJf "$ARCHIVE"
             rm -f "$ARCHIVE"
-            python3.11 Scripts/smoke_release.py "$TREE" --tier archive --scratch /tmp/smoke
+            python3.11 Scripts/release.py smoke "$TREE" --tier archive --scratch /tmp/smoke
 
       # The round trip of the installer and the uninstaller under Windows PowerShell 5.1, which
       # Windows ships: afterwards no file and no Path entry is left, and an entry that holds a

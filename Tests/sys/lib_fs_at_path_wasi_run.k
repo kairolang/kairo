@@ -5,6 +5,6 @@
 // --- lit wiring -----------------------------------------------------------
 // REQUIRES: shell, sysroot-wasm32-wasi
 // RUN: rm -rf %t.sys %t.dir %t.wasm && mkdir %t.dir
-// RUN: python3 %S/../../Scripts/sys_gen.py gen --out %t.sys
+// RUN: python3 %S/../../Scripts/gen.py sys gen --out %t.sys
 // RUN: %kairo --sys-dir %t.sys --target wasm32-wasi %S/lib_fs_at_path_run.k -o %t.wasm
 // RUN: sh -c 'command -v wasmtime >/dev/null || { echo "no wasmtime: run skipped"; exit 0; }; wasmtime run --dir %t.dir::/data %t.wasm'

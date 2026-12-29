@@ -7,7 +7,7 @@
 
 // REQUIRES: host-linux, host-x86_64, llvm-objdump
 // RUN: rm -rf %t && mkdir -p %t
-// RUN: python3 %S/../../../Scripts/sys_gen.py gen --out %t/sys
+// RUN: python3 %S/../../../Scripts/gen.py sys gen --out %t/sys
 // RUN: %kairo --sys-dir %t/sys -O2 --mcpu baseline --emit-scope=inputs -c %S/shape.k -o %t/shape.o
 // RUN: %kairo --sys-dir %t/sys -O2 --mcpu baseline --emit-scope=inputs -c --emit llvm-ir %S/shape.k -o %t/shape.ll
 // RUN: python3 %S/check_shape_tail.py %objdump %t/shape.o %t/shape.ll | %FileCheck %s

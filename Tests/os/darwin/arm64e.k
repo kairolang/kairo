@@ -10,7 +10,7 @@
 // REQUIRES: kcc, sysroot-arm64e-macosx
 // RUN: rm -rf %t && mkdir -p %t
 // RUN: echo '#include "darwin.hh"' | %kcc --target=arm64e-apple-macosx -x c++ -std=c++20 -fsyntax-only -I %S/../../../Lib/os/include -
-// RUN: python3 %S/../../../Scripts/os_gen.py oracle --family posix --target arm64e-apple-macosx --tmp %t --kairo %kairo_bin
-// RUN: python3 %S/../../../Scripts/os_gen.py oracle --family darwin --target arm64e-apple-macosx --tmp %t --kairo %kairo_bin
+// RUN: python3 %S/../../../Scripts/gen.py os oracle --family posix --target arm64e-apple-macosx --tmp %t --kairo %kairo_bin
+// RUN: python3 %S/../../../Scripts/gen.py os oracle --family darwin --target arm64e-apple-macosx --tmp %t --kairo %kairo_bin
 // RUN: %kairo %S/../../../Tests/os/posix/smoke.k --target arm64e-apple-macosx -c -o %t/posix.o
 // RUN: %kairo %S/smoke.k --target arm64e-apple-macosx -c -o %t/darwin.o

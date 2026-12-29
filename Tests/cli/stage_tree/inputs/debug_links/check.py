@@ -1,4 +1,4 @@
-"""Drives Scripts/stage_tree.py's bundling (bundle_tree) on small trees.
+"""Drives Scripts/llvm.py stage's bundling (bundle_tree) on small trees.
 
     check.py <Scripts dir> <scratch dir> <clang>
 
@@ -27,10 +27,10 @@ os.symlink("libkfake.so.1", llvm / "lib" / "libkfake.so")
 os.environ["KAIRO_LLVM_BUILD"] = str(llvm)
 os.environ.pop("KAIRO_TREE_OS", None)
 sys.path.insert(0, str(scripts))
-import stage_tree  # noqa: E402
+from llvm import stage  # noqa: E402
 
 logged = []
-stage_tree.log = lambda msg="": logged.append(msg)
+stage.log = lambda msg="": logged.append(msg)
 
 
 def tree(name):
@@ -44,7 +44,7 @@ def tree(name):
 
 def show(case, t, debug):
     logged.clear()
-    ok = stage_tree.bundle_tree(t, debug)
+    ok = stage.bundle_tree(t, debug)
     f = t / "lib" / "libkfake.so.1"
     if f.is_symlink():
         kind = "link " + os.readlink(f) + (" (to the build)" if f.resolve() == real.resolve() else " (ELSEWHERE)")

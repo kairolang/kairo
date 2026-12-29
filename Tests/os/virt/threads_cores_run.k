@@ -26,7 +26,7 @@
 // --- lit wiring -----------------------------------------------------------
 // REQUIRES: qemu-system-aarch64, qemu-system-riscv64, shell
 // RUN: rm -rf %t.sys %t.*.elf
-// RUN: python3 %S/../../../Scripts/sys_gen.py gen --out %t.sys
+// RUN: python3 %S/../../../Scripts/gen.py sys gen --out %t.sys
 // RUN: %kairo --sys-dir %t.sys %S/../uefi/inputs/threads_cores_program.k %S/../uefi/inputs/threads_cores.c -DSPREAD --target=aarch64-unknown-none-elf --image=virt -o %t.a64.spread.elf 2>&1 | %FileCheck %s --check-prefix=QUIET --allow-empty
 // RUN: python3 %S/inputs/qemu_virt.py aarch64 %t.a64.spread.elf --smp 1 --timeout 120 | %FileCheck %s --check-prefix=SPREAD1
 // RUN: python3 %S/inputs/qemu_virt.py aarch64 %t.a64.spread.elf --smp 2 --timeout 120 | %FileCheck %s --check-prefix=SPREAD2

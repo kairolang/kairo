@@ -9,7 +9,7 @@
 // --- lit wiring -----------------------------------------------------------
 // REQUIRES: shell, sysroot-loongarch64-uefi
 // RUN: rm -rf %t.sys %t.c.efi %t.f.efi
-// RUN: python3 %S/../../../Scripts/sys_gen.py gen --out %t.sys
+// RUN: python3 %S/../../../Scripts/gen.py sys gen --out %t.sys
 // RUN: %kairo --sys-dir %t.sys %S/inputs/threads_la_ebs.k %S/inputs/threads_la_trap.c -DCRASH --target=loongarch64-unknown-uefi -o %t.c.efi
 // RUN: %if uefi-run-loongarch64 %{ %uefi_run loongarch64 %t.c.efi --until "ExitBootServices" --timeout 60 | %FileCheck %s --check-prefix=CRASH %}
 // RUN: %kairo --sys-dir %t.sys %S/inputs/threads_la_ebs.k %S/inputs/threads_la_trap.c -DFAULT --target=loongarch64-unknown-uefi -o %t.f.efi

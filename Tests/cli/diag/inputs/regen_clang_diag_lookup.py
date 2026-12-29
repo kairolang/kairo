@@ -13,7 +13,7 @@ with tempfile.TemporaryDirectory() as d:
     d = Path(d)
     (d / "groups.txt").write_text("\n".join(groups) + "\n")
     (d / "m.toml").write_bytes(manifest.read_bytes())
-    subprocess.run([sys.executable, str(root / "Scripts/gen_clang_diag_table.py"),
+    subprocess.run([sys.executable, str(root / "Scripts/gen.py"), "clang-diag",
                     "--input", str(d / "groups.txt"), "--manifest", str(d / "m.toml"),
                     "--output", str(d / "Clang.diag.toml"), "--lookup-output", str(d / "Lookup.k")],
                    check=True, stdout=subprocess.DEVNULL)

@@ -8,6 +8,6 @@
 // --- lit wiring -----------------------------------------------------------
 // REQUIRES: shell
 // RUN: rm -rf %t.sys %t.elf
-// RUN: python3 %S/../../../Scripts/sys_gen.py gen --out %t.sys
+// RUN: python3 %S/../../../Scripts/gen.py sys gen --out %t.sys
 // RUN: %kairo --sys-dir %t.sys %S/inputs/threads_program.k -DJOIN --target=i686-unknown-none-code16 -Oz --linker-script=%S/inputs/elf16_own.ld -o %t.elf
 // RUN: od -An -tx1 -N5 %t.elf | %FileCheck %s --check-prefix=ELF32

@@ -3,7 +3,7 @@ whether each one matched and which flags its builtins ended up with.
 Usage: armv6_hf_fixup.py <Scripts dir>."""
 import sys
 sys.path.insert(0, sys.argv[1])
-import runtimes_template as rt
+from sysroot import runtimes_template as rt
 
 
 class Stub:

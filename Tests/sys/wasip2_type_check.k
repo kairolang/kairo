@@ -11,8 +11,8 @@ fn main() -> i32 {
 // --- lit wiring -----------------------------------------------------------
 // REQUIRES: shell, sysroot-wasm32-wasip2
 // RUN: rm -rf %t.sys %t.o
-// RUN: python3 %S/../../Scripts/sys_gen.py matrix | %FileCheck --check-prefix=MATRIX %s
-// RUN: python3 %S/../../Scripts/sys_gen.py gen --out %t.sys
+// RUN: python3 %S/../../Scripts/gen.py sys matrix | %FileCheck --check-prefix=MATRIX %s
+// RUN: python3 %S/../../Scripts/gen.py sys gen --out %t.sys
 // RUN: %kairo --type-check-only --sys-dir %t.sys --target wasm32-wasip2 %S/wasip2_lib/use_net.k 2>&1 | %FileCheck --allow-empty --check-prefix=CLEAN %s
 // RUN: %kairo --sys-dir %t.sys --target wasm32-wasip2 -c %S/wasip2_lib/echo.k -o %t.o 2>&1 | %FileCheck --allow-empty --check-prefix=CLEAN %s
 // RUN: test -s %t.o

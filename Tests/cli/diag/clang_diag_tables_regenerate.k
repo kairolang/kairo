@@ -1,4 +1,4 @@
-// Scripts/gen_clang_diag_table.py, run over the manifest's active groups,
+// Scripts/gen.py clang-diag, run over the manifest's active groups,
 // reproduces the checked-in Clang diagnostic table and lookup byte for byte
 // and leaves the manifest unchanged.
 

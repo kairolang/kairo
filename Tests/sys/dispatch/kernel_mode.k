@@ -10,7 +10,7 @@ fn main() -> i32 {
 // --- lit wiring -----------------------------------------------------------
 // REQUIRES: shell
 // RUN: rm -rf %t.sys
-// RUN: python3 %S/../../../Scripts/sys_gen.py gen --out %t.sys
+// RUN: python3 %S/../../../Scripts/gen.py sys gen --out %t.sys
 // RUN: %kairo --type-check-only --kernel-mode -A SC392 --sys-dir %t.sys --target x86_64-unknown-none-elf %S/lib/use_text.k 2>&1 | %FileCheck --allow-empty --check-prefix=CLEAN %s
 // RUN: %kairo --type-check-only --kernel-mode -A SC392 --sys-dir %t.sys --target i686-unknown-none-elf %S/lib/use_text.k 2>&1 | %FileCheck --allow-empty --check-prefix=CLEAN %s
 // RUN: %kairo --type-check-only --kernel-mode -A SC392 --sys-dir %t.sys --target i686-unknown-none-elf %S/lib/use_simd_only.k 2>&1 | %FileCheck --allow-empty --check-prefix=CLEAN %s

@@ -4,7 +4,7 @@
 Formats every staged `.k` file outside `Tests/` and stages the result, so a
 commit never carries unformatted source. Test files are left alone: many pin
 `line:col` positions, and their layout is part of what they test. Generated
-files are left alone too (source_checks.GENERATED).
+files are left alone too (Scripts/check/source.py's GENERATED).
 
 A file that also has UNSTAGED changes is not rewritten: formatting it and
 staging the result would pull those changes into the commit. If such a file
@@ -12,16 +12,16 @@ is not formatted, the commit stops and names it.
 
 A file kfmt refuses (it does not parse) is reported and committed as it is.
 
-Then Scripts/check_test_areas.py --staged: a new lit test, source file or
+Then `Scripts/check.py test-areas --staged`: a new lit test, source file or
 diagnostic code must be covered by Tests/areas.toml and Tests/areas.tsv. Last,
 no added line may name an absolute path into one machine (a home directory or a mount).
 
 First of all, every path .gitmodules names must stay a submodule in the index: a
 worktree links those paths to another checkout, and `git add -A` there stages the
 link in place of the submodule. A staged toolchain source may not gain a `: type`
-generic parameter (source_checks.py duck).
+generic parameter (`Scripts/check.py source duck`).
 
-The submodule, path and formatting rules are Scripts/source_checks.py's; CI runs
+The submodule, path and formatting rules are Scripts/check/source.py's; CI runs
 the same checks on every change.
 A staged Tests/areas.tsv is sorted first and the result staged, unless it
 also has unstaged changes; the check then stops an unsorted one.
@@ -35,17 +35,15 @@ checkout's for a linked worktree) that runs on this machine, else PATH.
 """
 import glob
 import os
-import platform
 import shutil
 import subprocess
 import sys
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-import source_checks  # noqa: E402
-
-
-def git(*args, check=True):
-    return subprocess.run(["git", *args], capture_output=True, text=True, check=check)
+SCRIPTS = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+CHECK = os.path.join(SCRIPTS, "check.py")
+sys.path.insert(0, SCRIPTS)
+from check import source  # noqa: E402
+from common import git, host_build, main_checkout  # noqa: E402
 
 
 def runs(exe):
@@ -54,15 +52,6 @@ def runs(exe):
         return subprocess.run([exe, "--help"], capture_output=True).returncode in (0, 1, 2)
     except OSError:
         return False
-
-
-def host_build(triple):
-    """A build/<triple> this machine runs natively: a cross build can still start (through
-    an emulator) and be days older than the host's, with older formatter bugs."""
-    arch = {"amd64": "x86_64", "arm64": "aarch64"}.get(platform.machine().lower(), platform.machine().lower())
-    word = {"linux": "linux", "darwin": "apple", "win32": "windows"}.get(sys.platform, sys.platform.rstrip("0123456789"))
-    parts = triple.split("-")
-    return {"arm64": "aarch64"}.get(parts[0], parts[0]) == arch and word in parts[1:]
 
 
 def find_kfmt(root):
@@ -74,8 +63,7 @@ def find_kfmt(root):
     exe = "kfmt.exe" if os.name == "nt" else "kfmt"
     # A linked worktree has no build of its own: look in the main checkout too. Only the
     # host's builds, newest first: the installed tree is replaced at each gate.
-    common = git("rev-parse", "--path-format=absolute", "--git-common-dir").stdout.strip()
-    for base in (root, os.path.dirname(common)):
+    for base in (root, main_checkout()):
         hits = glob.glob(os.path.join(base, "build", "*", "release", "bin", exe))
         hits = [h for h in hits if host_build(os.path.basename(os.path.dirname(os.path.dirname(os.path.dirname(h)))))]
         for hit in sorted(hits, key=os.path.getmtime, reverse=True):
@@ -97,9 +85,9 @@ def main():
     if os.environ.get("KAIRO_NO_FORMAT_HOOK"):
         return 0
 
-    root = git("rev-parse", "--show-toplevel").stdout.strip()
+    root = git("rev-parse", "--show-toplevel").strip()
     os.chdir(root)
-    files = source_checks.formattable(source_checks.staged())
+    files = source.formattable(source.staged())
     if not files:
         return 0
 
@@ -108,7 +96,7 @@ def main():
         print("pre-commit: kfmt not found (set KAIRO_KFMT); committing unformatted", file=sys.stderr)
         return 0
 
-    dirty = set(git("diff", "--name-only", "-z", "--", *files).stdout.split("\0")) - {""}
+    dirty = set(git("diff", "--name-only", "-z", "--", *files).split("\0")) - {""}
     clean = [f for f in files if f not in dirty]
 
     blocked = []
@@ -141,22 +129,19 @@ def main():
 
 def check_areas():
     # runs on every commit, formatting or not: the staged change must keep the area table whole
-    script = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "check_test_areas.py")
-    if not os.path.exists(script):
-        return 0
     tags = "Tests/areas.tsv"
-    staged = git("diff", "--cached", "--name-only", "--", tags).stdout.strip()
+    staged = git("diff", "--cached", "--name-only", "--", tags).strip()
     # same rule as kfmt above: never stage a file's unstaged changes along with the sort
-    if staged and not git("diff", "--name-only", "--", tags).stdout.strip():
-        subprocess.run([sys.executable, script, "--sort"], capture_output=True)
-        if git("diff", "--name-only", "--", tags).stdout.strip():
+    if staged and not git("diff", "--name-only", "--", tags).strip():
+        subprocess.run([sys.executable, CHECK, "test-areas", "--sort"], capture_output=True)
+        if git("diff", "--name-only", "--", tags).strip():
             git("add", "--", tags)
             print(f"pre-commit: sorted {tags}", file=sys.stderr)
-    return subprocess.run([sys.executable, script, "--staged"]).returncode
+    return subprocess.run([sys.executable, CHECK, "test-areas", "--staged"]).returncode
 
 
 def check_submodules():
-    bad = source_checks.submodule_problems()
+    bad = source.submodule_problems()
     if bad:
         print("pre-commit: these submodule paths are staged as something other than a submodule:", file=sys.stderr)
         for f in bad:
@@ -167,7 +152,7 @@ def check_submodules():
 
 
 def check_paths():
-    hits = source_checks.added_leaks(source_checks.diff_text(True, None))
+    hits = source.added_leaks(source.diff_text(True, None))
     if hits:
         print("pre-commit: these added lines name an absolute path into one machine:", file=sys.stderr)
         for path, n, hit in hits:
@@ -177,13 +162,12 @@ def check_paths():
 
 
 def check_duck():
-    out = subprocess.run([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "source_checks.py"),
-                          "duck", "--staged"], capture_output=True, text=True)
+    out = subprocess.run([sys.executable, CHECK, "source", "duck", "--staged"], capture_output=True, text=True)
     if out.returncode:
         print("pre-commit: " + out.stdout.strip(), file=sys.stderr)
     return out.returncode
 
 
 if __name__ == "__main__":
-    os.chdir(git("rev-parse", "--show-toplevel").stdout.strip())
+    os.chdir(git("rev-parse", "--show-toplevel").strip())
     sys.exit(check_submodules() or main() or check_areas() or check_paths() or check_duck())

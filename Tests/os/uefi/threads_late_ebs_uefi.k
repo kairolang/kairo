@@ -22,7 +22,7 @@
 // --- lit wiring -----------------------------------------------------------
 // REQUIRES: sysroot-x86_64-uefi, uefi-run-x86_64, shell
 // RUN: rm -rf %t.sys %t.efi %t.c.efi
-// RUN: python3 %S/../../../Scripts/sys_gen.py gen --out %t.sys
+// RUN: python3 %S/../../../Scripts/gen.py sys gen --out %t.sys
 // RUN: %kairo --sys-dir %t.sys %S/inputs/late_ebs_program.k %S/../legacy/inputs/threads_smp.c --target=x86_64-unknown-uefi -o %t.efi
 // RUN: %uefi_run x86_64 %t.efi '--qemu=-smp 1' --until "late: done" --timeout 90 | %FileCheck %s --check-prefix=C1
 // RUN: %uefi_run x86_64 %t.efi '--qemu=-smp 4' --until "late: done" --timeout 90 | %FileCheck %s --check-prefix=C4

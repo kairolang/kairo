@@ -5,11 +5,11 @@
 // for it (ForeignRegistry::adopt) and its instances are filled again; the
 // stand-in keeps the layout clang was given, so an edit that changes the
 // record's layout is a full check that says so. Every step equals a fresh
-// run (Scripts/incr_replay_check.py).
+// run (Scripts/fuzz.py replay)
 
 // REQUIRES: default-sysroot
 // RUN: rm -rf %t.d && mkdir -p %t.d/p && cp -r %S/inputs/cxx %t.d/p/s
-// RUN: python3 %S/../../../Scripts/incr_replay_check.py --kairo %kairo_bin --root %t.d/p --entry s/main.k --flag=-I --flag=s --flag=--threads=2 --flag=--incr-replay-in-place --script %S/inputs/cxx.replay --scratch %t.d/scratch | %FileCheck %s --implicit-check-not=DIFFERS
+// RUN: python3 %S/../../../Scripts/fuzz.py replay --kairo %kairo_bin --root %t.d/p --entry s/main.k --flag=-I --flag=s --flag=--threads=2 --flag=--incr-replay-in-place --script %S/inputs/cxx.replay --scratch %t.d/scratch | %FileCheck %s --implicit-check-not=DIFFERS
 
 // CHECK: step 1 entry_body: refresh (1 of {{[0-9]+}} files) {{.*}} ok
 // CHECK: step 2 imported_body: refresh (2 of {{[0-9]+}} files) {{.*}} ok

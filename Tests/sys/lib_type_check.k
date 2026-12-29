@@ -9,8 +9,8 @@ fn main() -> i32 {
 // --- lit wiring -----------------------------------------------------------
 // REQUIRES: shell, sysroot-x86_64-linux-musl, sysroot-x86_64-windows-gnu, sysroot-wasm32-wasi
 // RUN: rm -rf %t.sys
-// RUN: python3 %S/../../Scripts/sys_gen.py check | %FileCheck --check-prefix=STATIC %s
-// RUN: python3 %S/../../Scripts/sys_gen.py gen --out %t.sys
+// RUN: python3 %S/../../Scripts/gen.py sys check | %FileCheck --check-prefix=STATIC %s
+// RUN: python3 %S/../../Scripts/gen.py sys gen --out %t.sys
 // RUN: %kairo --type-check-only --sys-dir %t.sys --target x86_64-linux-musl %S/lib/use_base.k %S/lib/use_hosted.k 2>&1 | %FileCheck --allow-empty --check-prefix=CLEAN %s
 // RUN: %kairo --type-check-only --sys-dir %t.sys --target x86_64-windows-gnu %S/lib/use_base.k %S/lib/use_hosted.k 2>&1 | %FileCheck --allow-empty --check-prefix=CLEAN %s
 // RUN: %kairo --type-check-only --sys-dir %t.sys --target wasm32-wasi %S/lib/use_base.k 2>&1 | %FileCheck --allow-empty --check-prefix=CLEAN %s

@@ -19,7 +19,7 @@ fn main() -> i32 {
 
 // --- lit wiring ---
 // RUN: rm -rf %t.sys %t.exe
-// RUN: python3 %S/../../../Scripts/sys_gen.py gen --out %t.sys
+// RUN: python3 %S/../../../Scripts/gen.py sys gen --out %t.sys
 // RUN: %kairo --sys-dir %t.sys %s -o %t.exe 2>&1 | %FileCheck %s --check-prefix=QUIET --allow-empty
 // QUIET-NOT: {{.}}
 // RUN: %t.exe | %FileCheck %s

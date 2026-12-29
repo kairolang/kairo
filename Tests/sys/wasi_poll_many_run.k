@@ -98,7 +98,7 @@ fn main() -> i32 {
 // here links a threaded module.
 // REQUIRES: shell, sysroot-wasm32-wasi
 // RUN: rm -rf %t.sys %t.dir %t.wasm && mkdir %t.dir
-// RUN: python3 %S/../../Scripts/sys_gen.py gen --out %t.sys
+// RUN: python3 %S/../../Scripts/gen.py sys gen --out %t.sys
 // RUN: %kairo --sys-dir %t.sys --target wasm32-wasi %s -o %t.wasm
 // RUN: sh -c 'command -v wasmtime >/dev/null || { echo "no wasmtime: run skipped"; exit 0; }; sleep 3 | wasmtime run --dir %t.dir::/data %t.wasm | grep -q "wasi poll ok"'
 // RUN: %kairo --type-check-only --sys-dir %t.sys --target wasm32-wasi --mfeatures +atomics,+bulk-memory %s

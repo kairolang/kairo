@@ -35,7 +35,7 @@ pub fn <T> gone_either(x: T) requires T impl Copyable || T impl Drop
 
 // --- lit wiring -----------------------------------------------------------
 // RUN: rm -rf %t.d && mkdir -p %t.d/Lib/std && cp %s %t.d/Lib/std/io.k
-// RUN: python3 %S/../../../Scripts/gen_lib_docs.py --lib %t.d/Lib --docs %t.d/docs --allow-undocumented
+// RUN: python3 %S/../../../Scripts/gen.py lib-docs --lib %t.d/Lib --docs %t.d/docs --allow-undocumented
 // RUN: %FileCheck %s --implicit-check-not='## `extend' < %t.d/docs/library/std/io.mdx
 // CHECK: ## `Box`
 // CHECK: Implements `Marker` (`mark`), requires `T impl Copyable || T impl Drop`.

@@ -2,7 +2,7 @@
  *
  *   The x86 instructions os::arch::x86 binds, each a function in namespace
  *   os::arch::x86: the compiler's intrinsic headers spell them as macros or
- *   always_inline functions, which an import cannot call. Scripts/os_gen.py
+ *   always_inline functions, which an import cannot call. Scripts/gen.py os
  *   writes os::arch::x86 from this file: a function added here is a
  *   Kairo function after the next generation.
  *

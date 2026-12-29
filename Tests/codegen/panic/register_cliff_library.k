@@ -24,7 +24,7 @@ fn main() -> i32 {
 // --- lit wiring ---
 // REQUIRES: kcc
 // RUN: rm -rf %t.sys %t.d && mkdir -p %t.d/std
-// RUN: python3 %S/../../../Scripts/sys_gen.py gen --out %t.sys
+// RUN: python3 %S/../../../Scripts/gen.py sys gen --out %t.sys
 // RUN: { %kairo --sys-dir %t.sys %s --type-check-only 2>&1 || true; } | %FileCheck %s --check-prefix=OWN --implicit-check-not="remark [" --implicit-check-not="warning ["
 // OWN: register_cliff_library.k:9:4: remark [OPT002R]: 'Panic<Metadata, {{.*}}; its widest payload, 'Metadata', is
 //

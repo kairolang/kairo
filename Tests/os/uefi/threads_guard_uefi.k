@@ -15,7 +15,7 @@
 // --- lit wiring -----------------------------------------------------------
 // REQUIRES: sysroot-x86_64-uefi, uefi-run-x86_64, shell
 // RUN: rm -rf %t.sys %t.one.efi %t.ap.efi %t.pre.efi %t.preap.efi
-// RUN: python3 %S/../../../Scripts/sys_gen.py gen --out %t.sys
+// RUN: python3 %S/../../../Scripts/gen.py sys gen --out %t.sys
 // RUN: %kairo --sys-dir %t.sys %S/../legacy/inputs/guard_program.k %S/../legacy/inputs/threads_smp.c %S/inputs/canary_smp.c -DEBS --target=x86_64-unknown-uefi -o %t.one.efi
 // RUN: %uefi_run x86_64 %t.one.efi '--qemu=-smp 1' --until "thread 3" --timeout 90 | %FileCheck %s
 // RUN: %kairo --sys-dir %t.sys %S/../legacy/inputs/guard_program.k %S/../legacy/inputs/threads_smp.c %S/inputs/canary_smp.c -DEBS -DAP --target=x86_64-unknown-uefi -o %t.ap.efi

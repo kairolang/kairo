@@ -497,7 +497,7 @@ pub class SysSdk {
     /// floor from Toolchain::with_os_floor).
     ///
     /// `redistributable = false` (darwin) and `local_only` (msvc) are for
-    /// Scripts/package_release.py, which refuses to ship such a root; the
+    /// Scripts/release/package.py, which refuses to ship such a root; the
     /// compiler never reads them, as ksys keeps these roots in the local
     /// cache. `msvc_crt` documents the CRT for humans; nothing reads it
     /// (SysrootManifest.k).

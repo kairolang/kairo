@@ -7,7 +7,7 @@ fn main() -> i32 { return 0 }
 // --- lit wiring -----------------------------------------------------------
 // RUN: rm -rf %t && mkdir -p %t/res
 // RUN: python3 %S/inputs/ci_comment_base_failures.py %t
-// RUN: not python3 %S/../../../Scripts/ci/gate.py %t/res --base-failed %t/base.txt --failed %t/failed.txt | %FileCheck %s
+// RUN: not python3 %S/../../../Scripts/ci.py gate %t/res --base-failed %t/base.txt --failed %t/failed.txt | %FileCheck %s
 // RUN: %FileCheck %s --check-prefix=LIST --input-file=%t/failed.txt
 // CHECK: 3 tests failed, 1 of them on `release/9.9.x` too
 // CHECK: New failures

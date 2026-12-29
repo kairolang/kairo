@@ -46,7 +46,7 @@ fn main() -> i32 {
 // RUN: { %kairo %t/cp.k --type-check-only 2>&1 || true; } | %FileCheck %s --implicit-check-not="error ["
 // RUN: { %kairo %t/cp.k -o %t/cp.exe --cache-dir %t/c1 2>&1 || true; } > %t/diag.txt
 // RUN: %FileCheck %s --input-file=%t/diag.txt --implicit-check-not="error [" --implicit-check-not="in instantiation of"
-// RUN: python3 %S/../../../../Scripts/apply_fixits.py --notes --from %t/diag.txt 2>&1 | %FileCheck %s --check-prefix=APPLIED
+// RUN: python3 %S/../../../../Scripts/check.py fixits --notes --from %t/diag.txt 2>&1 | %FileCheck %s --check-prefix=APPLIED
 // RUN: %kairo %t/cp.k -o %t/fixed.exe --cache-dir %t/c2
 // RUN: %t/fixed.exe
 //

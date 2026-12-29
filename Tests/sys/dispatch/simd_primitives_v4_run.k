@@ -15,7 +15,7 @@ fn main() -> i32 {
 // RUN: rm -rf %t.src %t.sys %t.*.exe
 // RUN: cp -r %S/../../../Lib/sys %t.src
 // RUN: cp %S/lib/check_simd.k.in %t.src/
-// RUN: python3 %S/../../../Scripts/sys_gen.py --sys %t.src gen --out %t.sys
+// RUN: python3 %S/../../../Scripts/gen.py sys --sys %t.src gen --out %t.sys
 // RUN: %kairo -A SC031 --sys-dir %t.sys --target x86_64-linux-musl --mcpu=x86-64-v4 -O2 %s -o %t.v4.exe
 // RUN: %t.v4.exe | %FileCheck %s
 // CHECK: simd primitives: 0 failures

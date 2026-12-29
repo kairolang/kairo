@@ -18,7 +18,7 @@ Flag everything else: a deleted test, a deleted or loosened CHECK line, a regex 
 
 ## Every new test
 
-- Has its row in `Tests/areas.tsv` in the same commit: `<path under Tests/>`, a primary area, secondary areas, tab-separated. A new source file or diagnostic code needs an area in `Tests/areas.toml` that covers it. `Scripts/check_test_areas.py` enforces both, and CI fails without them.
+- Has its row in `Tests/areas.tsv` in the same commit: `<path under Tests/>`, a primary area, secondary areas, tab-separated. A new source file or diagnostic code needs an area in `Tests/areas.toml` that covers it. `Scripts/check.py test-areas` enforces both, and CI fails without them.
 - Fails before the change it covers and passes after it. The pull request says so.
 - Checks something. A test with no CHECK, no exit-code check and no `DIAG-NOT` checks nothing.
 - Covers the error path too: a diagnostic gets a case where it fires and one where valid code stays quiet.

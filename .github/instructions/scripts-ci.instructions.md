@@ -12,7 +12,7 @@ applyTo: "Scripts/**,build.py,.github/**,**/*.py"
 - `subprocess` gets an argument list. `shell=True` with interpolated text is a finding.
 - A script that reads a file it did not write treats it as untrusted: archives are unpacked into an empty directory and their member paths are checked against traversal.
 - A command-line flag added to `build.py` or a script has `--help` text and a default that keeps existing invocations working.
-- Scripts that CI, the pre-commit hook and developers all run (`Scripts/check_test_areas.py`, `Scripts/test_scope.py`) keep one behaviour for all of them; a CI-only branch inside them needs a reason.
+- Scripts that CI, the pre-commit hook and developers all run (`Scripts/check.py test-areas`, `Scripts/ci.py test-scope`) keep one behaviour for all of them; a CI-only branch inside them needs a reason.
 
 ## build.py
 
@@ -36,4 +36,4 @@ applyTo: "Scripts/**,build.py,.github/**,**/*.py"
 
 ## Test areas and labels
 
-`Tests/areas.toml` names the test areas, `Tests/areas.tsv` maps every test to them, and `.github/labels.toml` with `Scripts/ci/sync_labels.py` turns areas into labels. A change to one keeps the others consistent; `Scripts/check_test_areas.py` checks the tables and sorts `areas.tsv`.
+`Tests/areas.toml` names the test areas, `Tests/areas.tsv` maps every test to them, and `.github/labels.toml` with `Scripts/ci.py sync-labels` turns areas into labels. A change to one keeps the others consistent; `Scripts/check.py test-areas` checks the tables and sorts `areas.tsv`.

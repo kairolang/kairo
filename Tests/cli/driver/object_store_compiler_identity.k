@@ -18,4 +18,5 @@ fn main() -> i32 { return 0 }
 // CHECK: linked {{.*}}b
 // RUN: %t.d/b
 // RUN: python3 %S/inputs/object_store/store.py count '%t.d/store/kairo-cache-v*/*/objects' 2
-// RUN: rm -rf %t.d
+// Windows can still hold the program that just ran, and refuses to remove it
+// RUN: %if !system-windows %{ rm -rf %t.d %}

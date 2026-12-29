@@ -8,10 +8,10 @@
 // When a.k stops naming the instance the report moves to b.k, which was not
 // edited; when a.k names it again it moves back. Neither can be had by
 // re-checking a.k, so both are full checks that say so. Every step equals a
-// fresh run (Scripts/incr_replay_check.py).
+// fresh run (Scripts/fuzz.py replay)
 
 // RUN: rm -rf %t.d && mkdir -p %t.d/p && cp -r %S/inputs/live %t.d/p/s
-// RUN: python3 %S/../../../Scripts/incr_replay_check.py --kairo %kairo_bin --root %t.d/p --entry s/main.k --flag=-I --flag=s --flag=--threads=2 --flag=--incr-replay-in-place --script %S/inputs/live.replay --scratch %t.d/scratch | %FileCheck %s --implicit-check-not=DIFFERS
+// RUN: python3 %S/../../../Scripts/fuzz.py replay --kairo %kairo_bin --root %t.d/p --entry s/main.k --flag=-I --flag=s --flag=--threads=2 --flag=--incr-replay-in-place --script %S/inputs/live.replay --scratch %t.d/scratch | %FileCheck %s --implicit-check-not=DIFFERS
 
 // CHECK: step 1 a_body: refresh (2 of {{[0-9]+}} files) {{.*}} ok
 // CHECK: step 2 b_body: refresh (2 of {{[0-9]+}} files) {{.*}} ok

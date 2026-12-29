@@ -169,7 +169,7 @@ fn main() -> i32 {
 //
 // RUN: cd %t.d/word && %kairo m.k --emit llvm-ir -o m.ll
 // RUN: cd %t.d/plain && %kairo m.k --emit llvm-ir -o m.ll
-// RUN: diff %t.d/word/m.ll %t.d/plain/m.ll
+// RUN: diff -I DIFile %t.d/word/m.ll %t.d/plain/m.ll
 //
 // CHECK:      0 0 '' 0 0 0 0 '' 0 0
 // CHECK-NEXT: true true

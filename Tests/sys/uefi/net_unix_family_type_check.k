@@ -19,7 +19,7 @@ fn main() -> i32 {
 // --- lit wiring -----------------------------------------------------------
 // REQUIRES: shell, sysroot-x86_64-uefi, sysroot-wasm32-wasip2
 // RUN: rm -rf %t.sys
-// RUN: python3 %S/../../../Scripts/sys_gen.py gen --out %t.sys
+// RUN: python3 %S/../../../Scripts/gen.py sys gen --out %t.sys
 // RUN: %kairo --type-check-only --sys-dir %t.sys %s 2>&1 | %FileCheck --allow-empty --check-prefix=LINUX %s
 // RUN: { %kairo --type-check-only --sys-dir %t.sys --target wasm32-wasip2 %s || true; } 2>&1 | %FileCheck --check-prefix=WASI %s
 // RUN: { %kairo --type-check-only --sys-dir %t.sys --target x86_64-unknown-uefi %s || true; } 2>&1 | %FileCheck --check-prefix=UEFI %s
