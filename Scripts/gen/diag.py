@@ -1,22 +1,20 @@
 """
 Reads the *.diag.toml files and writes the diagnostic registry as Stage 1 Kairo:
 
-  --output       Compiler/Diagnostic/Registry.k: DiagID and the declarations of
-                 diag_meta / diag_explain / diag_from_string / Diag::<cat>. What every
-                 compiler file imports.
-  --full-output  the same declarations plus every body, as ONE module. build.py
-                 compiles it with the compiler doing the build into the registry object
-                 and puts its root first on the include path, so for that one compile it
-                 shadows the declarations-only file.
+  --output       Compiler/Diagnostic/Registry.k: DiagID, diag_meta, diag_explain,
+                 diag_from_string and Diag::<category>. What every compiler file imports.
+  --data-output  the tables those read, as one C file build.py compiles into every tool.
+                 Data, for the compile time: a `match` arm a code cost the build
+                 60,000 lines to type and to compile.
 
 Usage:
-    python3 Scripts/gen.py diag Compiler/Diagnostic/TableGen \
-        --output=Compiler/Diagnostic/Registry.k --full-output=build/registry/Compiler/Diagnostic/Registry.k
+    python3 Scripts/gen.py diag Compiler/Diagnostic/TableGen \\
+        --output=Compiler/Diagnostic/Registry.k --data-output=build/registry/registry_data.c
 
 DiagID values are compute_hash::<"CODE">() folded at generation time
 (Scripts/gen/eval_hash.py, the same function as Support/EvalHash.k), so the enum
 needs no compile-time evaluation. A file is rewritten only when its text changes, so an
-unchanged TOML set leaves build.py's registry stamp valid.
+unchanged TOML set recompiles nothing.
 """
 
 import sys, tomllib, textwrap, os, argparse
@@ -48,9 +46,9 @@ def parse_args():
     p = argparse.ArgumentParser()
     p.add_argument("folder")
     p.add_argument("--output", required=True,
-                   help="the declarations-only registry, Compiler/Diagnostic/Registry.k")
-    p.add_argument("--full-output",
-                   help="the declarations plus bodies, compiled by build.py into the registry object")
+                   help="the registry module, Compiler/Diagnostic/Registry.k")
+    p.add_argument("--data-output",
+                   help="the tables it reads, a C file build.py compiles into every tool")
     return p.parse_args()
 
 
@@ -148,7 +146,7 @@ def kairo_imports(uses):
     per line with a trailing comma and no `;` after the `}`; more than six
     short names are the grid form, column-aligned rows under the 80-column
     width. Only names the generated code uses: a wildcard would import a
-    module's whole surface into a 65k-line file for three of its names."""
+    module's whole surface into this file for three of its names."""
     width, indent, short = 80, 4, 24
     out = []
     for path in sorted(uses):
@@ -170,18 +168,14 @@ def kairo_imports(uses):
     return out
 
 
-def gen_decls(diags, extra_uses=None, ffi_imports=()):
-    """DiagID, then the declarations. Shared verbatim by both outputs, but for
-    the imports: the bodies name more (DiagCategory) and need the C++ header,
-    and an `ffi` import goes first (rule 5.3)."""
-    uses = {"Diagnostic::Meta": ["DiagMeta"], "Diagnostic::Severity": ["DiagSeverity"]}
-    for path, names in (extra_uses or {}).items():
-        uses.setdefault(path, []).extend(names)
+def gen_decls(diags):
+    """The imports (an `ffi` import goes first, rule 5.3), then DiagID."""
+    uses = {"Diagnostic::Category": ["DiagCategory"], "Diagnostic::Meta": ["DiagMeta"],
+            "Diagnostic::Severity": ["DiagSeverity"]}
     lines = []
     lines += license_header()
     lines += autogen_banner()
-    if ffi_imports:
-        lines += [*ffi_imports, ""]
+    lines += ['ffi "c++" import "Native/RegistryData.hh";', 'ffi "c++" import "Native/Types.hh";', ""]
     lines += kairo_imports(uses)
     lines += [
         "",
@@ -192,76 +186,75 @@ def gen_decls(diags, extra_uses=None, ffi_imports=()):
     ]
     for code, *_ in diags:
         lines.append(f"  {code} = {hashed(code)},")
-    lines += [
-        "}",
-        "",
-        "pub fn diag_meta(id: DiagID) -> DiagMeta;",
-        "pub fn diag_explain(id: DiagID) -> string;",
-        "pub fn diag_from_string(const code_str: string) -> DiagID;",
-        "",
-        "pub module Diag {",
-    ]
-    for prefix in CAT_MAP:
-        lines.append(f"  pub fn {prefix}(num: u32, sev: DiagSeverity) -> DiagID;")
     lines.append("}")
     return lines
 
 
-def escape(text, quote=True):
-    """A string-literal body. `'` needs no escape in a "..." literal; explain text
-    escapes it anyway (as Stage 0 did), brief/group text does not."""
-    if not quote:
-        return text.replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n")
-    return (text.replace("\\", "\\\\").replace('"', '\\"').replace("'", "\\'")
-            .replace("\n", "\\n").replace("\r", "\\r").replace("\t", "\\t")
-            .replace("\0", "\\0").replace("\x0b", "\\v").replace("\x1b", "\\e"))
-
-
 def gen_registry(diags):
-    return "\n".join(gen_decls(diags)) + "\n"
-
-
-def gen_full_registry(diags):
-    lines = gen_decls(diags, {"Diagnostic::Category": ["DiagCategory"]}, ['ffi "c++" import "Native/Types.hh";'])
-    lines += ["", "", "/// # Bodies", ""]
-
-    lines.append("pub fn diag_meta(id: DiagID) -> DiagMeta {")
-    lines.append("  match id {")
-    lines.append("    case DiagID::Invalid { return DiagMeta{}; }")
-    for code, cat, num, sev, brief, group, _ in diags:
-        lines += [
-            f"    case DiagID::{code} {{",
-            "      return DiagMeta{",
-            f'        brief: "{escape(brief, False)}",',
-            f'        group: "{escape(group, False)}",',
-            f"        number: {num},",
-            f"        hash: ({hashed(code)} as u32),",
-            f"        category: DiagCategory::{cat},",
-            f"        severity: DiagSeverity::{sev}",
-            "      };",
-            "    }",
-        ]
-    # A value no variant names (diag_from_string's hash of an unknown code; DiagID is
-    # @open) takes the default.
-    lines += ["    default { return DiagMeta{}; }", "  }", "  return DiagMeta{};", "}", ""]
-
-    lines.append("pub fn diag_explain(id: DiagID) -> string {")
-    lines.append("  match id {")
-    lines.append('    case DiagID::Invalid { return ""; }')
-    for code, _, _, _, _, _, explain in diags:
-        lines.append(f'    case DiagID::{code} {{ return "{escape(explain)}"; }}')
-    lines += ['    default { return ""; }', "  }", '  return "";', "}", ""]
-
-    # DiagID derives u32 and the hash is u64: a cast to an enum is only from its
-    # underlying type (SC127E), so narrow first.
-    #
-    # The hash is EvalHash.k's run-time compute_hash(*const string), written out rather
-    # than called: build.py links this object into EVERY tool, and kld /
-    # clang-diag-identity / katar never compile EvalHash.k, so a call left an undefined
-    # symbol. The object may reference nothing a tool's own graph does not define.
-    # Constants from gen.py eval-hash, the Python copy every variant's value comes from.
-    # Wrapping u64 arithmetic, as in EvalHash.k; an empty spelling is HASH_MAX there.
+    """DiagID and the bodies, which read the tables of gen_data through
+    Native/RegistryData.hh. Nothing here grows with a diagnostic's text."""
+    lines = gen_decls(diags)
+    cats, sevs = list(CAT_MAP.values()), list(SEV_MAP.values())
     lines += [
+        "",
+        "priv fn text_at(i: u32) -> string {",
+        "  const from: usize = kairo::registry::start(i) as usize;",
+        "  const to:   usize = kairo::registry::start(i + 1) as usize;",
+        "  unsafe { return string((kairo::registry::text() + from) as *const u8, to - from); }",
+        "}",
+        "",
+        "/// The row of `id`, or kairo::registry::count(): DiagID is @open, and the hash of an",
+        "/// unknown code (diag_from_string) names no variant.",
+        "priv fn row_of(id: DiagID) -> u32 {",
+        "  const key: u32 = id as u32;",
+        "  var lo: u32 = 0;",
+        "  var hi: u32 = kairo::registry::count();",
+        "  while lo < hi {",
+        "    const mid: u32 = lo + ((hi - lo) / 2);",
+        "    if kairo::registry::word(mid, 0) < key { lo = mid + 1; } else { hi = mid; }",
+        "  }",
+        "  if lo < kairo::registry::count() && kairo::registry::word(lo, 0) == key { return lo; }",
+        "  return kairo::registry::count();",
+        "}",
+        "",
+        "priv fn category_of(kind: u32) -> DiagCategory {",
+        "  match (kind >> 16) & 0xFF {",
+        *(f"    case {i} {{ return DiagCategory::{c}; }}" for i, c in enumerate(cats)),
+        '    default { kairo::std::ice_fail("a category the registry does not number"); }',
+        "  }",
+        "}",
+        "",
+        "priv fn severity_of(kind: u32) -> DiagSeverity {",
+        "  match kind >> 24 {",
+        *(f"    case {i} {{ return DiagSeverity::{s}; }}" for i, s in enumerate(sevs)),
+        '    default { kairo::std::ice_fail("a severity the registry does not number"); }',
+        "  }",
+        "}",
+        "",
+        "pub fn diag_meta(id: DiagID) -> DiagMeta {",
+        "  const at: u32 = row_of(id);",
+        "  if at == kairo::registry::count() { return DiagMeta{}; }",
+        "  const kind: u32 = kairo::registry::word(at, 1);",
+        "  return DiagMeta{",
+        "    brief: text_at(kairo::registry::word(at, 2)),",
+        "    group: text_at(kairo::registry::word(at, 3)),",
+        "    number: kind & 0xFFFF,",
+        "    hash: id as u32,",
+        "    category: category_of(kind),",
+        "    severity: severity_of(kind)",
+        "  };",
+        "}",
+        "",
+        "pub fn diag_explain(id: DiagID) -> string {",
+        "  const at: u32 = row_of(id);",
+        '  if at == kairo::registry::count() { return ""; }',
+        "  return text_at(kairo::registry::word(at, 4));",
+        "}",
+        "",
+        # DiagID derives u32 and the hash is u64: a cast to an enum is only from its
+        # underlying type (SC127E), so narrow first
+        "/// EvalHash.k's run-time compute_hash(*const string), written out: a tool that",
+        "/// links the registry need not compile EvalHash.k. An empty spelling is HASH_MAX there.",
         "pub fn diag_from_string(const code_str: string) -> DiagID {",
         "  const len: usize = code_str.size();",
         "  if len == 0 { return (0xFFFFFFFF as u32) as DiagID; }",
@@ -275,34 +268,61 @@ def gen_full_registry(diags):
         "  return (((h >> 32) ^ h) as u32) as DiagID;",
         "}",
         "",
+        "priv fn id_of(num: u32, cat: DiagCategory, sev: DiagSeverity) -> DiagID {",
+        "  for var i: u32 = 0; i < kairo::registry::count(); ++i {",
+        "    const kind: u32 = kairo::registry::word(i, 1);",
+        "    if (kind & 0xFFFF) == num && category_of(kind) == cat && severity_of(kind) == sev {",
+        "      return kairo::registry::word(i, 0) as DiagID;",
+        "    }",
+        "  }",
+        '  kairo::std::ice_fail("invalid diag number for this category and severity");',
+        "}",
+        "",
+        "pub module Diag {",
+        *(f"  pub fn {prefix}(num: u32, sev: DiagSeverity) -> DiagID {{ return id_of(num, DiagCategory::{cat}, sev); }}"
+          for prefix, cat in CAT_MAP.items()),
+        "}",
     ]
-
-    lines.append("pub module Diag {")
-    for prefix, cat in CAT_MAP.items():
-        lines.append(f"  pub fn {prefix}(num: u32, sev: DiagSeverity) -> DiagID {{")
-        lines.append("    match sev {")
-        for sev_name in SEV_MAP.values():
-            lines.append(f"      case DiagSeverity::{sev_name} {{")
-            lines.append("        match num {")
-            for code, c, n, s, _, _, _ in diags:
-                if c == cat and s == sev_name:
-                    lines.append(f"          case {n} {{ return DiagID::{code}; }}")
-            lines.append(f'          default {{ kairo::std::ice_fail("invalid diag number for {prefix} and severity {sev_name}"); }}')
-            lines.append("        }")
-            lines.append("      }")
-        lines.append('      default { kairo::std::ice_fail("invalid diag severity"); }')
-        lines.append("    }")
-        lines.append(f'    kairo::std::ice_fail("reached unreachable code in Diag::{prefix}");')
-        lines.append("    return DiagID::Invalid; // unreachable")
-        lines.append("  }")
-    lines.append("}")
     return "\n".join(lines) + "\n"
+
+
+def gen_data(diags):
+    """The tables, as C data (Native/RegistryData.hh says what each holds): every text once,
+    and a row of five words a code, sorted by DiagID for a binary search."""
+    texts = {}
+    index = lambda t: texts.setdefault(t, len(texts))
+    cats, sevs = list(CAT_MAP.values()), list(SEV_MAP.values())
+    rows = []
+    for code, cat, num, sev, brief, group, explain in diags:
+        assert num < 1 << 16, f"{code}: the number does not fit its 16 bits"
+        rows.append((compute_hash(code), num | cats.index(cat) << 16 | sevs.index(sev) << 24,
+                     index(brief), index(group), index(explain)))
+    rows.sort()
+    starts, at = [0], 0
+    for t in texts:
+        at += len(t.encode())
+        starts.append(at)
+    # Octal for every byte outside printable ASCII: C's `\x` has no length limit
+    quoted = lambda t: '"' + "".join(chr(b) if 32 <= b < 127 and b not in b'"\\?' else f"\\{b:03o}" for b in t.encode()) + '"'
+    return "\n".join([
+        "/* Written by Scripts/gen.py diag from Compiler/Diagnostic/TableGen. */",
+        f"const unsigned kairo_registry_count = {len(rows)};",
+        "const unsigned kairo_registry_rows[][5] = {",
+        *(f"  {{{', '.join(map(str, r))}}}," for r in rows),
+        "};",
+        "const unsigned kairo_registry_starts[] = {",
+        *("  " + ", ".join(map(str, starts[i:i + 16])) + "," for i in range(0, len(starts), 16)),
+        "};",
+        "const char kairo_registry_text[] =",
+        *(f"  {quoted(t)}" for t in texts),
+        "  ;",
+    ]) + "\n"
 
 
 def main():
     args = parse_args()
     diags, _ = load_diags(args.folder)
     write_if_changed(args.output, gen_registry(diags))
-    if args.full_output:
-        write_if_changed(args.full_output, gen_full_registry(diags))
+    if args.data_output:
+        write_if_changed(args.data_output, gen_data(diags))
 

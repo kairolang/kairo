@@ -1872,6 +1872,10 @@ pub class FlagTranslator {
     ///   -ffreestanding itself: it also makes __STDC_HOSTED__ 0, which
     ///   switches the C and C++ library headers a Kairo TU includes to their
     ///   freestanding halves.
+    /// - -f[no-]standalone-debug (and its -flimit-debug-info spelling): whether
+    ///   every unit describes each type it names in full, the default of
+    ///   Apple's targets, or leaves a class to the object that holds its
+    ///   constructor.
     /// - -mmcu: on AVR the probe's -target-cpu is the MCU, and without it
     ///   the driver warns that no microcontroller was named.
     ///
@@ -1890,7 +1894,11 @@ pub class FlagTranslator {
                 || w->starts_with("-fno-sanitize")
                 || w->starts_with("-fopenmp")
                 || w->starts_with("-fno-openmp")
-                || w->starts_with("-fno-builtin") {
+                || w->starts_with("-fno-builtin")
+                || *w == "-fstandalone-debug"
+                || *w == "-fno-standalone-debug"
+                || *w == "-flimit-debug-info"
+                || *w == "-fno-limit-debug-info" {
                 _fx_push(&o, *w)
             }
 

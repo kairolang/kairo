@@ -608,6 +608,7 @@ cli/codegen/source_date_epoch.k	cg.options	-
 cli/codegen/split_stack.k	cg.options	-
 cli/codegen/stack_clash.k	cg.options	-
 cli/codegen/stack_protector.k	cg.options	-
+cli/codegen/standalone_debug.k	cg.options	tools.kcc
 cli/codegen/target.k	drv.target	cg.options
 cli/codegen/thread_model.k	cg.options	drv.cli
 cli/codegen/trap_unreachable.k	cg.options	-
@@ -646,6 +647,7 @@ cli/diag/pretty_label_other_file.k	diag.rendering	interop.include-k,expr.control
 cli/diag/pretty_message_with_labeled_spans.k	diag.rendering	eval.constants,requires
 cli/diag/pretty_note_owns_label.k	diag.rendering	expr.control,eval.constants
 cli/diag/quiet.k	diag.rendering	resolve.names,cxx.names
+cli/diag/registry_tables.k	diag.registry	build.infra
 cli/diag/wall.k	drv.cli	diag.clang
 cli/diag/wall_help.k	drv.cli	diag.rendering
 cli/diag/warn_code.k	diag.rendering	drv.cli,cxx.names
@@ -817,6 +819,8 @@ cli/driver/object_store_isolation_a.k	drv.caches	drv.cli
 cli/driver/object_store_isolation_b.k	drv.caches	drv.cli
 cli/driver/object_store_kcc_shares.k	drv.caches	tools.kcc
 cli/driver/object_store_lru.k	drv.caches	-
+cli/driver/object_store_mapped_change.k	drv.caches	cxx.headers
+cli/driver/object_store_mapped_paths.k	drv.caches	dbg.info
 cli/driver/object_store_no_cache.k	drv.caches	drv.cli
 cli/driver/object_store_release_identity.k	drv.caches	-
 cli/driver/object_store_std_iter_key.k	drv.caches	lib.iter,iface.assoc-types
@@ -3137,8 +3141,10 @@ codegen/member_requires_assign.k	life.special-members	requires,generics.instanti
 codegen/member_requires_not_instantiated.k	requires	generics.instantiation,eval.if,iface.conformance
 codegen/member_template_of_class_template.k	generics.instantiation	cg.plan,cxx.templates
 codegen/method_name_byte.k	types.cycles	ptr.kinds,diag.registry
+codegen/mono_bodies/main.k	cg.plan	generics.instantiation
 codegen/mono_reached/main.k	cg.plan	generics.instantiation
 codegen/mono_reached/swapped.k	cg.plan	generics.instantiation,mod.import-forms
+codegen/mono_reached/unoptimized.k	cg.plan	generics.instantiation
 codegen/move_assign_named.k	life.special-members	move.check,move.copy
 codegen/move_imported_container.k	move.copy	cxx.std-containers,cxx.args
 codegen/move_into_rref.k	cxx.args	move.check,cxx.calls

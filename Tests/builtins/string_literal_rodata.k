@@ -50,9 +50,7 @@ fn main() -> i32 {
 // IR-NEXT: decltype(sizeof(0)) cp;
 // IR-NEXT: unsigned char b[N];
 // IR:      inline constexpr::__kairo_slit_t<7> __kairo_slit_6_{{[0-9a-f]+}} = {
-// IR-NEXT: 5, {
-// IR-NEXT: 104, 195, 169, 108, 108, 111, 0
+// IR-NEXT: 5, "h\303\251llo"
 // IR:      inline constexpr::__kairo_slit_t<1> __kairo_slit_0_{{[0-9a-f]+}} = {
-// IR-NEXT: 0, {
-// IR-NEXT: 0
+// IR-NEXT: 0, ""
 // IR:      string( ::__kairo_slit_6_{{[0-9a-f]+}}.b, 6, 5)

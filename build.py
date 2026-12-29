@@ -7,13 +7,18 @@ Kairo source, and a released compiler (the seed) builds it.
     python3 build.py --release kairo kcc   # seed -> staging -> release (the gate)
     python3 build.py --debug kairo kcc     # debug profile (the edit/test loop)
 
-    Source              Output                                Registry object
-    the repo            build/<triple>/<mode>                 compiled here from build/registry, which
+    Source              Output                                Diagnostic registry
+    the repo            build/<triple>/<mode>                 <out>/gen/registry_data.c, which
                                                               gen.py diag writes on every build
 
     python3 build.py --print-jobs          # show the clang jobs and the link, build nothing
 
 kbld (Extras/BuildTool) does not build this tree.
+
+DEBUGGING a dev build: the sources are named from the tree's root (./Compiler/...), so
+start the debugger there. From another directory, name the root first:
+    gdb  : set substitute-path . <root>
+    lldb : settings set target.source-map . <root>
 
 TOOLCHAIN LINKAGE INVARIANT, do not violate:
   Linux/macOS : shared (libLLVM.so / .dylib), one copy in lib/, thin bins.
@@ -46,9 +51,6 @@ except ImportError:
 
 ROOT = Path(__file__).resolve().parent
 EXE = ".exe" if os.name == "nt" else ""
-# The full registry source (declarations + bodies, one module), written by gen.py diag on
-# every build from Compiler/Diagnostic/TableGen; never committed.
-REGISTRY_DIR = ROOT / "build" / "registry"
 # Compiler/ and Linker/ are Kairo source that a released compiler builds; kbld does not
 # build them.
 REPO_SELFHOSTED = True
@@ -415,6 +417,13 @@ WINDOWS_SYSTEM_LIBS = ["version", "advapi32", "shell32", "ole32", "uuid", "ntdll
 LLD_LIBS = ["lldCommon", "lldELF", "lldCOFF", "lldMinGW", "lldMachO", "lldWasm"]
 
 
+# -fno-standalone-debug: with -g, Apple's default describes every type a unit names in
+# full, in each of 600 units, which doubles the cost of a debug unit. Every object here is
+# linked with the one that holds the type, so one description does.
+CLANG_WORDS = ["--cxx-flags=-Wno-parentheses-equality", "--cxx-flags=-Werror=return-type",
+               "--cxx-flags=-fno-standalone-debug"]
+
+
 def llvm_args(llvm_src: Path, llvm_build: Path, out_lib: Path, os_: str) -> list:
     if not (llvm_build / "include").is_dir():
         die(f"vendored LLVM not found at {llvm_build}. The patched llvm-project fork is "
@@ -425,7 +434,7 @@ def llvm_args(llvm_src: Path, llvm_build: Path, out_lib: Path, os_: str) -> list
                 llvm_src / "clang" / "include", llvm_build / "tools" / "clang" / "include"):
         a += ["--cxx-include", str(inc)]
     a += ["-L", str(llvm_build / "lib"), "-L", str(out_lib)]
-    a += ["--cxx-flags=-Wno-parentheses-equality", "--cxx-flags=-Werror=return-type"]
+    a += CLANG_WORDS
     for l in LLD_LIBS:
         a += ["-l", l]
     if os_ == "windows":
@@ -479,9 +488,8 @@ def target_exe(target) -> str:
 
 
 def llvm_include_args(llvm_src: Path, llvm_build: Path) -> list:
-    """The fork's headers. The registry needs them too (Native/Types.hh includes
-    llvm/ADT/StringRef.h): without them a native build silently found the HOST's
-    /usr/include/llvm (another LLVM version), and a cross build found none."""
+    """The fork's headers. Without them a native build silently finds the HOST's
+    /usr/include/llvm (another LLVM version), and a cross build finds none."""
     a = []
     for inc in (llvm_build / "include", llvm_src / "llvm" / "include", llvm_src / "lld" / "include",
                 llvm_src / "clang" / "include", llvm_build / "tools" / "clang" / "include"):
@@ -547,7 +555,7 @@ def cross_llvm_args(llvm_src: Path, target: str) -> list:
                 llvm_src / "clang" / "include", llvm_build / "tools" / "clang" / "include"):
         a += ["--cxx-include", str(inc)]
     a += ["-L", str(llvm_build / "lib"), "-L", str(deps / "lib")]
-    a += ["--cxx-flags=-Wno-parentheses-equality", "--cxx-flags=-Werror=return-type"]
+    a += CLANG_WORDS
     for d in ("CLANG_BUILD_STATIC", "LLVM_BUILD_STATIC"):
         a += ["--cxx-define", d]
     for l in LLD_LIBS:
@@ -715,17 +723,16 @@ def run_streaming(argv: list, cwd: Path = ROOT, env=None) -> None:
         die(f"command failed ({r.returncode}): {' '.join(map(str, argv))}")
 
 
-def gen_registry(src: Path) -> Path:
-    """gen.py diag: Compiler/Diagnostic/Registry.k (declarations; only when the source tree
-    IS the repo) and build/registry/Compiler/Diagnostic/Registry.k (declarations + bodies),
-    both Stage 1, both rewritten only when their text changes. ~0.3 s."""
-    reg_k = REGISTRY_DIR / "Compiler" / "Diagnostic" / "Registry.k"
-    decl = (src / "Compiler" / "Diagnostic" / "Registry.k") if src == ROOT \
-        else (REGISTRY_DIR / "Unused" / "Registry.k")
+def gen_registry(src: Path, gen_dir: Path) -> Path:
+    """gen.py diag: Compiler/Diagnostic/Registry.k (only when the source tree IS the repo) and
+    the tables it reads, a C file under the build's own output, which is returned. Both are
+    rewritten only when their text changes. ~0.3 s."""
+    data = gen_dir / "registry_data.c"
+    module = (src / "Compiler" if src == ROOT else gen_dir / "unused") / "Diagnostic" / "Registry.k"
     run_or_die([sys.executable, str(ROOT / "Scripts" / "gen.py"), "diag",
                 str(src / "Compiler" / "Diagnostic" / "TableGen"),
-                f"--output={decl}", f"--full-output={reg_k}"])
-    return reg_k
+                f"--output={module}", f"--data-output={data}"])
+    return data
 
 
 def postbuild(tree: Path, mode: str, triple: str, llvm_build: Path = None, target: str = None,
@@ -747,44 +754,6 @@ def postbuild(tree: Path, mode: str, triple: str, llvm_build: Path = None, targe
         env["KAIRO_TREE_OS"] = {"linux": "Linux", "windows": "Windows", "macos": "Darwin",
                                 "freebsd": "FreeBSD", "netbsd": "NetBSD"}[CROSS[target][0]]
     run_or_die([sys.executable, str(ROOT / "Scripts" / "llvm.py"), "stage", str(tree)], env=env)
-
-
-def selfhost_registry(kairo: Path, src: Path, out: Path, prog, extra: list = [], cache_root: Path = None) -> Path:
-    """The diagnostic registry for a self-host tree, compiled by the compiler doing the
-    build. Its source, build/registry/Compiler/Diagnostic/Registry.k (gen.py diag),
-    is the declarations plus the bodies as ONE module; its root goes first so it shadows the tree's
-    declarations-only Registry.k for this compile only. Rebuilt only when the source or
-    the compiler changed (the file is 65k lines). Later: back to a normal import after the
-    optimisation pass."""
-    reg_k = gen_registry(src)
-    obj_dir = (cache_root or (out / "obj")) / "registry"
-    obj_dir.mkdir(parents=True, exist_ok=True)
-    obj = obj_dir / "registry.o"
-    argv = [str(kairo), str(reg_k), "-c", "--emit-scope=inputs", "-w", "-o", str(obj),
-            "-I", str(REGISTRY_DIR / "Compiler"), "-I", str(src / "Compiler"), "-I", str(src / "Linker"),
-            "--cache-dir", str(cache_root / "tu" if cache_root else obj_dir / "cache"), *extra]
-    st = kairo.stat()
-    # Plus the modules it imports: an inline body among them (EvalHash's compute_hash)
-    # is compiled INTO registry.o, so an edit there must rebuild it.
-    deps = b""
-    # The module path of each import: `A::B::*;`, `A::B::name;` or `A::B::{` (gen.py diag
-    # names what it uses, rules 5.1-5.2 of Extras/Formatter/README).
-    for m in re.findall(r"^import ([A-Za-z_][A-Za-z0-9_:]*)::(?:\*|\{|[A-Za-z_][A-Za-z0-9_]*;)", reg_k.read_text(), re.M):
-        f = src / "Compiler" / (m.replace("::", "/") + ".k")
-        deps += f.read_bytes() if f.exists() else m.encode()
-    key = hashlib.sha256(reg_k.read_bytes() + deps
-                         + repr((str(kairo), st.st_size, st.st_mtime_ns, argv)).encode()).hexdigest()
-    stamp = obj_dir / "registry.stamp"
-    if obj.exists() and stamp.exists() and stamp.read_text().strip() == key:
-        prog.log(f"registry: up to date ({obj})")
-        return obj
-    stamp.unlink(missing_ok=True)
-    rc, secs = prog.run("registry", argv, obj_dir / "registry.log", expect=None)
-    if rc != 0 or not obj.exists():
-        prog.fail(obj_dir / "registry.log")
-        die(f"the registry did not compile (rc {rc}); see {obj_dir / 'registry.log'}")
-    stamp.write_text(key)
-    return obj
 
 
 def _llvm_identity(lib_dir: Path) -> str:
@@ -1386,6 +1355,11 @@ def path_map_args(src: Path, out: Path, toolchain: Path = None, lib_dir=None) ->
     maps go to --cxx-flags for the C/C++ inputs (the *_meta.cpp)."""
     maps = [(ROOT, "/kairo-root"), (src, "/kairo-src"), (toolchain, "/kairo-toolchain"),
             (Path(lib_dir).resolve() if lib_dir else None, "/kairo-lib"), (out, "/kairo-out")]
+    return map_words(maps)
+
+
+def map_words(maps: list) -> list:
+    """The words of the path maps `maps`, (directory, name) each."""
     a = []
     for old, new in maps:
         if old is None:   # no --lib-dir; native_object: no output tree or toolchain to map
@@ -1415,11 +1389,14 @@ def reproducible_args(os_: str, epoch: int, src: Path, out: Path, toolchain: Pat
 def output_args(kind: str, repro: bool, os_: str, epoch, src: Path, out: Path, toolchain: Path = None,
                 lib_dir=None) -> list:
     """What a build adds for its output's sake: everything --reproducible needs, else the
-    path maps alone for a version kind that ships (rc, release). A dev build keeps real
-    paths, so a debugger finds the sources."""
+    path maps alone for a version kind that ships (rc, release). A dev build names its
+    sources from the tree's root: two checkouts then share the objects of one store, and a
+    debugger started in the root finds the sources."""
     if repro:
         return reproducible_args(os_, epoch, src, out, toolchain, lib_dir)
-    return path_map_args(src, out, toolchain, lib_dir) if kind != "dev" else []
+    if kind == "dev":
+        return map_words([(src, ".")])
+    return path_map_args(src, out, toolchain, lib_dir)
 
 
 # --- main ------------------------------------------------------------------------
@@ -1760,10 +1737,6 @@ def main() -> int:
                     help="print each tool's exact kairo command line (shell-quoted, after any pre-build steps it "
                          "depends on) and stop before compiling it")
     ap.add_argument("--no-prebuild", action="store_true", help="skip llvm.py host (gen.py diag always runs: ~0.3 s, writes only on change)")
-    ap.add_argument("--registry-object", metavar="PATH",
-                    help="link this diagnostic-registry object instead of build/.kbld/registry.o (implies "
-                         "--no-prebuild). A self-host build passes a registry compiled by the compiler under test: "
-                         "the prebuilt one is Stage 0's, with Stage 0 symbol names")
     ap.add_argument("--no-postbuild", action="store_true", help="skip llvm.py stage")
     ap.add_argument("--reproducible", action=argparse.BooleanOptionalAction, default=None,
                     help="output depends only on (source tree, compiler, flags): fixed epoch and version date, "
@@ -1776,7 +1749,7 @@ def main() -> int:
                     help="--reproducible: the epoch to embed (default $SOURCE_DATE_EPOCH, else the source tree's HEAD commit time)")
     ap.add_argument("--explain-gaps", action="store_true", help="list the clang flags the compiler cannot pass to its own codegen yet, and exit")
     ap.add_argument("--cache-dir", metavar="DIR",
-                    help="the build's PERMANENT object cache (tu/, shared by every target, plus registry/); default "
+                    help="the build's PERMANENT object cache (tu/, shared by every target); default "
                          "<out>/obj. The pipeline passes build/<triple>/cache/<stage>; kairo reuses the objects "
                          "of unchanged TUs from it (incremental compilation, phase 1)")
     ap.add_argument("--no-path", action="store_true", help="release pipeline: leave the toolchain on PATH alone")
@@ -1823,7 +1796,7 @@ def main() -> int:
     # only the TUs kairo's graph does not hold and reuses the rest. The link inputs are
     # shared too: they are rewritten from the store whenever their own record names
     # another key, and each run links its own object list, never a glob of this dir.
-    # Per-tool scratch stays apart: logs under <out>/logs, the registry under registry/.
+    # Per-tool scratch stays apart: logs under <out>/logs
     tu_cache = cache_root / "tu"
     # Reproducible remaps every source path in the debug info to /kairo-root, /kairo-src,
     # /kairo-toolchain, /kairo-out (so two builds are bit-identical), and then a debugger cannot find the
@@ -1844,7 +1817,6 @@ def main() -> int:
 
     llvm_build = ROOT / "build" / "llvm"
     llvm_src = ROOT / "Lib" / "llvm-runtimes"
-    kbld_dir = ROOT / "build" / ".kbld"
     # The host LLVM (build/llvm) is older than the fork's sources once the fork moves on,
     # and its generated headers then lack what the sources use (cc1as_main.cpp:
     # OPT_reloc_section_sym). Only a cross LLVM is rebuilt at the pinned fork commit.
@@ -1885,17 +1857,13 @@ def main() -> int:
                                    a.stale_llvm, sys.stdin.isatty())
         if choice == "rebuild" and not _rebuild_cross_llvm(a.target, kairo):
             return 1
-    prog = Progress(1 + (0 if a.registry_object else 1) + len(a.targets) + (1 if staged else 0))
+    prog = Progress(2 + len(a.targets) + (1 if staged else 0))
     prog.log(f"{stage} {mode_name}, host {triple}" + (f", target {a.target} (static, cross LLVM)" if a.target else ""))
     prog.log(f"  compiler {kairo}")
     prog.log(f"  source   {src}" + ("  (self-hosted repo)" if (selfhost and src == ROOT) else ""))
     prog.log(f"  out      {out}")
     prog.next("prebuild")
-    reg_o = Path(a.registry_object).resolve() if a.registry_object else kbld_dir / "registry.o"
-    if a.registry_object:
-        if not reg_o.exists():
-            die(f"--registry-object {reg_o} does not exist")
-    elif selfhost:
+    if selfhost:
         # Never gen.py diag into build/.kbld here (that object is Stage 0's, and the
         # repo's kbld build links it); only the LLVM stamp check.
         if not a.no_prebuild and not (a.print_jobs or a.print_command or a.emit_compile_json) and not a.target:
@@ -1903,25 +1871,18 @@ def main() -> int:
             run_streaming([sys.executable, str(ROOT / "Scripts" / "llvm.py"), "host"],
                           env=dict(os.environ, KBLD_OUT_LIB=str(out_lib), KBLD_SEED=str(kairo))
                           if host_os() == "macos" else None)
-        prog.next("registry (gen.py diag -> build/registry, Diagnostic::Registry)")
-        reg_extra = llvm_include_args(llvm_src, cross_dir(a.target) / "llvm" if a.target else llvm_build)
-        reg_extra.append("-fduck-generics")  # internal; the compiler tree's own build (see `common`)
-        reg_extra += tree_visibility_args(kairo)  # internal; see tree_visibility_args
-        reg_extra += tree_library_args(src, kairo, a.lib_dir)
-        if a.target:
-            reg_extra += ["--target", a.target, *floor_args(CROSS[a.target][1])]
-        else:
-            reg_extra += host_cpu_args(kairo)
-        reg_extra += output_args(a.version_kind, repro, os_, epoch, src, out, toolchain, a.lib_dir)
-        reg_o = selfhost_registry(kairo, src, out, prog, reg_extra, cache_root)
+        prog.next("registry (gen.py diag -> Diagnostic::Registry and its tables)")
+        registry_data = gen_registry(src, gen_dir)
     else:
-        die("this tree is not self-hosted (no .selfhosted marker): Stage 0 sources need kbld and "
-            "a Stage 0 registry.o, which gen.py diag no longer makes")
+        die("this tree is not self-hosted (no .selfhosted marker): Stage 0 sources need kbld")
 
     if a.target:
         common = cross_llvm_args(llvm_src, a.target) + profile_args(debug, a.sanitize_ub)
     else:
         common = llvm_args(llvm_src, llvm_build, out_lib, os_) + platform_args(os_) + profile_args(debug, a.sanitize_ub, os_)
+    if (CROSS[a.target][0] if a.target else os_) == "macos":
+        # dyld looks up every weak definition an executable exports, 80 ms at each start of a tool
+        common.append("--ld-flags=-no_exported_symbols")
     # --native: link against this machine's C library, headers and
     # libraries. The vendored LLVM was built against the host glibc (2.38 / 2.44 symbol
     # versions), above the bundled sysroot's 2.31 floor, so a sysroot link warns L001W
@@ -2027,7 +1988,7 @@ def main() -> int:
             cc1as = native_object(kairo, cc1as, nargs, nargs, llvm_lib,
                                   ROOT / "build" / ".native-objs" / tree_triple, prog,
                                   cache_root / "native")
-        argv = [str(kairo), str(src / entry), str(meta), str(reg_o), str(cc1as), str(win32), str(unmapped_fs),
+        argv = [str(kairo), str(src / entry), str(meta), str(registry_data), str(cc1as), str(win32), str(unmapped_fs),
                 "-o", str(out / "bin" / f"{t}{target_exe(a.target)}"), *roots,
                 # The version is in the meta object (write_meta), not a define on every
                 # TU: the tools share one object cache (below), and a per-tool define is

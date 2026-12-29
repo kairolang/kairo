@@ -18,6 +18,10 @@
 ///--------------------------------------------------------------------------///
 ////////////////////////////////////////////////////////////////////////////////
 
+ffi "c++" import "Native/RegistryData.hh";
+ffi "c++" import "Native/Types.hh";
+
+import Diagnostic::Category::DiagCategory;
 import Diagnostic::Meta::DiagMeta;
 import Diagnostic::Severity::DiagSeverity;
 
@@ -5661,20 +5665,112 @@ import Diagnostic::Severity::DiagSeverity;
   U039N = 645641085 /* "U039N" */,
 }
 
-pub fn diag_meta(id: DiagID) -> DiagMeta;
-pub fn diag_explain(id: DiagID) -> string;
-pub fn diag_from_string(const code_str: string) -> DiagID;
+priv fn text_at(i: u32) -> string {
+  const from: usize = kairo::registry::start(i) as usize;
+  const to:   usize = kairo::registry::start(i + 1) as usize;
+  unsafe { return string((kairo::registry::text() + from) as *const u8, to - from); }
+}
+
+/// The row of `id`, or kairo::registry::count(): DiagID is @open, and the hash of an
+/// unknown code (diag_from_string) names no variant.
+priv fn row_of(id: DiagID) -> u32 {
+  const key: u32 = id as u32;
+  var lo: u32 = 0;
+  var hi: u32 = kairo::registry::count();
+  while lo < hi {
+    const mid: u32 = lo + ((hi - lo) / 2);
+    if kairo::registry::word(mid, 0) < key { lo = mid + 1; } else { hi = mid; }
+  }
+  if lo < kairo::registry::count() && kairo::registry::word(lo, 0) == key { return lo; }
+  return kairo::registry::count();
+}
+
+priv fn category_of(kind: u32) -> DiagCategory {
+  match (kind >> 16) & 0xFF {
+    case 0 { return DiagCategory::Syntax; }
+    case 1 { return DiagCategory::Uncategorized; }
+    case 2 { return DiagCategory::CodeGen; }
+    case 3 { return DiagCategory::Memory; }
+    case 4 { return DiagCategory::Resolution; }
+    case 5 { return DiagCategory::Linker; }
+    case 6 { return DiagCategory::Semantic; }
+    case 7 { return DiagCategory::Portability; }
+    case 8 { return DiagCategory::Lowering; }
+    case 9 { return DiagCategory::Optimization; }
+    case 10 { return DiagCategory::Internal; }
+    default { kairo::std::ice_fail("a category the registry does not number"); }
+  }
+}
+
+priv fn severity_of(kind: u32) -> DiagSeverity {
+  match kind >> 24 {
+    case 0 { return DiagSeverity::Ignored; }
+    case 1 { return DiagSeverity::Remark; }
+    case 2 { return DiagSeverity::Verbose; }
+    case 3 { return DiagSeverity::Note; }
+    case 4 { return DiagSeverity::Debug; }
+    case 5 { return DiagSeverity::Warning; }
+    case 6 { return DiagSeverity::Error; }
+    case 7 { return DiagSeverity::Fatal; }
+    default { kairo::std::ice_fail("a severity the registry does not number"); }
+  }
+}
+
+pub fn diag_meta(id: DiagID) -> DiagMeta {
+  const at: u32 = row_of(id);
+  if at == kairo::registry::count() { return DiagMeta{}; }
+  const kind: u32 = kairo::registry::word(at, 1);
+  return DiagMeta{
+    brief: text_at(kairo::registry::word(at, 2)),
+    group: text_at(kairo::registry::word(at, 3)),
+    number: kind & 0xFFFF,
+    hash: id as u32,
+    category: category_of(kind),
+    severity: severity_of(kind)
+  };
+}
+
+pub fn diag_explain(id: DiagID) -> string {
+  const at: u32 = row_of(id);
+  if at == kairo::registry::count() { return ""; }
+  return text_at(kairo::registry::word(at, 4));
+}
+
+/// EvalHash.k's run-time compute_hash(*const string), written out: a tool that
+/// links the registry need not compile EvalHash.k. An empty spelling is HASH_MAX there.
+pub fn diag_from_string(const code_str: string) -> DiagID {
+  const len: usize = code_str.size();
+  if len == 0 { return (0xFFFFFFFF as u32) as DiagID; }
+  var h: u64 = 0x14650fb0739d0383;
+  for var i: usize = 0; i < len; ++i {
+    h = h ^ (code_str.data()[i] as u64);
+    h = h * 0x100000001b3;
+    h = h ^ (i as u64);
+  }
+  h = (h ^ ((len as u64) * 0x9e3779b97f4a7c15)) + 0xff;
+  return (((h >> 32) ^ h) as u32) as DiagID;
+}
+
+priv fn id_of(num: u32, cat: DiagCategory, sev: DiagSeverity) -> DiagID {
+  for var i: u32 = 0; i < kairo::registry::count(); ++i {
+    const kind: u32 = kairo::registry::word(i, 1);
+    if (kind & 0xFFFF) == num && category_of(kind) == cat && severity_of(kind) == sev {
+      return kairo::registry::word(i, 0) as DiagID;
+    }
+  }
+  kairo::std::ice_fail("invalid diag number for this category and severity");
+}
 
 pub module Diag {
-  pub fn S(num: u32, sev: DiagSeverity) -> DiagID;
-  pub fn U(num: u32, sev: DiagSeverity) -> DiagID;
-  pub fn C(num: u32, sev: DiagSeverity) -> DiagID;
-  pub fn M(num: u32, sev: DiagSeverity) -> DiagID;
-  pub fn R(num: u32, sev: DiagSeverity) -> DiagID;
-  pub fn L(num: u32, sev: DiagSeverity) -> DiagID;
-  pub fn SC(num: u32, sev: DiagSeverity) -> DiagID;
-  pub fn P(num: u32, sev: DiagSeverity) -> DiagID;
-  pub fn CL(num: u32, sev: DiagSeverity) -> DiagID;
-  pub fn OPT(num: u32, sev: DiagSeverity) -> DiagID;
-  pub fn I(num: u32, sev: DiagSeverity) -> DiagID;
+  pub fn S(num: u32, sev: DiagSeverity) -> DiagID { return id_of(num, DiagCategory::Syntax, sev); }
+  pub fn U(num: u32, sev: DiagSeverity) -> DiagID { return id_of(num, DiagCategory::Uncategorized, sev); }
+  pub fn C(num: u32, sev: DiagSeverity) -> DiagID { return id_of(num, DiagCategory::CodeGen, sev); }
+  pub fn M(num: u32, sev: DiagSeverity) -> DiagID { return id_of(num, DiagCategory::Memory, sev); }
+  pub fn R(num: u32, sev: DiagSeverity) -> DiagID { return id_of(num, DiagCategory::Resolution, sev); }
+  pub fn L(num: u32, sev: DiagSeverity) -> DiagID { return id_of(num, DiagCategory::Linker, sev); }
+  pub fn SC(num: u32, sev: DiagSeverity) -> DiagID { return id_of(num, DiagCategory::Semantic, sev); }
+  pub fn P(num: u32, sev: DiagSeverity) -> DiagID { return id_of(num, DiagCategory::Portability, sev); }
+  pub fn CL(num: u32, sev: DiagSeverity) -> DiagID { return id_of(num, DiagCategory::Lowering, sev); }
+  pub fn OPT(num: u32, sev: DiagSeverity) -> DiagID { return id_of(num, DiagCategory::Optimization, sev); }
+  pub fn I(num: u32, sev: DiagSeverity) -> DiagID { return id_of(num, DiagCategory::Internal, sev); }
 }

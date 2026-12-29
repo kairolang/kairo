@@ -75,6 +75,12 @@ pub class EmitOptions {
     /// nonnull_ptrs names. Optimized builds only: -O0 ignores the fact, and
     /// the text of a debug build stays as it was.
     pub var align_ptrs: bool = false
+    /// An instance that only another unit's bodies reach has its `extern
+    /// template` line here too (EmitPlan::_order_instances). The optimizer
+    /// compiles those bodies again to inline them, and the line keeps what
+    /// they call from being defined here. At -O0 no such body is emitted
+    /// here, and clang would read thousands of lines that nothing uses.
+    pub var lists_reached: bool = true
     /// --fp-model=strict: the rounding mode is an input of every float
     /// operation and its exception flags are a result, so no function is
     /// spelled const or pure (Speller::fn_attrs) or says it may run ahead.
@@ -260,6 +266,7 @@ pub class CodegenContext {
             self.opts.raw_calls_trap_unwind = ctx->ci->codegen.opt_level == 0
             self.opts.nonnull_ptrs          = ctx->ci->codegen.nonnull_ptrs()
             self.opts.align_ptrs            = ctx->ci->codegen.opt_level > 0
+            self.opts.lists_reached         = ctx->ci->codegen.opt_level > 0
             self.opts.strict_fp             = ctx->ci->codegen.fp_model == "strict"
             self.opts.user_purity           = ctx->ci->lang.infer_purity == 1
             self.opts.freestanding          = ctx->ci->lang.freestanding

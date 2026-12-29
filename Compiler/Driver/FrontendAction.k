@@ -4743,16 +4743,16 @@ pub class FrontendAction {
             )
         }
 
-        // Per flavour: the first TU's module.
-        var iface_first: [string]
+        // Per flavour: the first TU, usize::MAX for none
+        var iface_first: [usize]
         for var fl: usize = 0; fl <= (LINE_FLAVOUR as usize); ++fl {
-            iface_first.push("")
+            iface_first.push(usize::MAX)
         }
 
         for var oi: usize in iface_order {
             var fl = flavours[oi] as usize
-            if iface_first[fl].is_empty() {
-                iface_first[fl] = jkeys[oi].copy()
+            if iface_first[fl] == usize::MAX {
+                iface_first[fl] = oi
             }
         }
 
@@ -4848,9 +4848,9 @@ pub class FrontendAction {
             {
                 var _th = TimeRegion("HashStreams")
                 var q   = CodegenQueue()
-                q.run       = &crun
-                q.step      = QueueStep::HashStream
-                q.with_locs = ocache.with_locs
+                q.run   = &crun
+                q.step  = QueueStep::HashStream
+                q.paths = if (ocache.with_locs) => (&ocache.paths) else => &null
                 for var j: *CodegenJob in jobs {
                     q.add(j)
                 }
@@ -4932,9 +4932,15 @@ pub class FrontendAction {
             // Serial: each TU's headers, key and store lookup.
             var _tl = TimeRegion("Lookup")
             for var ji: usize = 0; ji < jobs.size(); ++ji {
-                var *j = jobs[ji]
-                var writer = if (j->iface_on) => (iface_first[flavours[ji] as usize].copy())
-                             else => ""
+                var *j     = jobs[ji]
+                var writer = ""
+                if j->iface_on {
+                    var fi = iface_first[flavours[ji] as usize]
+                    writer = jkeys[fi].copy() + " " + ocache.paths.of(
+                        self._ci->sm()->get_filename(jobs[fi]->fid),
+                    )
+                }
+
                 // A carrier of findings in files that are no TU of the PCH
                 // (walk_carrier): its object depends on which TUs reach them.
                 var walk = ""

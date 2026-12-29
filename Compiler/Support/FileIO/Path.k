@@ -201,7 +201,12 @@ pub class Path {
     /// with one `old` the first counts (clang's map keeps the first insert);
     /// an entry with no `=` maps nothing. Kairo spells these names itself,
     /// so clang never sees them to remap.
-    pub static fn remap_prefix(const p: string, const maps: [string]) -> string {
+    ///
+    /// `last_wins`: as clang applies -fdebug-prefix-map and
+    /// -fcoverage-prefix-map, the entries tried from the last to the first
+    pub static fn remap_prefix(const p:    string,
+                               const maps: [string],
+                               last_wins:  bool = false) -> string {
         var out  = p.copy()
         var won  = llvm::StringRef() // `old` of the entry `out` came from
         var have = false
@@ -212,7 +217,7 @@ pub class Path {
             }
 
             var old = kairo::sref((*m)).take_front(eq)
-            if have && old.compare(won) <= 0 {
+            if have && !last_wins && old.compare(won) <= 0 {
                 continue
             }
 

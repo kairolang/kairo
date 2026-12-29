@@ -1,0 +1,13 @@
+[S001]
+brief = "a \"quoted\" brief??/"
+group = "one-group"
+    [S001.E]
+    explain = "Shared text.\nSecond line: \u00e9"
+    [S001.W]
+    explain = "1 digit first"
+
+[OPT012]
+brief = "other brief"
+group = "one-group"
+    [OPT012.R]
+    explain = "Shared text.\nSecond line: \u00e9"

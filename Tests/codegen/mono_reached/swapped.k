@@ -11,7 +11,7 @@ fn main() -> i32 {
 }
 
 // --- lit wiring -----------------------------------------------------------
-// RUN: { %kairo %s --print-ir 2>&1 || true; } > %t.ir
+// RUN: { %kairo %s -O1 --print-ir 2>&1 || true; } > %t.ir
 // RUN: awk '/CODEGEN C\+\+: .*mono_reached\/ub\.k/{p=1;next} /CODEGEN C\+\+:/{p=0} p' %t.ir | grep -cE '^extern template[ (s].*gen::(Wrap|outer|inner|leaf)<' | %FileCheck %s --check-prefix=UB
 // UB: {{^5$}}
 // RUN: awk '/CODEGEN C\+\+: .*mono_reached\/ua\.k/{p=1;next} /CODEGEN C\+\+:/{p=0} p' %t.ir | grep -cE '^template[ (s].*gen::(Wrap|outer|inner|leaf)<' | %FileCheck %s --check-prefix=UA

@@ -24,8 +24,7 @@ fn main() -> i32 {
 // RUN: { %kairo %s --print-ir 2>&1 || true; } | %FileCheck %s --check-prefix=IR
 // IR-LABEL: CODEGEN C++: {{.*}}lib.k
 // IR:      inline constexpr::__kairo_slit_t<301> __kairo_slit_300_[[H:[0-9a-f]+]] = {
-// IR-NEXT:  300, {
-// IR-NEXT:  75, 97, 105, 114, 111,
+// IR-NEXT:  300, "Kairo
 // IR-NOT:  __kairo_slit_300_{{.*}} = {
 // IR:      ::builtin::string::string( ::__kairo_slit_300_[[H]].b, 300, 300).size();
 // IR:      inline constexpr::builtin::string::string const BIG = ::builtin::string::string( ::__kairo_slit_300_[[H]].b, 300, 300);

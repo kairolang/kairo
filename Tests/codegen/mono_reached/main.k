@@ -17,7 +17,7 @@ fn main() -> i32 {
 }
 
 // --- lit wiring -----------------------------------------------------------
-// RUN: { %kairo %s --print-ir 2>&1 || true; } > %t.ir
+// RUN: { %kairo %s -O1 --print-ir 2>&1 || true; } > %t.ir
 // RUN: awk '/CODEGEN C\+\+: .*mono_reached\/ua\.k/{p=1;next} /CODEGEN C\+\+:/{p=0} p' %t.ir | grep -E '^(extern )?template[ (s]' | %FileCheck %s --check-prefix=UA
 // UA-DAG: {{^}}template struct{{ ?}}::{{([A-Za-z_]+::)*}}gen::Wrap<signed int>;
 // UA-DAG: {{^}}template struct{{ ?}}::{{([A-Za-z_]+::)*}}gen::Wrap<{{ ?}}::{{([A-Za-z_]+::)*}}gen::Wrap<signed int>>;
@@ -40,7 +40,7 @@ fn main() -> i32 {
 
 // Deterministic: the worklist keeps mint order, so a second run writes the
 // same bytes.
-// RUN: { %kairo %s --print-ir 2>&1 || true; } > %t.ir2
+// RUN: { %kairo %s -O1 --print-ir 2>&1 || true; } > %t.ir2
 // RUN: diff %t.ir %t.ir2
 
 // REQUIRES: clang

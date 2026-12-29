@@ -420,7 +420,12 @@ extend EmitPlan {
         var idle = self._in_form && e->depth == 0
         if !idle && self._inst_seen.insert(e as usize as u64).second {
             self._insts.push(e)
-            self._admit_reached(e)
+            if self._defer && !self._compiled_where_used(prim) {
+                self._late.push(e)
+            } else {
+                self._admit_reached(e)
+            }
+
             // The panic results its body names at these arguments (Compiler/Spec/Panic.md,
             // InstanceEntry::panic_types): C++ forms them only when it
             // instantiates the body, so their elements' ids must be written

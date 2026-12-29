@@ -59,7 +59,7 @@ args = lambda kind: build.output_args(kind, False, "linux", None, here, out_dir)
 for kind in ("release", "rc"):
     assert f"{build.ROOT}=/kairo-root" in args(kind) and f"--cxx-flags=-ffile-prefix-map={here}=/kairo-src" in args(kind)
     assert "--source-date-epoch" not in args(kind)
-assert args("dev") == []
+assert args("dev") == build.map_words([(here, ".")])
 print("release builds mapped")
 
 # the Rust linker: maps follow whatever flags cargo would have read, the cargo home included

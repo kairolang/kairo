@@ -15,10 +15,12 @@
 
 ffi "c++" import "Native/Types.hh"
 ffi "c++" import "llvm/ADT/DenseMap.h"
+ffi "c++" import "llvm/ADT/DenseSet.h"
 ffi "c++" import "llvm/ADT/StringMap.h"
 ffi "c++" import "vector"
 ffi "c++" import "llvm/ADT/SmallVector.h"
 
+import AST::Context::InstantiationRegistry::InstanceEntry
 import AST::DeclFacts
 import AST::Kind::DeclKind::DeclKind
 import AST::Node::Base::{
@@ -55,6 +57,7 @@ import Codegen::Plan::EmitPlan::{
     PlanMode,
     PlanNeed,
     PlanTier,
+    plan_under_duck,
 }
 import Codegen::Plan::Homes
 import Codegen::Plan::Layout
@@ -267,9 +270,14 @@ extend EmitPlan {
         // Tier 3: instantiations. Home = the entry's home_fid; in header mode
         // only instances homed inside this file's own root are listed, as
         // `extern`, because the header ships with that root's objects.
-        var t3: [PlanEntry]
+        var t3:    [PlanEntry]
+        var unused             = self._reached_elsewhere()
         for var i: usize = 0; i < self._insts.size(); ++i {
-            var *ie    = self._insts[i]
+            var *ie = self._insts[i]
+            if unused.contains(ie as usize as u64) {
+                continue
+            }
+
             var *prim? = Speller::rep(ie->primary)
             // An explicit specialization is the instance's definition; an
             // explicit instantiation after it would have no effect
@@ -396,6 +404,82 @@ extend EmitPlan {
                 self.entries.push(t3[i])
             }
         }
+    }
+
+    /// The instances of the plan that only bodies compiled in other units
+    /// reach: this unit neither names nor defines them, so they get no line.
+    /// A body this unit does compile keeps what it reaches: that of an
+    /// instance homed here, and that of one compiled where it is used (a member
+    /// template, _compiled_where_used).
+    /// Leaving out one that is used after all costs a second copy, which the
+    /// linker drops.
+    priv fn _reached_elsewhere(self) -> llvm::DenseSet<u64> {
+        var out = llvm::DenseSet<u64>()
+        for var i: usize = self._named_only; i < self._insts.size(); ++i {
+            out.insert(self._insts[i] as usize as u64)
+        }
+
+        if out.empty() {
+            return out
+        }
+
+        var work: [*InstanceEntry]
+        for *ie in self._insts {
+            if EmitPlan::home_of(*ie) == self._home {
+                out.erase(*ie as usize as u64)
+                work.push(*ie)
+            }
+        }
+
+        var seen = llvm::DenseSet<u64>()
+        while work.size() > 0 {
+            var *ie = work[work.size() - 1]
+            work.pop()
+            if !seen.insert(ie as usize as u64).second {
+                continue
+            }
+
+            var rs: [*InstanceEntry]
+            unwrap!(self._cg->instances)->reached_of(ie, &rs)
+            for *r in rs {
+                out.erase(*r as usize as u64)
+                var *prim? = Speller::rep((*r)->primary)
+                if self._member_of_template(prim) || self._compiled_where_used(prim) {
+                    work.push(*r)
+                }
+            }
+        }
+
+        return out
+    }
+
+    /// Whether every unit that names an instance of `prim` compiles its body,
+    /// whichever unit defines it: a `<T: type>` record, and an
+    /// `@always_inline` function or a class with such a member, which clang
+    /// inlines at -O0 too.
+    fn _compiled_where_used(self, prim: *Decl?) -> bool {
+        if plan_under_duck(prim) {
+            return true
+        }
+
+        var *fd? = dyn_cast_if_present<Declarations::FunctionDecl>(prim)
+        if fd != &null {
+            return fd->always_inline
+        }
+
+        var *cd? = dyn_cast_if_present<Declarations::ClassDecl>(prim)
+        if cd == &null {
+            return false
+        }
+
+        for var i: usize = 0; i < cd->methods.size(); ++i {
+            var *m = cd->methods[i]
+            if !is_null_addr(m) && m->always_inline {
+                return true
+            }
+        }
+
+        return false
     }
 
     /// Tier 3 writes a line for an instance homed at `hf`: always, except a

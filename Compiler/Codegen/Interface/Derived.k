@@ -47,6 +47,7 @@ import Codegen::Plan::EmitPlan::PlanTier
 import Codegen::Spell::Spell::Speller
 import Codegen::WrapForms::WrapForms
 import Location::SourceRange::SourceRange
+import Support::Escape::c_string_literal
 import Support::NullAddr::is_null_addr
 import Token::TokenKind::TokenKind
 
@@ -61,7 +62,7 @@ extend InterfaceEmitter {
     /// eval fn, an eval binding, a record with eval members). Which foreign
     /// body holds a literal is not known here, so any eval entry counts.
     /// `inline constexpr unsigned char __kairo_estrh_<len>_<hash>[len + 1] =
-    /// {b..., 0};` for each long compile-time string the plan holds
+    /// "...";` for each long compile-time string the plan holds
     /// (EmitPlan::big_strs, Compiler/Spec/Eval.md#value-nodes), at global scope. `inline` and
     /// named for its content, so every TU and header that writes one writes
     /// the same entity, which the linker keeps once; a header guards each
@@ -108,12 +109,7 @@ extend InterfaceEmitter {
             var s = "inline constexpr unsigned char " + LowerTargets::eval_str_hashed(
                 h,
                 len,
-            ) + "[" + f"{len + 1}" + "] = {"
-            for var b: usize = 0; b < len; ++b {
-                s += f"{(p[b] as u32)}, "
-            }
-
-            s += "0};"
+            ) + "[" + f"{len + 1}" + "] = " + c_string_literal(p, len) + ";"
             self._cg->out()->spell(self._tu_at(), s)
             self._cg->out()->brk()
             if header {
@@ -125,11 +121,13 @@ extend InterfaceEmitter {
     }
 
     /// `inline constexpr ::__kairo_slit_t<len + 1> __kairo_slit_<len>_<hash>
-    /// = {cp, {b..., 0}};`: one string literal of the two-word library
+    /// = {cp, "..."};`: one string literal of the two-word library
     /// (LowerTargets::lit_str), its codepoint count in the word before its
     /// bytes. A constant with a constant initializer, so it is read-only
     /// data; `inline` and named for its content, as a long compile-time
-    /// string is. The struct template is written once, before the first.
+    /// string is. The bytes and their NUL are one string literal: a list of
+    /// them is a token, an expression and a conversion a byte to clang. The
+    /// struct template is written once, before the first.
     priv fn _lit_str(self, h: u64, len: usize, p: kairo::std::ConstPtr<u8>, header: bool) {
         // estr_seen holds these objects too (one TU spells a literal one
         // way), and LowerTargets::lit_str_type_key once the struct template
@@ -188,12 +186,7 @@ extend InterfaceEmitter {
         var s = "inline constexpr ::" + LowerTargets::lit_str_type() + "<" + f"{len + 1}" + "> " + LowerTargets::lit_str(
             h,
             len,
-        ) + " = {" + f"{cp}" + ", {"
-        for var b: usize = 0; b < len; ++b {
-            s += f"{(p[b] as u32)}, "
-        }
-
-        s += "0}};"
+        ) + " = {" + f"{cp}" + ", " + c_string_literal(p, len) + "};"
         self._cg->out()->spell(self._tu_at(), s)
         self._cg->out()->brk()
         if header {

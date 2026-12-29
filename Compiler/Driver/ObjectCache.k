@@ -112,6 +112,7 @@ import Support::FileIO::AtomicFile::{
     publish_bytes,
     touch_now,
 }
+import Support::FileIO::RecordedPaths::RecordedPaths
 import Support::Tuning::{
     CACHE_ENTRY_MAX_AGE_NS,
     CACHE_OBJECTS_MAX_BYTES,
@@ -214,7 +215,9 @@ pub class ObjectCache {
     /// The store is the per-user default, shared by every checkout the user
     /// builds: a user header's key line holds its whole path (setup says why).
     priv var _paths: bool = false
-    priv var _sde:   bool = false ///< -source-date-epoch fixes the time macros (it is in F)
+    /// The form a path has in every key: what the object records
+    pub var  paths: RecordedPaths
+    priv var _sde:  bool          = false ///< -source-date-epoch fixes the time macros (it is in F)
     /// The TU tu_headers was last asked for reaches a header a time macro
     /// expanded in, and no -source-date-epoch fixes it: its object is
     /// neither fetched nor stored (CodegenJob::time_macro).
@@ -433,7 +436,7 @@ pub class ObjectCache {
                     placed[h]        = (1 as u8)
                     self._hdr_pos[h] = (self._prefix.size() as u32)
                     run = ObjectCache::hash(
-                        run + "\n" + self._hdr_path[h] + " " + self._content_of(
+                        run + "\n" + self.paths.of(self._hdr_path[h]) + " " + self._content_of(
                             h,
                         ),
                     )
@@ -461,7 +464,9 @@ pub class ObjectCache {
         // An -include file is lexed by the TU's own preprocessor, whose
         // expansions the TU's compile reports itself (KairoInject::saw_time).
         for *p in self._includes {
-            g += "include " + (if (self.with_locs || self._paths) => (p->copy())
+            g += "include " + (if (self.with_locs
+                                   || self._paths
+                                   || self.paths.maps()) => (self.paths.of(*p))
                                else => LinkFS::filename(*p)) + " " + objcache_file_hash(
                 kairo::sref(*p),
             ) + "\n"
@@ -543,8 +548,12 @@ pub class ObjectCache {
                 continue
             }
 
-            var whole = self.with_locs || (self._paths && self._hdr_sys[i] == (0 as u8))
-            var name = if (whole) => (self._hdr_path[i].copy())
+            // With a map, whether it covers a header decides what `__FILE__`
+            // in it expands to, so the mapped path is in the key
+            var whole = self.with_locs
+                || self.paths.maps()
+                || (self._paths && self._hdr_sys[i] == (0 as u8))
+            var name = if (whole) => (self.paths.of(self._hdr_path[i]))
                        else => LinkFS::filename(self._hdr_path[i])
             var line = name + " " + self._content_of(i)
             if self._hdr_time[i] != (0 as u8) {
@@ -622,7 +631,7 @@ pub class ObjectCache {
     /// O(m) for a TU whose stream hashed to `stream` and whose reachable
     /// headers to `headers` (tu_headers); `iface` is whether it compiles
     /// under an interface PCH (what clang loads differs), and `writer`
-    /// the module of the PCH's first TU, which writes the stream helpers
+    /// the module and the recorded path of the PCH's first TU, which writes the stream helpers
     /// every TU of the PCH shares: anchored at that TU's file, they put its
     /// name in a -g object's debug info, so with -g it is in the key (and
     /// ignored without: nothing else of the writer reaches an object).
@@ -1092,9 +1101,10 @@ pub class ObjectCache {
         out += "f.clang " + ObjectCache::_clean(objcache_clang_version()) + "\n"
         out += "f.triple " + ObjectCache::_clean(be->triple()) + "\n"
 
-        var opts      = ""
-        var skip_next = false
-        var n         = args->size()
+        var opts               = ""
+        var dirs:     [string] // with debug info, each word that names a folder, then the folder
+        var skip_next          = false
+        var n                  = args->size()
         for var i: usize = 0; i < n; ++i {
             var a = (*args)[i].copy()
             if skip_next {
@@ -1115,6 +1125,12 @@ pub class ObjectCache {
 
             if a == "-source-date-epoch" {
                 self._sde = true
+            }
+
+            // A map reaches the object only through the paths it changes, and
+            // each of those is in the key as mapped
+            if self.paths.take(a) {
+                continue
             }
 
             // A word naming an input file (a pass plugin, an ignorelist, a
@@ -1147,19 +1163,34 @@ pub class ObjectCache {
                 continue
             }
 
-            if !self.with_locs {
-                if ObjectCache::_location_word(a) {
-                    skip_next = true
-                    continue
+            if ObjectCache::_location_word(a) {
+                skip_next = true
+                if self.with_locs && i + 1 < n {
+                    dirs.push(a)
+                    dirs.push((*args)[i + 1].copy())
                 }
 
-                if a.starts_with("-fdebug-compilation-dir")
-                    || a.starts_with("-fcoverage-compilation-dir") {
-                    continue
+                continue
+            }
+
+            if a.starts_with("-fdebug-compilation-dir=")
+                || a.starts_with("-fcoverage-compilation-dir=") {
+                if self.with_locs {
+                    var at = find(a, "=", 0) + 1
+                    dirs.push(a[0..at].copy())
+                    dirs.push(a[at..].copy())
                 }
+
+                continue
             }
 
             opts += a + "\n"
+        }
+
+        // Last: a map can follow the word it applies to
+        for var i: usize = 0; i + 1 < dirs.size(); i += 2 {
+            opts += dirs[i]
+            opts += "\n" + self.paths.of(dirs[i + 1]) + "\n"
         }
 
         out += "f.options " + ObjectCache::hash(opts) + "\n"

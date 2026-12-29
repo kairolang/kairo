@@ -454,6 +454,13 @@ pub class EmitPlan derives RecursiveASTVisitor<EmitPlan> {
     /// What is admitted already, by address: _insts' members, and the
     /// member-template instances, which have no tier-3 line.
     prot var _inst_seen: llvm::DenseSet<u64>
+    /// Without EmitOptions::lists_reached: the instances whose reach waits
+    /// until everything the unit itself names is admitted, and how many of
+    /// _insts there were then. The rest are held for a body another unit
+    /// compiles (_order_instances).
+    prot var _late:       [*InstanceEntry]
+    prot var _defer:      bool             = false
+    prot var _named_only: usize            = usize::MAX
     /// The walk is in an arm that a field takes at some instances only
     /// (IfExpr::field_of).
     prot var _in_form: bool = false
@@ -739,6 +746,7 @@ pub class EmitPlan derives RecursiveASTVisitor<EmitPlan> {
             self._find_escaping(tu)
         }
 
+        self._defer = self._mode == PlanMode::Preamble && !self._cg->opts.lists_reached
         self._collect_own(tu)
         self._collect_own_globals()
         if self._mode == PlanMode::Preamble {
@@ -750,16 +758,17 @@ pub class EmitPlan derives RecursiveASTVisitor<EmitPlan> {
             self._collect_size_pins()
         }
 
-        // To a fixed point: closing can make a record Complete whose inline
-        // bodies the walk has not seen (a kcc include's string, reached only
-        // through a signature), and those are emitted, so what they name must
-        // be planned too. Re-walking is idempotent; the set only grows.
         var elsewhere = self.own_bodies_elsewhere()
-        var planned   = usize::MAX
-        while planned != self._set.size() {
-            planned = self._set.size()
-            self._walk_visible(&elsewhere)
-            self._close()
+        self._settle(&elsewhere)
+        if self._defer {
+            self._defer      = false
+            self._named_only = self._insts.size()
+            for *e in self._late {
+                self._admit_reached(*e)
+            }
+
+            self._late = []
+            self._settle(&elsewhere)
         }
 
         self._order()
@@ -770,6 +779,20 @@ pub class EmitPlan derives RecursiveASTVisitor<EmitPlan> {
         }
 
         self._note_empty()
+    }
+
+    /// Walks the visible bodies and closes over what they name, to a fixed
+    /// point: closing can make a record Complete whose inline bodies the walk
+    /// has not seen (a kcc include's string, reached only through a
+    /// signature), and those are emitted, so what they name must be planned
+    /// too. Walking again changes nothing already planned; the set only grows.
+    priv fn _settle(self, @inout elsewhere: [*Declarations::FunctionDecl]) {
+        var planned = usize::MAX
+        while planned != self._set.size() {
+            planned = self._set.size()
+            self._walk_visible(&elsewhere)
+            self._close()
+        }
     }
 
     /// Gives back what _order memoized: a plan lives until the build's code

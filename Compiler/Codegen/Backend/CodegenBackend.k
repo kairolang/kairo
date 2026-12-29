@@ -161,6 +161,7 @@ import Sema::Type::LaneRules::{
 import Support::Ascii::string_from_ref
 import Support::FileIO::AtomicFile::publish_bytes
 import Support::FileIO::Path::Path
+import Support::FileIO::RecordedPaths::RecordedPaths
 import Support::NullAddr::is_null_addr
 import Support::NullAddr::unset_ptr
 import Support::TimeReport::{
@@ -1664,9 +1665,9 @@ pub class CodegenJob {
     /// the TU's codegen-time diagnostics: kept for a TU the cache
     /// serves (they are its replay), dropped for one that compiles
     /// (diag_mark).
-    pub fn hash_stream(self, r: *CodegenRun, with_locs: bool) {
+    pub fn hash_stream(self, r: *CodegenRun, paths: *RecordedPaths?) {
         self.diag_mark = self.ctx->diag_sink.size()
-        var hs = HashSink(self.ctx->sm, self.ctx->tcm, with_locs)
+        var hs = HashSink(self.ctx->sm, self.ctx->tcm, paths)
         self.make_plan(r)
         var *plan = unwrap!(self.plan)
         var lease = PlanLease(plan, &hs, self.ctx)
@@ -1761,11 +1762,12 @@ pub enum QueueStep derives u8 {
 pub class CodegenQueue {
     pub var run:  *CodegenRun = unset_ptr<CodegenRun>()
     pub var step: QueueStep   = QueueStep::Compile
-    /// HashStream only: hash token positions too (ObjectCache::with_locs).
-    pub var  with_locs: bool                      = false
-    priv var _jobs:     [*CodegenJob]
-    priv var _order:    [usize]
-    priv var _next:     kairo::std::Atomic<usize> = kairo::std::Atomic<usize>(0)
+    /// HashStream only: hash token positions too, each file by its path in
+    /// this form (ObjectCache::with_locs)
+    pub var  paths:  *RecordedPaths?
+    priv var _jobs:  [*CodegenJob]
+    priv var _order: [usize]
+    priv var _next:  kairo::std::Atomic<usize> = kairo::std::Atomic<usize>(0)
 
     pub fn add(self, j: *CodegenJob) {
         self._jobs.push(j)
@@ -1804,7 +1806,7 @@ pub class CodegenQueue {
             }
 
             if self.step == QueueStep::HashStream {
-                job->hash_stream(self.run, self.with_locs)
+                job->hash_stream(self.run, self.paths)
                 continue
             }
 
