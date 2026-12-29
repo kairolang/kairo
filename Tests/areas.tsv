@@ -2158,6 +2158,9 @@ codegen/eval/self_generic_call_extent.k	eval.constants	arrays,generics.instantia
 codegen/eval/sizeof_value_args_run.k	eval.constants	expr.type-queries,arrays,generics.instantiation
 codegen/eval/struct_arg_defaults/use.k	eval.constants	generics.instantiation
 codegen/eval/type_compare_branch_error.k	eval.if	generics.instantiation
+codegen/eval/type_compare_branch_fstring_error.k	eval.if	fmt.fstrings,generics.instantiation
+codegen/eval/type_compare_branch_fstring_import/use.k	eval.if	fmt.fstrings,mod.import-forms
+codegen/eval/type_compare_branch_fstring_run.k	eval.if	fmt.fstrings,generics.instantiation
 codegen/eval/type_trait_intrinsics.k	eval.if	intrinsics,expr.type-queries
 codegen/eval/type_value_two_calls_run.k	eval.constants	arrays,generics.instantiation,lower.sequencing
 codegen/eval/typeof_branch_bound_use_run.k	eval.if	generics.unbounded,generics.instantiation
@@ -2701,6 +2704,14 @@ codegen/generics/ptr_kind_instances_run.k	generics.instantiation	ptr.kinds,exten
 codegen/generics/size_type_one_instance.k	generics.instantiation	cxx.templates,types.primitives
 codegen/generics/specialized_base_overloads_run.k	generics.specialization	class.virtual,expr.overloads
 codegen/generics/specialized_function_body_run.k	generics.specialization	generics.instantiation,fmt.fstrings
+codegen/generics/specialized_member_bound_run.k	lower.sequencing	generics.instantiation,fmt.fstrings
+codegen/generics/specialized_member_checked_run.k	generics.instantiation	lower.sequencing,fmt.fstrings
+codegen/generics/specialized_member_const_param_run.k	generics.instantiation	lower.sequencing,fmt.fstrings
+codegen/generics/specialized_member_end_run.k	lower.sequencing	generics.instantiation,fmt.fstrings
+codegen/generics/specialized_member_fallback_run.k	generics.instantiation	lower.sequencing,fmt.fstrings
+codegen/generics/specialized_member_kept_run.k	lower.sequencing	generics.instantiation,fmt.fstrings
+codegen/generics/specialized_member_pointed_into_run.k	lower.sequencing	generics.instantiation,fmt.fstrings
+codegen/generics/specialized_member_wide_run.k	lower.sequencing	generics.instantiation,fmt.fstrings
 codegen/generics/static_member_value.k	generics.instantiation	iface.conformance,cxx.calls
 codegen/generics/static_requirement_self_value.k	iface.conformance	sema.core,generics.instantiation
 codegen/global_allocator/forwarders.k	alloc.global	cxx.headers
@@ -3467,6 +3478,7 @@ codegen/panic/cold_forward_tail_call.k	opt.ret	panic.lowering,opt.pipeline
 codegen/panic/cold_return_slot.k	panic.lowering	attrs.inline,cg.core
 codegen/panic/conformer.k	panic.lowering	iface.conformance,panic.sets
 codegen/panic/conformer_structural.k	panic.lowering	iface.conformance,iface.witnesses
+codegen/panic/const_param_return_run.k	panic.lowering	move.check,params.modes,life.destruction,closures
 codegen/panic/crash.k	panic.crash	panic.lowering
 codegen/panic/crash_macro_callee_not_captured.k	panic.crash	pp.macros,parse.expr,resolve.names
 codegen/panic/crash_macro_in_macro.k	panic.crash	pp.macros,parse.expr,mod.import-forms
@@ -3497,6 +3509,7 @@ codegen/panic/generators_widen.k	panic.lowering	generators,panic.try-catch
 codegen/panic/generic_closure_panics_forms_run.k	panic.lowering	panic.sets
 codegen/panic/generic_closure_panics_run.k	panic.lowering	move.check
 codegen/panic/generic_closure_set_param.k	panic.sets	diag.rendering
+codegen/panic/generic_const_param_return_run.k	panic.lowering	move.check,params.modes,life.destruction
 codegen/panic/generic_extension_result.k	panic.lowering	extend,generics.instantiation
 codegen/panic/generic_return_moves_run.k	panic.lowering	move.check
 codegen/panic/generics.k	panic.sets	generics.instantiation,panic.lowering,iface.conformance
@@ -4145,6 +4158,9 @@ codegen/witness/bound_call_chain.k	iface.witnesses	expr.overloads,resolve.member
 codegen/witness/bound_call_member.k	iface.witnesses	resolve.members,iface.conformance
 codegen/witness/bound_derived_sum.k	iface.witnesses	ops.overloading
 codegen/witness/bound_ops.k	iface.witnesses	ops.overloading,iface.conformance
+codegen/witness/bound_result_instance_run.k	iface.witnesses	generics.instantiation,lower.sequencing
+codegen/witness/bound_result_kept_run.k	iface.witnesses	generics.instantiation,lower.sequencing
+codegen/witness/bound_result_never_cut.k	iface.witnesses	generics.instantiation,lower.sequencing
 codegen/witness/bound_through_static_member.k	iface.witnesses	iface.conformance,generics.instantiation
 codegen/witness/builtin.k	iface.witnesses	iface.conformance
 codegen/witness/by_value_param_run.k	iface.witnesses	iface.conformance
@@ -5572,6 +5588,9 @@ sema/check/crtp_object_instance.k	class.crtp	generics.instantiation
 sema/check/crtp_object_modules/app.k	class.crtp	mod.import-forms
 sema/check/crtp_object_no_cast.k	class.crtp	conv.casts
 sema/check/crtp_object_outside_class.k	class.crtp	conv.casts
+sema/check/crtp_object_views/accepted.k	class.crtp	mod.import-forms
+sema/check/crtp_object_views/first_cast.k	class.crtp	mod.import-forms
+sema/check/crtp_object_views/refused.k	class.crtp	mod.import-forms
 sema/check/ctor_const_init.k	life.init	sema.const,life.special-members
 sema/check/ctor_field_elems.k	life.init	arrays,sema.const
 sema/check/ctor_field_init.k	life.init	arrays,life.special-members

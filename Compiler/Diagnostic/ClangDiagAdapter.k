@@ -1363,7 +1363,8 @@ pub class ClangDiagAdapter derives clang::DiagnosticConsumer {
         var ai   = self._anchor()
         var skip = usize::MAX
         if ai != usize::MAX {
-            if !self._at_tu_anchor(self._g.at) {
+            var own = self._other_type_at()
+            if own == null && !self._at_tu_anchor(self._g.at) {
                 self._reanchor_group(ai)
                 return
             }
@@ -1375,6 +1376,17 @@ pub class ClangDiagAdapter derives clang::DiagnosticConsumer {
             self._g.at = self._g.notes[ai].at
             self._g.hl.clear()
             skip = ai
+            // This one says all of it in words. Clang's own beginning, the
+            // values it compared and the frames of the helpers add nothing
+            if own != null {
+                self._g.msg = self._g.msg[own..].copy()
+                skip        = usize::MAX
+                for var i = self._g.notes.size(); i > 0; --i {
+                    if i - 1 <= ai || !self._g.notes[i - 1].frame {
+                        self._g.notes.remove(i - 1)
+                    }
+                }
+            }
         }
 
         self._emit_held()
@@ -1488,9 +1500,31 @@ pub class ClangDiagAdapter derives clang::DiagnosticConsumer {
     /// reached by one call: the INNERMOST user frame, the call itself.
     priv fn _anchor(self) -> usize {
         var sev = self._g.code.severity()
-        if !self.reanchor
-            || (sev != DiagSeverity::Error && sev != DiagSeverity::Fatal)
-            || self._user_kairo(self._g.at) {
+        if !self.reanchor || (sev != DiagSeverity::Error && sev != DiagSeverity::Fatal) {
+            return usize::MAX
+        }
+
+        // The tokens of a helper can stand on free bytes of the user's file, so
+        // the place of this error, and of a frame inside a helper, says nothing
+        if self._other_type_at() != null {
+            var last   = usize::MAX
+            var helper = "'" + LowerTargets::reserved_prefix()
+            for var i: usize = 0; i < self._g.notes.size(); ++i {
+                if !self._g.notes[i].frame {
+                    continue
+                }
+
+                if self._g.notes[i].msg.find(helper) == null {
+                    break
+                }
+
+                last = i
+            }
+
+            return last
+        }
+
+        if self._user_kairo(self._g.at) {
             return usize::MAX
         }
 
@@ -1506,6 +1540,11 @@ pub class ClangDiagAdapter derives clang::DiagnosticConsumer {
         }
 
         return found
+    }
+
+    /// Where LowerTargets::other_type_text begins in the group's message
+    priv fn _other_type_at(self) -> usize? {
+        return self._g.msg.find(LowerTargets::other_type_text())
     }
 
     /// `r` is in a `.k` file outside the library roots, and is not where a

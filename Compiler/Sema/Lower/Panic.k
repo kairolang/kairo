@@ -113,6 +113,7 @@ import AST::DeclFacts::{
     plain_enum_of,
 }
 import AST::ExprFacts::{
+    const_lvalue,
     construction_of,
     params_of_args,
     setter_store_target,
@@ -2957,14 +2958,37 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
         return false
     }
 
-    /// A local or by-value parameter named whole, moved: it is the value's
-    /// last use (a `return` or a `panic` leaves), which C++ would move from
-    /// on its own in a plain `return x`. So is one whose category the
-    /// instance decides: the cast copies where that instance only copies.
-    /// Anything else as it is.
+    /// The value of the name `e` may be moved out of it, which C++ would do
+    /// on its own in a plain `return x`: a by-value parameter, or a local
+    /// of the body being lowered, and not a const one, which no `T&&` binds
+    priv fn _may_move_out(self, e: *NamedIdentExpr) -> bool {
+        var *d? = e->resolved_decl
+        if d == &null || const_lvalue(e) {
+            return false
+        }
+
+        var *p? = dyn_cast<ParamDecl>(d)
+        if p != &null {
+            return !p->is_self && p->mode == ParamMode::Value
+        }
+
+        var *vd? = dyn_cast<VariableDecl>(d)
+        return vd != &null
+            && self._is_own_local(unwrap!(vd))
+            && !is_global_storage(vd)
+            && !vd->raw_slot
+            && !vd->snap_inst
+            && (!vd->borrow_inst || vd->moves_payload)
+            && !vd->is_eval()
+    }
+
+    /// A name that may be moved out of (_may_move_out), moved: it is the
+    /// value's last use (a `return` or a `panic` leaves). So is one whose
+    /// category the instance decides: the cast copies where that instance
+    /// only copies. Anything else as it is
     priv fn _moved_local(self, v: *Expr) -> *Expr {
-        var *e? = self.tu.strip_parens(v)
-        if e == &null || !isa<NamedIdentExpr>(e) || e->type_ == &null {
+        var *e? = dyn_cast_if_present<NamedIdentExpr>(self.tu.strip_parens(v))
+        if e == &null || e->type_ == &null || !self._may_move_out(unwrap!(e)) {
             return v
         }
 
@@ -2973,35 +2997,12 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
             return v
         }
 
-        var *d? = cast<NamedIdentExpr>(e)->resolved_decl
-        if d == &null {
-            return v
-        }
-
-        var t: *Type? = null
-        if isa<VariableDecl>(d) {
-            var *vd = cast<VariableDecl>(d)
-            if !self._is_own_local(vd)
-                || is_global_storage(vd)
-                || vd->raw_slot
-                || vd->snap_inst
-                || (vd->borrow_inst && !vd->moves_payload)
-                || vd->is_const()
-                || vd->is_eval() {
-                return v
-            }
-
-            // An inferred `var b = e` writes no type: the use carries it.
-            t = if (vd->type_ != &null) => (vd->type_) else => e->type_
-        } else if isa<ParamDecl>(d) {
-            var *p = cast<ParamDecl>(d)
-            if p->is_self || p->mode != ParamMode::Value {
-                return v
-            }
-
-            t = p->type_
-        } else {
-            return v
+        // An inferred `var b = e` writes no type: the use carries it
+        var *d = unwrap!(e->resolved_decl)
+        var t: *Type? = if (isa<ParamDecl>(d)) => (cast<ParamDecl>(d)->type_)
+                        else => cast<VariableDecl>(d)->type_
+        if t == &null && isa<VariableDecl>(d) {
+            t = e->type_
         }
 
         if t == &null || t->canonical == &null {

@@ -114,20 +114,33 @@ ffi "c++" import "vector"
 ffi "c++" import "llvm/ADT/SmallVector.h"
 
 import AST::ASTSupport::FrozenList
-import AST::Context::DeclContext::DeclContextKind
+import AST::Context::DeclContext::{
+    DeclContext,
+    DeclContextKind,
+}
+import AST::Context::SymbolTable::DeclName
 import AST::DeclFacts::{
+    dc_of,
     decl_bases,
     decl_fields,
+    decl_generic_params,
     decl_has_partials,
     decl_is_ctor,
     decl_is_imported,
     decl_is_local,
     decl_name,
+    decl_name_tok,
     decl_pattern,
+    decl_spec_args,
     decl_stored_fields,
+    decl_type_owner,
+    decl_written_type,
     extents_decl,
+    fn_body_is_template,
+    peel_ref,
 }
 import AST::ExprFacts::{
+    CalleeOpt,
     callee_decl,
     ffi_runtime_array,
     is_temporary,
@@ -154,6 +167,7 @@ import AST::Node::Base::{
     Type,
 }
 import AST::Node::CanonicalNodes::{
+    BuiltinKind,
     BuiltinType,
     LaneVectorType,
     RecordType,
@@ -176,6 +190,7 @@ import AST::Node::Declarations::{
     FunctionDecl,
     LocalDtor,
     ParamDecl,
+    SlotType,
     StorageClass,
     StructDecl,
     VariableDecl,
@@ -245,11 +260,15 @@ import Sema::Check::EffectPropagation::{
 }
 import Sema::Lower::LowerStep::LowerStep
 import Sema::Lower::LowerSynth::LowerSynth
+import Sema::Resolve::MemberLookup::MemberLookup
+import Sema::Resolve::NameLookup::NameLookup
 import Sema::SemaContext::{
     SemaContext,
     SemaPhase,
 }
+import Sema::Type::Substitution::Substitution
 import Sema::Type::TypeUtil::TypeUtil
+import Support::FlagSet::FlagSet
 import Support::NullAddr::is_null_addr
 import Token::TokenKind::TokenKind
 
@@ -564,6 +583,309 @@ pub class SeqMoves {
         }
 
         return false
+    }
+}
+
+/// Whether an instance may give an expression a type other than the one its
+/// generic body was checked with: `found` at a member that a specialization
+/// declares with a type of its own, at a call whose overload each instance
+/// picks, and at a lowering's local that holds such a value
+class SeqTypeScan derives RecursiveASTVisitor<SeqTypeScan> {
+    pub var  found: bool         = false
+    priv var _sc:   *SemaContext
+    /// The locals whose initializer a use has been followed to
+    priv var _met: [*VariableDecl]
+
+    fn SeqTypeScan(self, sc: *SemaContext) {
+        self._sc = sc
+    }
+
+    fn visit_chain_expr(self, n: *ChainExpr) -> bool {
+        var *b?          = n->base
+        var from: *Type? = &null
+        if b != &null {
+            from = b->type_
+        }
+
+        for var i: usize = 0; i < n->steps.size(); ++i {
+            var *step = n->steps.get(i)
+            if step->access_kind == ChainExpr::AccessKind::Arrow {
+                from = TypeUtil(self._sc).pointee(from)
+            }
+
+            self._ask(step->resolved_decl, from)
+            from = step->resolved_type
+        }
+
+        return true
+    }
+
+    fn visit_call_expr(self, n: *Expressions::CallExpr) -> bool {
+        // `b(x)` names its `op ()` in no step
+        self._ask(n->functor_op, n->callee->type_)
+        var *f? = dyn_cast_if_present<FunctionDecl>(
+            callee_decl(n, FlagSet<CalleeOpt, u8>(CalleeOpt::FunctorOp)),
+        )
+
+        if f != &null
+            && n->instance == &null
+            && SeqTypeScan::_asks_instance(n)
+            && (decl_is_imported(f)
+                || self._has_rival(unwrap!(f), f->semantic_dc)
+                || self._has_rival(unwrap!(f), self._home_of(n->callee))) {
+            self.found = true
+        }
+
+        return true
+    }
+
+    fn visit_named_ident_expr(self, n: *NamedIdentExpr) -> bool {
+        var *v? = dyn_cast_if_present<VariableDecl>(n->resolved_decl)
+        if v == &null
+            || v->init == &null
+            || unwrap!(v) in self._met
+            || !decl_name(v, self._sc->ctx).starts_with(LowerTargets::reserved_prefix()) {
+            return true
+        }
+
+        self._met.push(unwrap!(v))
+        self.dyn()->dispatch_expr(unwrap!(v->init))
+        return true
+    }
+
+    fn traverse_closure_expr(self, n: *Expressions::ClosureExpr) -> *Expressions::ClosureExpr {
+        return n
+    }
+
+    /// `e` calls a requirement that returns `Self`, as every one of its name in
+    /// the witness does. The result is the first argument that the witness is
+    /// named with (`Fancy_witness<C, i32>::me` gives a `C`), in the primary
+    /// template and for each conformer, and the body holds that same type. Any
+    /// other result is a type of its own, which an instance may work out
+    /// differently: through `Low<Box<U>>` the body reads a `-> T::Item` off
+    /// `Box<T>`, and the instance off a specialization
+    fn gives_self(self, e: *Expr?) -> bool {
+        var *n? = dyn_cast_if_present<Expressions::CallExpr>(strip_unsafe(e))
+        if n == &null || canon_unqual(n->type_) != canon_unqual(n->witness_self) {
+            return false
+        }
+
+        var *r? = dyn_cast_if_present<RecordType>(
+            canon_unqual(n->witness_iface),
+        )
+
+        var *f? = dyn_cast_if_present<FunctionDecl>(callee_decl(n))
+        if r == &null || f == &null {
+            return false
+        }
+
+        var *home? = NameLookup::representative(decl_pattern(r->decl))
+        return SeqTypeScan::_value_of(unwrap!(f)) == TypeUtil(self._sc).self_record(home)
+            && !self._has_rival(unwrap!(f), dc_of(home))
+    }
+
+    /// `found` where a specialization respells the member `m`, read off a
+    /// value of type `from`: one of the type that declares `m`, or of a type
+    /// between the two, which can declare its own. A type that depends on no
+    /// parameter has its own member already
+    priv fn _ask(self, m: *Decl?, from: *Type?) {
+        var *owner? = decl_type_owner(m)
+        if self.found
+            || m == &null
+            || owner == &null
+            || from != &null && !SeqTypeScan::_depends(from) {
+            return
+        }
+
+        var *r? = dyn_cast_if_present<RecordType>(
+            canon_unqual(TypeUtil(self._sc).object_of(from)),
+        )
+
+        if self._respelled(unwrap!(m), unwrap!(owner))
+            || r != &null && self._respelled_above(unwrap!(m), decl_pattern(r->decl), unwrap!(owner)) {
+            self.found = true
+        }
+    }
+
+    /// _respelled for `d`, or for a type it derives from, ahead of `owner`
+    priv fn _respelled_above(self, m: *Decl, d: *Decl?, owner: *Decl) -> bool {
+        if d == &null || d == owner {
+            return false
+        }
+
+        if self._respelled(m, unwrap!(d)) {
+            return true
+        }
+
+        for b in SeqTypeScan::_above(d) {
+            if self._respelled_above(m, b, owner) {
+                return true
+            }
+        }
+
+        return false
+    }
+
+    /// The records that `d` derives from, a generic one as its first declaration
+    priv static fn _above(d: *Decl?) -> [*Decl] {
+        var out:  [*Decl]
+        var bases         = decl_bases(d)
+        for var i: usize = 0; i < bases.size(); ++i {
+            var *base = bases.get(i)->base
+            if is_null_addr(base) {
+                continue
+            }
+
+            var *b? = dyn_cast_if_present<RecordType>(
+                canon_unqual(base->canonical),
+            )
+
+            var *p? = if (b != &null) => (decl_pattern(b->decl)) else => &null
+            if p != &null {
+                out.push(unwrap!(p))
+            }
+        }
+
+        return out
+    }
+
+    /// The scope of the record that `x.m` / `p->m` calls a method on
+    priv fn _home_of(self, callee: *Expr) -> *DeclContext? {
+        var tu = TypeUtil(self._sc)
+        var *r? = dyn_cast_if_present<RecordType>(
+            canon_unqual(tu.object_of(tu.receiver_type(callee))),
+        )
+
+        return if (r != &null) => (dc_of(decl_pattern(r->decl))) else => &null
+    }
+
+    /// The type of an argument of `n` is the instance's, so the overload can be
+    priv static fn _asks_instance(n: *Expressions::CallExpr) -> bool {
+        for var i: usize = 0; i < n->args.size(); ++i {
+            var *t? = n->args[i]->type_
+            if t == &null || SeqTypeScan::_depends(t) {
+                return true
+            }
+        }
+
+        return false
+    }
+
+    priv static fn _depends(t: *Type?) -> bool {
+        return t != &null && (t->is_dependent() || t->is_instantiation_dependent())
+    }
+
+    /// A specialization that may serve an instance of `owner` declares its
+    /// member `m` with another type than `owner` gives it there
+    priv fn _respelled(self, m: *Decl, owner: *Decl) -> bool {
+        var ds = Speller::declarations(owner, self._sc->instances)
+        for var i: usize = 1; i < ds.size(); ++i {
+            var sargs         = decl_spec_args(ds[i])
+            var args: [*Type]
+            for var k: usize = 0; k < sargs.size(); ++k {
+                if !is_null_addr(sargs[k]) && sargs[k]->canonical != &null {
+                    args.push(unwrap!(sargs[k]->canonical))
+                }
+            }
+
+            var at = Substitution(self._sc)
+            at.keep_unbound = true
+            at.bind_params(ds[0], decl_generic_params(ds[0]), args)
+            var like: [*Type?] = [SeqTypeScan::_value_at(m, &at)]
+            for o in self._named(m, dc_of(ds[0])) {
+                like.push(SeqTypeScan::_value_at(o, &at))
+            }
+
+            if !self._declares(ds[i], m, like) {
+                return true
+            }
+        }
+
+        return false
+    }
+
+    /// Each member of `d` with the name and the kind of `m` gives a value of one
+    /// of the canonical types `like`, or `d` has none of that name to call
+    priv fn _declares(self, d: *Decl, m: *Decl, const like: [*Type?]) -> bool {
+        var ms = self._named(m, dc_of(d))
+        if ms.is_empty() {
+            return decl_bases(d).size() == 0
+        }
+
+        var any = false
+        for o in ms {
+            if o->kind != m->kind {
+                continue
+            }
+
+            any = false
+            for var i: usize = 0; i < like.size() && !any; ++i {
+                any = SeqTypeScan::_value_of(o) == like[i]
+            }
+
+            if !any {
+                return false
+            }
+        }
+
+        return any
+    }
+
+    /// _value_of `m` where `at` replaces the parameters of its record
+    priv static fn _value_at(m: *Decl, at: *Substitution) -> *Type? {
+        var *t? = SeqTypeScan::_value_of(m)
+        return if (t != &null) => (canon_unqual(at->substitute(t))) else => &null
+    }
+
+    /// The scope `home`, or that of a record it derives from, has another
+    /// function of `f`'s name, with another result type. The two of a `const`
+    /// and a plain method are one
+    priv fn _has_rival(self, f: *FunctionDecl, home: *DeclContext?) -> bool {
+        for o in self._named(f, home) {
+            if isa<FunctionDecl>(o) && SeqTypeScan::_value_of(o) != SeqTypeScan::_value_of(f) {
+                return true
+            }
+        }
+
+        var *d? = if (home != &null) => (home->owner_decl()) else => &null
+        for b in SeqTypeScan::_above(d) {
+            if self._has_rival(f, dc_of(b)) {
+                return true
+            }
+        }
+
+        return false
+    }
+
+    /// The declarations of `m`'s name in the scope `home`
+    priv fn _named(self, m: *Decl, home: *DeclContext?) -> [*Decl] {
+        var out: [*Decl]
+        if home == &null {
+            return out
+        }
+
+        var nm  = decl_name(m, self._sc->ctx)
+        var *f? = dyn_cast<FunctionDecl>(m)
+        var key = if (f != &null) => (NameLookup::member_key(self._sc->ctx, unwrap!(f), unwrap!(home)))
+                  else => DeclName::ident(self._sc->ctx->get_ident_imm(decl_name_tok(m)))
+        var *cell? = MemberLookup(self._sc).in_scope(home, key, nm)
+        for var i: usize = 0; cell != &null && i < cell->size(); ++i {
+            var *o? = cell->get(i)
+            if o != &null {
+                out.push(unwrap!(o))
+            }
+        }
+
+        return out
+    }
+
+    /// The canonical type of the value `m` gives, with no reference and no
+    /// `const` on it: a function's result, a field's or a variable's type.
+    /// Null for none
+    priv static fn _value_of(m: *Decl) -> *Type? {
+        var *f? = dyn_cast<FunctionDecl>(m)
+        var *t? = if (f != &null) => (unwrap!(f)->return_type) else => decl_written_type(m)
+        return if (t == &null) => (&null) else => canon_unqual(peel_ref(t->canonical))
     }
 }
 
@@ -2617,7 +2939,7 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
         vd->dtor_mode    = LocalDtor::Flagged
         vd->starts_empty = true
         out->push(DeclStmt::create(self.ctx, vd->range, vd))
-        if !self._noted {
+        if !self._noted || vd->slot_type == SlotType::Instance {
             return
         }
 
@@ -2657,7 +2979,7 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
             asg->remake = Expressions::REMAKE_DEAD
         }
 
-        if !self._noted {
+        if !self._noted || vd->slot_type == SlotType::Instance {
             return asg
         }
 
@@ -2686,9 +3008,124 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
             &null,
         )
 
+        vd->slot_type = self._slot_type(e, false)
         self._empty(vd, out)
         var *made = self._build(vd, e)
-        return if (self._noted) => (self.plan.synth.deref(e->range, made, vd->type_)) else => made
+        return if (self._noted && vd->slot_type != SlotType::Instance) => (self.plan.synth.deref(
+                   e->range,
+                   made,
+                   vd->type_,
+               ))
+               else => made
+    }
+
+    /// What the storage of `e`, or a lambda that returns it, does where an
+    /// instance gives `e` another type than its own. The storage can keep that
+    /// type where a member of a specialization or an overload is known to give
+    /// it (SeqTypeScan), and where only what fills it reads it, not a name
+    /// (`named`). Every other value that is written with a type of its own is
+    /// compared: what the scan does not know, a specialization in C++ say, is
+    /// an error at the instance and never a value cut to the body's type
+    priv fn _slot_type(self, e: *Expr, named: bool) -> SlotType {
+        // `Box<T>::make()` has no part whose type depends on `T`, so the body is
+        // asked. An initializer outside a function can be a generic record's
+        if is_null_addr(self.sc->instances)
+            || self._fn != &null && !fn_body_is_template(self._fn)
+            || isa_and_present<FunctionPointerType>(canon_unqual(e->type_))
+            || !self._own_text(e) {
+            return SlotType::Body
+        }
+
+        var scan = SeqTypeScan(self.sc)
+        if scan.gives_self(e) {
+            return SlotType::Body
+        }
+
+        scan.dyn()->dispatch_expr(e)
+        return if (scan.found && !named) => (SlotType::Instance) else => SlotType::Same
+    }
+
+    /// `e` as EmitIR writes it has the type its instance gives it: a call, a
+    /// member, or a block or an `if` whose value is one. A literal has none,
+    /// C++ gives an operator on a `u8` an `int`, and a `T` on its way into a
+    /// `T?` is written as the `T`: the storage converts those. A kind in doubt
+    /// is one with a type of its own, because a wrong `true` is an error at
+    /// compile time and a wrong `false` can cut a value with no message
+    priv fn _own_text(self, e: *Expr?) -> bool {
+        var *x? = strip_unsafe(e)
+        if x == &null {
+            return false
+        }
+
+        var *t? = canon_unqual(peel_ref(x->type_))
+        match x->kind {
+            case ExprKind::IntegerLiteralExpr,   ExprKind::FloatingLiteralExpr,
+                 ExprKind::StringLiteralExpr,    ExprKind::CharacterLiteralExpr,
+                 ExprKind::BooleanLiteralExpr,   ExprKind::NullLiteralExpr,
+                 ExprKind::ListLiteralExpr,      ExprKind::TupleLiteralExpr,
+                 ExprKind::SetLiteralExpr,       ExprKind::MapLiteralExpr,
+                 ExprKind::NamedInitializerExpr, ExprKind::AnonInitializerExpr,
+                 ExprKind::InitListExpr,         ExprKind::VariantInitExpr,
+                 ExprKind::RangeExpr,            ExprKind::ClosureExpr,
+                 ExprKind::BinaryOperatorExpr,   ExprKind::ImplicitBoundaryCastExpr {
+                return false
+            } case ExprKind::UnaryOperatorExpr {
+                var *u = cast<Expressions::UnaryOperatorExpr>(x)
+                return self.tu.nullable_inner(t) == &null
+                    && u->is_prefix()
+                    && (u->op_token.kind == TokenKind::OpStar
+                        || u->op_token.kind == TokenKind::OpAmp)
+            } case ExprKind::TypeCastExpr {
+                var *to = cast<Expressions::TypeCastExpr>(x)
+                return (to->instance_move
+                    || !is_null_addr(to->target)
+                        && isa_and_present<CXXRValueRefType>(
+                            to->target->canonical,
+                        ))
+                    && self._own_arm(to->operand, t)
+            } case ExprKind::StmtExpr {
+                var *last? = dyn_cast_if_present<ExpressionStmt>(
+                    LowerSynth::tail_stmt(cast<Expressions::StmtExpr>(x)),
+                )
+
+                return last != &null && self._own_arm(last->expr, t)
+            } case ExprKind::IfExpr {
+                var *c = cast<Expressions::IfExpr>(x)
+                for var i: usize = 0; i <= c->arm_count(); ++i {
+                    if !self._own_arm(c->arm(i), t) {
+                        return false
+                    }
+                }
+
+                return c->field_of == &null
+            } case ExprKind::NamedIdentExpr, ExprKind::AssignOperatorExpr {
+                // the node of a name that goes into a `T?` has that type, and its
+                // text is the `T`. The conversion cuts nothing: a name has the type
+                // that the body gives it at every instance
+                return self.tu.nullable_inner(t) == &null
+            } case ExprKind::ChainExpr,         ExprKind::CallExpr,     ExprKind::SubscriptExpr,
+                   ExprKind::TryCatchExpr,      ExprKind::MatchExpr,    ExprKind::AwaitExpr,
+                   ExprKind::SpawnExpr,         ExprKind::ThreadExpr,   ExprKind::ConstraintExpr,
+                   ExprKind::SizeOfExpr,        ExprKind::AlignOfExpr,  ExprKind::TypeOfExpr,
+                   ExprKind::EvalExpr,          ExprKind::UnsafeExpr,   ExprKind::DeleteExpr,
+                   ExprKind::PackExpansionExpr, ExprKind::ParenExpr,    ExprKind::VerbatimExpr,
+                   ExprKind::NamedArgExpr,      ExprKind::UnwrapExpr,   ExprKind::DefinedExpr,
+                   ExprKind::AttributedExpr,    ExprKind::PanicOpExpr,  ExprKind::TypeTraitExpr,
+                   ExprKind::CxxNewExpr,        ExprKind::OffsetOfExpr, ExprKind::RecoveryExpr,
+                   ExprKind::ExprKindCount {
+                return true
+            }
+        }
+    }
+
+    /// _own_text of `e`, the value of a block or of an arm, where the whole has
+    /// the type `t`. An arm that does not return gives none, and a move that
+    /// the instance decides can have none written down
+    priv fn _own_arm(self, e: *Expr?, t: *Type?) -> bool {
+        var *a? = if (e != &null) => (canon_unqual(peel_ref(e->type_))) else => &null
+        var *b? = dyn_cast_if_present<BuiltinType>(a)
+        return b != &null && b->builtin == BuiltinKind::Never
+            || (a == &null || a == t) && self._own_text(e)
     }
 
     /// `s` declares, in a block inside a statement, a local that holds an
@@ -2718,6 +3155,7 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
         v->init      = &null
         v->auto_copy = false
         v->type_     = canon_unqual(e->type_)
+        v->slot_type = self._slot_type(e, true)
         self._empty(v, unwrap!(out))
         return ExpressionStmt::create(self.ctx, s->range, self._build(v, e))
     }
@@ -2882,7 +3320,8 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
     /// The pointer is what tells a temporary under an arm that did not run,
     /// or in a static's initializer on a later pass: `finally()` ends the
     /// object without a look at the storage's flag. An exit in the middle of
-    /// the initializer leaves them to the storage.
+    /// the initializer leaves them to the storage. Storage that an instance
+    /// types has no pointer: its end reads the flag (SlotType::Instance)
     priv fn _hold_decl(self, d: *VariableDecl, s: *Stmt, out: *[*Stmt]) {
         var held: [*Stmt]
         self._noted = true
@@ -2893,9 +3332,24 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
         }
 
         out->push(s)
-        for var i = held.size(); i > 1; i -= 2 {
-            var *x = cast<VariableDecl>(cast<DeclStmt>(held[i - 2])->decl)
+        var i = held.size()
+        while i > 0 {
             var *p = cast<VariableDecl>(cast<DeclStmt>(held[i - 1])->decl)
+            if p->slot_type == SlotType::Instance {
+                out->push(
+                    ExpressionStmt::create(
+                        self.ctx,
+                        s->range,
+                        self.plan.synth.end_of(p, s->range),
+                    ),
+                )
+
+                i -= 1
+                continue
+            }
+
+            var *x = cast<VariableDecl>(cast<DeclStmt>(held[i - 2])->decl)
+            i -= 2
             var *made = self.plan.synth.bool_binary(
                 s->range,
                 self.plan.synth.use_of(p, s->range, Expr::ValueCategory::LValue),
@@ -2978,8 +3432,15 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
 
         lb.push(ExpressionStmt::create(self.ctx, r->range, r))
         var *se = self.plan.synth.stmt_expr(r, &lb, self.tu.as_value(r->type_))
+        var *of = cast<Expressions::StmtExpr>(se)
+        of->outlives = true
+        // a name keeps `-> T`: C++ moves a local out of a lambda whose result is
+        // deduced in a template, and builds it in place for a written one
+        var how = self._slot_type(r, false)
+        if how == SlotType::Instance || !isa_and_present<NamedIdentExpr>(self.tu.strip_parens(r)) {
+            of->value_type = how
+        }
 
-        cast<Expressions::StmtExpr>(se)->outlives = true
         return se
     }
 
@@ -3585,6 +4046,7 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
         var *vd = self.plan.synth.local(e->range, "arm", t, &null)
         vd->header_scope = true
         if record {
+            vd->slot_type = self._slot_type(unwrap!(e), true)
             self._empty(vd, out)
         } else {
             out->push(DeclStmt::create(self.ctx, e->range, vd))
@@ -6669,7 +7131,7 @@ pub class StmtTemps derives ASTWriter<StmtTemps> {
     }
 
     /// The value something after the statement or the block being walked
-    /// reads has type `t`, or is a `place`.
+    /// reads has type `t`, or is a `place`
     priv fn _left(self, t: *Type?, place: bool) {
         self._read = place || self._seq->plan.holds_address(t)
         self._view = place || self._read && !self._seq->plan.tu.is_string(t)

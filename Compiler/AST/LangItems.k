@@ -5505,9 +5505,46 @@ pub class LowerTargets {
         return "__kairo_urf"
     }
 
+    /// union_local_raw_flagged for a value that an instance types
+    /// (SlotType::Instance): `__kairo_urk<T>` has room for a `T` and
+    /// for any value of up to 128 bytes, and ends the one it was given.
+    /// shortcut: a wider one that is no `T` is refused; give it storage of its
+    /// own if a program needs that
+    pub static fn union_local_instance() -> string {
+        return "__kairo_urk"
+    }
+
+    /// `__kairo_same<T>(new auto(e))` builds `e` in its own type, and is an
+    /// error where that is not `T` (SlotType::Same): `new T(e)` would convert it
+    /// with no message. The `const` of what a pointer points to is not compared
+    pub static fn same_type() -> string {
+        return "__kairo_same"
+    }
+
+    /// How the errors of a value that has another type at an instance begin
+    pub static fn other_type_text() -> string {
+        return "a specialization or an overload gives this value "
+    }
+
+    /// `__kairo_ret<T>(f, a)` is `f(a)`, and an error where that is not a `T`
+    pub static fn same_result() -> string {
+        return "__kairo_ret"
+    }
+
+    /// union_local_instance's members that take the value just built in it: one
+    /// answers the object, the other the object as an rvalue
+    pub static fn union_local_kept() -> string {
+        return "__kept"
+    }
+
+    pub static fn union_local_taken() -> string {
+        return "__taken"
+    }
+
     /// The storage of the temporaries of a block that outlive it
     /// (StmtExpr::outlives), as one C++ temporary: `__kairo_uo<A, B>` holds
-    /// a `__kairo_urf<A>` in `s`, empty at first, and the rest in `r`. Its
+    /// a `__kairo_urf<A>` in `s`, empty at first, and the rest in `r`. An
+    /// argument that is a union_local_instance is held as it is. Its
     /// destructor ends what was built, the last one first.
     pub static fn union_local_outer() -> string {
         return "__kairo_uo"

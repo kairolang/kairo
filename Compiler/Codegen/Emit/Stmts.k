@@ -120,6 +120,7 @@ import Codegen::Spell::Spell::Speller
 import Diagnostic::Code::instance_diag_text
 import Diagnostic::Registry::DiagID
 import Location::SourceRange::SourceRange
+import Sema::Type::TypeTestBranch::type_test_of
 import Support::Escape::{
     CEscapeStyle,
     c_escape,
@@ -986,7 +987,7 @@ extend EmitIR {
 
         var *outer? = self._type_test
         if n->is_eval {
-            var *t? = self._type_test_of(n->cond)
+            var *t? = type_test_of(n->cond)
             if t != &null {
                 self._type_test = t
             }
@@ -1007,22 +1008,5 @@ extend EmitIR {
         }
 
         self._type_test = outer
-    }
-
-    /// The first type comparison in the condition `e0`, or null
-    priv fn _type_test_of(self, e0: *Expr?) -> *BinaryOperatorExpr? {
-        var *e? = strip_parens(e0)
-        var *u? = dyn_cast_if_present<UnaryOperatorExpr>(e)
-        if u != &null {
-            return self._type_test_of(u->operand)
-        }
-
-        var *b? = dyn_cast_if_present<BinaryOperatorExpr>(e)
-        if b == &null || b->type_cmp_lhs != &null {
-            return b
-        }
-
-        var *l? = self._type_test_of(b->lhs)
-        return if (l != &null) => (l) else => self._type_test_of(b->rhs)
     }
 }

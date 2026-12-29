@@ -687,6 +687,7 @@ pub class MixinCast {
     pub var arg:  u32         = 0 ///< the argument of `base` that names the target.
     pub var at:   SourceRange = SourceRange::invalid()
     pub var node: u64         = 0 ///< the cast's address: once per cast, and gone with its tree.
+    pub var rank: u64         = 0 ///< sema_mint_rank of the group that has it
     pub var from: string ///< the two types, as written there.
     pub var to:   string
 
@@ -879,7 +880,8 @@ pub class InstanceEntry derives HeapOwner {
     /// counted against the extent at its arguments (ArrayIndexCheck).
     pub var extent_checked: bool = false
     /// How many walks of its body MixinObjectCheck has made: one at its own
-    /// arguments, then one per element of `on_owners`.
+    /// arguments, then one per element of `on_owners`. u32::MAX for one it
+    /// does not walk
     pub var mixin_walks: u32 = 0
     /// Its layout facts (adt_shape, adt_size, type_ids, payload_offset)
     /// are final, or it is no generic ADT's instance: later sweeps skip it.
@@ -1074,6 +1076,8 @@ pub class InstantiationRegistry {
     /// Every MixinCast, and every MixinSite not reported.
     priv var _mixin_casts: [MixinCast]
     priv var _mixin_sites: [MixinSite]
+    /// The smallest rank note_mixin was called at, u64::MAX before
+    priv var _mixin_rank: u64 = u64::MAX
     /// The SiteGuards of each site, by its node's address, outermost first.
     priv var _site_guards: llvm::DenseMap<u64, [SiteGuard]>
     /// The SureSites of each generic function that has one, by its
@@ -1456,17 +1460,40 @@ pub class InstantiationRegistry {
         }
 
         self._mixin_casts.push(x)
+        self._mixin_casts[self._mixin_casts.size() - 1].rank = *sema_mint_rank()
+        self._note_mixin()
     }
 
-    /// The program has a MixinCast.
-    pub fn has_mixin_casts(self) -> bool {
+    /// The calling thread's group has a class or a cast without which the
+    /// program has no MixinSite to report
+    pub fn note_mixin(self) {
+        if self._frozen_now() {
+            self._frozen_write("note_mixin")
+        }
+
+        var lock = kairo::std::LockGuard(self._mu)
+        self._note_mixin()
+    }
+
+    /// Under the lock
+    priv fn _note_mixin(self) {
+        if *sema_mint_rank() < self._mixin_rank {
+            self._mixin_rank = *sema_mint_rank()
+        }
+    }
+
+    /// note_mixin was called in the calling thread's group or an earlier
+    /// one. A later one's front may have called it too, and does not count:
+    /// the answer is the one-thread run's
+    pub fn has_mixins(self) -> bool {
         var rlock = RegistryRead(self._read_mutex())
-        return self._mixin_casts.size() > 0
+        return self._mixin_rank <= *sema_mint_rank()
     }
 
     /// The MixinCast from `base` at argument `arg` that comes first in the
     /// sources, into `out`; false when there is none. Not the first
-    /// recorded: the fronts that record them run side by side.
+    /// recorded, and none of a later group than the caller's: the fronts
+    /// that record them run side by side
     pub fn mixin_cast_of(self, base: *Decl, arg: u32, out: *MixinCast) -> bool {
         var rlock = RegistryRead(self._read_mutex())
         var found = false
@@ -1474,6 +1501,7 @@ pub class InstantiationRegistry {
             var *c = &self._mixin_casts[i]
             if c->base != base
                 || c->arg != arg
+                || c->rank > *sema_mint_rank()
                 || found && out->at.start.raw() <= c->at.start.raw() {
                 continue
             }
@@ -1483,6 +1511,7 @@ pub class InstantiationRegistry {
             out->arg  = c->arg
             out->at   = c->at
             out->node = c->node
+            out->rank = c->rank
             out->from = c->from.copy()
             out->to   = c->to.copy()
         }

@@ -1467,10 +1467,31 @@ extend InterfaceEmitter {
         )
 
         self._cg->out()->brk()
+        // A check stands in the helper that the lowered code calls: clang reports
+        // the one of a helper called by another helper at that helper's text
+        var says = ", \"" + LowerTargets::other_type_text()
+        var use_ = ". In a statement of its own, pass the value alone to a generic function that takes 'const x: U' and infers U, and use it there\"); "
+        var is_t = "static_assert(__is_same(V, T) || (__is_pointer(V) && __is_pointer(T) && __is_same(__remove_cv(__remove_pointer(V)), __remove_cv(__remove_pointer(T))))" + says + "another type than the generic body was checked with" + use_
+        self._cg->out()->spell(
+            at,
+            "template <class T, class V> __attribute__((always_inline)) constexpr void " + LowerTargets::same_type() + "(V*) noexcept { " + is_t + "} template <class T, class F, class A> __attribute__((always_inline)) constexpr auto " + LowerTargets::same_result() + "(F&& f, A&& a) { using V = decltype(f(static_cast<A&&>(a))); " + is_t + "return f(static_cast<A&&>(a)); }",
+        )
+
+        self._cg->out()->brk()
+        // Room for the value of an instance whose type the body does not name:
+        // built by `new auto`, so its own type says how it ends
+        var uk = LowerTargets::union_local_instance()
+        var held = "(V* x) noexcept { static_assert(sizeof(V) <= sizeof(S) && alignof(V) <= alignof(S)" + says + "a type that the generic body has no room to keep: over 128 bytes, or of more than 16-byte alignment" + use_ + "d = [](void* p) noexcept { ::" + ds + "(*static_cast<V*>(p)); }; live = true; return "
+        self._cg->out()->spell(
+            at,
+            "template <class T> struct " + uk + " { struct alignas(16) alignas(T) S { union { T " + ob + "; char " + LowerTargets::union_local_none() + "; char __room[128]; }; S() noexcept {} ~S() {} } s; bool live; void (*d)(void*) noexcept; " + uk + "() noexcept {} template <class V> V& " + LowerTargets::union_local_kept() + held + "*x; } template <class V> V&& " + LowerTargets::union_local_taken() + held + "static_cast<V&&>(*x); } void " + kl + "() noexcept { if (live) { live = false; d(&s); } } static void " + dr + "(void* p) noexcept { static_cast<" + uk + "*>(p)->" + kl + "(); } };",
+        )
+
+        self._cg->out()->brk()
         var uo = LowerTargets::union_local_outer()
         self._cg->out()->spell(
             at,
-            "template <class... T> struct " + uo + " { void " + kl + "() noexcept {} }; template <class T, class... R> struct " + uo + "<T, R...> { " + rf + "<T> s; " + uo + "<R...> r; " + uo + "() noexcept { s.live = false; } void " + kl + "() noexcept { r." + kl + "(); s." + kl + "(); } ~" + uo + "() { " + kl + "(); } };",
+            "template <class T> struct " + uo + "_s { using t = " + rf + "<T>; }; template <class T> struct " + uo + "_s<" + uk + "<T>> { using t = " + uk + "<T>; }; template <class... T> struct " + uo + " { void " + kl + "() noexcept {} }; template <class T, class... R> struct " + uo + "<T, R...> { typename " + uo + "_s<T>::t s; " + uo + "<R...> r; " + uo + "() noexcept { s.live = false; } void " + kl + "() noexcept { r." + kl + "(); s." + kl + "(); } ~" + uo + "() { " + kl + "(); } };",
         )
 
         self._cg->out()->brk()

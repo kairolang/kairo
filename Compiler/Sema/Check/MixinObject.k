@@ -22,9 +22,12 @@
 ///     whose instances is cast down. The last is asked of the program, not
 ///     of K: the cast may be in a function or an extension of a file that
 ///     neither K nor the object knows. So casts and places are both the
-///     registry's (MixinCast, MixinSite), a place waits there for its
-///     cast, and an instance's body is walked in the first file that has
-///     one.
+///     registry's (MixinCast, MixinSite), and a place waits there for its
+///     cast. An instance's body is walked with the file that made it live:
+///     another may not see the extension an `eval if` in it asks about, and
+///     both branches would be left out (untaken_branches). A program with
+///     no class that names a class in a base's arguments, and no such cast,
+///     walks none (has_mixins).
 ///
 ///     `X: type` is C++'s to check, and its casts are not recorded.
 ///
@@ -91,7 +94,7 @@ pub class MixinObjectCheck {
         var held: [MixinHeld]
         DestructibleCheck(self.sc).mixin_objects(&self._parts, &held)
         self._file(&held, null, "")
-        if !reg->has_mixin_casts() {
+        if !reg->has_mixins() {
             return
         }
 
@@ -150,13 +153,16 @@ pub class MixinObjectCheck {
                 || e->primary == &null
                 || e->failed
                 || e->is_explicit
-                || e->dep_args
-                || decl_is_imported(e->primary)
-                || self._in_container(e) {
+                || e->dep_args {
                 continue
             }
 
             if e->mixin_walks == 0 {
+                if decl_is_imported(e->primary) || self._in_container(e) {
+                    e->mixin_walks = u32::MAX
+                    continue
+                }
+
                 var none: [*InstanceEntry]
                 self._walk(cc, e, &none)
                 e->mixin_walks = 1

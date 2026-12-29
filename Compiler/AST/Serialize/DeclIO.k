@@ -650,6 +650,11 @@ fn io_variable_decl(ar: *ASTArchive, n: *Declarations::VariableDecl) {
         ar->sema_false(n->header_scope, "VariableDecl::header_scope")
         ar->sema_false(n->gen_iter, "VariableDecl::gen_iter")
         ar->sema_false(n->starts_empty, "VariableDecl::starts_empty")
+        ar->sema_is(
+            n->slot_type == Declarations::SlotType::Body,
+            "VariableDecl::slot_type",
+        )
+
         ar->sema_false(n->never_built, "VariableDecl::never_built")
         ar->sema_false(n->borrows, "VariableDecl::borrows")
         ar->sema_false(n->borrow_inst, "VariableDecl::borrow_inst")

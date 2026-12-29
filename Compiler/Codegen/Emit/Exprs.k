@@ -137,10 +137,9 @@ import Codegen::Emit::Stmts
 import Codegen::Plan::Visitors::CaptureWrites
 import Codegen::Spell::Records::CxxHeap
 import Codegen::Spell::Spell::Speller
-import Diagnostic::Code::DiagCode
-import Diagnostic::Registry::DiagID
 import Location::SourceRange::SourceRange
 import Sema::Type::TargetFeatures::file_line_text
+import Sema::Type::TypeTestBranch::report_refused
 import Support::NullAddr::is_null_addr
 
 extend EmitIR {
@@ -270,19 +269,7 @@ extend EmitIR {
             return
         }
 
-        var b = self._cg->ctx->diag_sink.report(
-            DiagCode(DiagID::SC001E),
-            e->range.start,
-            "this expression does not type-check",
-        )
-
-        b.first(e->range)
-        b.note(
-            DiagCode(DiagID::SC001N),
-            t->range.start,
-            "a type parameter compared here keeps its general type in the branch; to use a value as the type it is compared with, write an overload for that type",
-        )->child_first(t->range)
-        b.emit()
+        report_refused(&self._cg->ctx->diag_sink, e, unwrap!(t))
         codegen_stop(self._cg->ctx)
     }
 

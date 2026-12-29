@@ -39,7 +39,10 @@ import AST::Node::Casting::{
     isa,
     isa_and_present,
 }
-import AST::Node::Declarations::FieldDecl
+import AST::Node::Declarations::{
+    FieldDecl,
+    SlotType,
+}
 import AST::Node::Expressions::{
     AssignOperatorExpr,
     ParenExpr,
@@ -356,7 +359,10 @@ extend EmitIR {
 
         self._ns_init  = ns
         self._se_value = saved_se
-        self._cg->out()->spell(se->range, " }(" + given + ")")
+        self._cg->out()->spell(
+            se->range,
+            (if (se->value_type == SlotType::Same) => (" }, ") else => " }(") + given + ")",
+        )
     }
 
     /// A binding form's brackets: a statement expression, or at namespace

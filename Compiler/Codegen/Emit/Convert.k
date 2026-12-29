@@ -99,6 +99,7 @@ import Codegen::Emit::EmitIR::EmitIR
 import Codegen::Emit::Exprs
 import Codegen::Emit::Lanes
 import Codegen::Emit::Literals
+import Codegen::Emit::Locals
 import Codegen::Emit::Names
 import Codegen::Emit::Operators
 import Codegen::Emit::Stmts
@@ -2061,7 +2062,11 @@ extend EmitIR {
             && n->target->canonical != &null
             && (isa_and_present<CXXRValueRefType>(n->target->canonical)
                 || isa_and_present<CXXLValueRefType>(n->target->canonical)) {
-            self._cast_to(n->target, n->operand, "static_cast")
+            if !isa_and_present<CXXRValueRefType>(n->target->canonical)
+                || !self._taken_fill(n->operand) {
+                self._cast_to(n->target, n->operand, "static_cast")
+            }
+
             return
         }
 

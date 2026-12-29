@@ -61,6 +61,7 @@ import AST::Node::Declarations::{
     GenericParamDecl,
     PanicSetState,
     ParamDecl,
+    SlotType,
 }
 import AST::Node::PrimaryExpressions::{
     ChainExpr,
@@ -659,6 +660,8 @@ pub class StmtExpr derives Expr {
     /// stands ahead of. SequenceLowering writes it, EmitIR::_outliving
     /// renders it.
     pub var outlives: bool = false
+    /// The type that the value of such a block is given in
+    pub var value_type: SlotType = SlotType::Body
     /// `({ call; () })`, a `void` call whose value is used
     /// (UnitLowering::unit_after), or the writes of a split assignment to a
     /// lane or a bit-field (SequenceLowering::_split_write): a block from the

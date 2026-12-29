@@ -248,6 +248,15 @@ pub enum LocalDtor derives u8 {
     Flagged,
 }
 
+/// What storage does with a value that a generic body builds in it, where the
+/// instance can give the value another type than the body was checked with.
+/// Written by SequenceLowering (_slot_type)
+pub enum SlotType derives u8 {
+    Body = 0, ///< the value is converted to the type of the body
+    Same,     ///< an instance that gives the value another type is an error
+    Instance, ///< the value is kept in the type that its instance gives it
+}
+
 /// Who ends the object a by-value parameter of a destructive type names
 /// (ParamDecl::owner). C++ passes such a parameter as `T&&`
 /// (DeclFacts::fn_keeps_value_params, Compiler/Spec/Ownership.md#by-value-parameters),
@@ -1415,6 +1424,9 @@ pub class VariableDecl derives Decl, FFILinkage<VariableDecl>, HeapOwner {
     /// (REMAKE_DEAD). Either way the end of its block destroys it only if
     /// one was built.
     pub var starts_empty: bool = false
+    /// The type that storage of a temporary (starts_empty) keeps its value in.
+    /// What fills an Instance one is what reads it (SequenceLowering::slot_of)
+    pub var slot_type: SlotType = SlotType::Body
     /// starts_empty, and nothing in its scope assigns it (MoveCheck): no
     /// object is ever built, every use is an error, so EmitIR writes no
     /// storage for it, no construction and no destruction.
