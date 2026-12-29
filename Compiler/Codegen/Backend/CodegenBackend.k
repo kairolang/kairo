@@ -263,6 +263,7 @@ pub class CodegenBackend derives TokenFiller {
     priv var _agree_said:  bool           = false
     priv var _agree_found: [AgreeFinding]
     priv var _saw_time:    bool           = false ///< saw_time
+    priv var _unasked:     bool           = false ///< unasked_place
     /// Kairo fids of the header files in _sets outside every include closure
     /// of this file's ffi imports: their strong definitions are another
     /// TU's to emit (defines_from).
@@ -994,6 +995,7 @@ pub class CodegenBackend derives TokenFiller {
         ktime_clang_end(*clang_time)
         self._agree_report(inj)
         self._saw_time = self._saw_time || inj->saw_time
+        self._unasked  = self._unasked || inj->agree != &null && inj->agree->unasked_places > 0
         return ok
     }
 
@@ -1039,12 +1041,19 @@ pub class CodegenBackend derives TokenFiller {
         self._agree_said = false
         self._agree_found.clear()
         self._saw_time = false
+        self._unasked  = false
     }
 
     /// A run of this TU expanded __DATE__, __TIME__ or __TIMESTAMP__ itself
     /// (KairoInject::saw_time).
     fn saw_time(self) -> bool {
         return self._saw_time
+    }
+
+    /// A run of this TU put a place of Kairo code into the object that the
+    /// fill did not ask for (SemaAgreeTable::unasked_places)
+    fn unasked_place(self) -> bool {
+        return self._unasked
     }
 }
 
@@ -1348,6 +1357,12 @@ pub class CodegenJob {
     /// -source-date-epoch fixes them: the object holds when it was built,
     /// so it is neither fetched nor stored.
     pub var time_macro: bool = false
+    /// `stream` holds the position of each token: under -g, and for a stream
+    /// with a call that asks for its place (HashSink::asks_place)
+    pub var place_keyed: bool = false
+    /// Clang put a place of Kairo code into the object, and `stream` holds
+    /// none: the object is not stored
+    pub var place_unkeyed: bool = false
     /// What hash_stream's fill reported, kept apart from ctx->diag_sink: the
     /// codegen-time diagnostics of a TU the cache serves (replay_hashed). A
     /// TU that compiles leaves them here, its own fill reports the same
@@ -1612,6 +1627,8 @@ pub class CodegenJob {
         // and a TU that is not clean is rare enough to pay for twice.
         if self.iface != &null && self.sink.size() > 0 {
             self.sink.discard()
+            // clang counts the errors in its client, and a run after one fails
+            a->clear()
             self.written.clear()
             cg.set_interface_pch(&null)
             cg.forget_runs()
@@ -1622,6 +1639,10 @@ pub class CodegenJob {
         // Of the runs that wrote the object kept.
         if cg.saw_time() {
             self.time_macro = true
+        }
+
+        if cg.unasked_place() && !self.place_keyed {
+            self.place_unkeyed = true
         }
 
         // The driver already put the interface PCH's findings for this TU's
@@ -1643,9 +1664,7 @@ pub class CodegenJob {
             @destroy c
         }
 
-        for var d: *Diagnostic in self._hashed {
-            @destroy d
-        }
+        self._free_hashed()
 
         if self.plan != &null {
             @destroy self.plan
@@ -1673,7 +1692,20 @@ pub class CodegenJob {
     /// finished and prepare_shared filled, and writes only its own
     /// context and this TU's diag_sink, both under the plan's lease: the
     /// interface PCH's stream may ask for the same plan at the same time
-    pub fn hash_stream(self, r: *CodegenRun, paths: *RecordedPaths?) {
+    ///
+    /// `places`: hash token positions too, each file by its path in the form
+    /// `paths` gives. Without, a stream that turns out to need them is hashed
+    /// again
+    pub fn hash_stream(self, r: *CodegenRun, paths: *RecordedPaths, places: bool) {
+        self.place_keyed = places || self._hash_fill(r, &null)
+        if self.place_keyed {
+            self._hash_fill(r, paths)
+        }
+    }
+
+    /// One fill of hash_stream. Whether a call of the stream asks for its
+    /// place
+    priv fn _hash_fill(self, r: *CodegenRun, paths: *RecordedPaths?) -> bool {
         var hs = HashSink(self.ctx->sm, self.ctx->tcm, paths)
         self.make_plan(r)
         var *plan = unwrap!(self.plan)
@@ -1686,9 +1718,19 @@ pub class CodegenJob {
         ie.run()
         ir.emit_tu(plan)
         ie.emit_home_instantiations()
+        self._free_hashed()
         self._hashed      = self.ctx->diag_sink.take_after(mark)
         self.stream       = hs.digest()
         self.stream_files = hs.files()
+        return hs.asks_place
+    }
+
+    priv fn _free_hashed(self) {
+        for var d: *Diagnostic in self._hashed {
+            @destroy d
+        }
+
+        self._hashed.clear()
     }
 
     /// Reports what hash_stream's fill found: the TU is not compiled
@@ -1776,9 +1818,9 @@ pub enum QueueStep derives u8 {
 pub class CodegenQueue {
     pub var run:  *CodegenRun = unset_ptr<CodegenRun>()
     pub var step: QueueStep   = QueueStep::Compile
-    /// HashStream only: hash token positions too, each file by its path in
-    /// this form (ObjectCache::with_locs)
-    pub var  paths:  *RecordedPaths?
+    /// HashStream only: hash_stream's
+    pub var  paths:  *RecordedPaths            = unset_ptr<RecordedPaths>()
+    pub var  places: bool                      = false
     priv var _jobs:  [*CodegenJob]
     priv var _order: [usize]
     priv var _next:  kairo::std::Atomic<usize> = kairo::std::Atomic<usize>(0)
@@ -1820,7 +1862,7 @@ pub class CodegenQueue {
             }
 
             if self.step == QueueStep::HashStream {
-                job->hash_stream(self.run, self.paths)
+                job->hash_stream(self.run, self.paths, self.places)
                 continue
             }
 

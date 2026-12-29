@@ -53,12 +53,12 @@ import AST::Node::Types::{
     FixedArrayType,
     FunctionPointerType,
     PointerType,
-    TypeExpr,
 }
 import AST::OperatorFacts::OperatorFacts
 import Codegen::Interface::InterfaceEmitter::InterfaceEmitter
 import Codegen::Interface::Records
 import Codegen::Plan::EmitPlan::{
+    EmitPlan,
     ExtScope,
     PlanEntry,
     PlanMode,
@@ -982,17 +982,11 @@ extend InterfaceEmitter {
     priv fn _instantiation(self, e: *PlanEntry) {
         var *d?  = e->decl
         var *ie? = e->inst
-        // An instance over a value C++ computes (`Buf<twice(1)>`, Compiler/Spec/Eval.md
-        // 0.2) may be the very specialization another spelling names
-        // (`Buf<2>`), and C++ rejects two explicit instantiations of one: no
-        // line; it is instantiated implicitly where used (its bodies are
-        // visible, as every template's are).
-        for var i: usize = 0; i < unwrap!(ie)->args.size(); ++i {
-            var *v? = dyn_cast<TypeExpr>(unwrap!(ie)->args[i])
-            if v != &null && v->is_computed() {
-                self._dm_instance_assert(d, ie)
-                return
-            }
+        // no line for one: it is instantiated implicitly where used (its
+        // bodies are visible, as every template's are)
+        if EmitPlan::over_computed_value(unwrap!(ie)) {
+            self._dm_instance_assert(d, ie)
+            return
         }
 
         // A record under a `<T: type>` parameter is C++-checked per instance:

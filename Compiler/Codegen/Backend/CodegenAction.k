@@ -149,6 +149,10 @@ pub fn agree_fill_from(t: unsafe *kairo::SemaAgreeTable, sink: *TokenSink) {
         )
     }
 
+    for var tok: u32 in sink->place_asks {
+        t->ask_place(sink->token_raw_loc(tok as usize))
+    }
+
     for var i: usize = 0; i < sink->agree_alts.size(); ++i {
         var a = sink->agree_alts[i]
         t->add_alt(base + a.site, sink->clang_raw_loc(a.name.start))

@@ -525,8 +525,9 @@ extend EmitPlan {
 
     /// Record `d`'s friends (FileFriends), from `d`'s file's declarations.
     /// Coarse on purpose: everything of the file that may name a member Kairo
-    /// lets it name, whether it does or not, so no walk of any body (which
-    /// another TU may not have lowered) decides the text.
+    /// lets it name, so no walk of any body here (which another TU may not have
+    /// lowered) decides the text. Of its functions, only those the file's own
+    /// check did not clear (Speller::reaches_no_hidden).
     ///
     /// Left out, because C++ cannot befriend it from here, and so still unable
     /// to reach a private member in the C++ (ClangDiagAdapter makes the clang
@@ -588,30 +589,14 @@ extend EmitPlan {
         var *items = &unwrap!(tu->program)->items
         for var i: usize = 0; i < items->size(); ++i {
             var item = *items->get(i)
-            if item.kind == TopLevelKind::Stmt {
+            if item.kind == TopLevelKind::Decl {
+                self._ff_item(item.as_decl(), d, unsafe &ns, out)
+            } else if item.kind == TopLevelKind::Stmt {
                 var *ds? = dyn_cast<DeclStmt>(item.as_stmt())
-                var *v? = if (ds != &null
-                              && !is_null_addr(ds->decl)) => (dyn_cast<Declarations::VariableDecl>(
-                              ds->decl,
-                          ))
-                          else => &null
-                if v == &null || !GlobalInitReach::needs_thunk(&self._spell, v) {
-                    continue
+                if ds != &null {
+                    self._ff_item(ds->decl, d, unsafe &ns, out)
                 }
-
-                var vns = self._spell.ns_segments(v)
-                if self._same_ns_vec(vns, ns) {
-                    out->globals.push(v)
-                }
-
-                continue
             }
-
-            if item.kind != TopLevelKind::Decl {
-                continue
-            }
-
-            self._ff_ifaces_in(item.as_decl(), d, out)
         }
     }
 
@@ -775,7 +760,8 @@ extend EmitPlan {
         if f->is_poisoned()
             || f->is_method()
             || DeclFacts::decl_extension_of(f) != &null
-            || Speller::is_fn_spec(f) {
+            || Speller::is_fn_spec(f)
+            || Speller::reaches_no_hidden(f) {
             return 0
         }
 
@@ -832,15 +818,29 @@ extend EmitPlan {
         }
     }
 
-    priv fn _ff_ifaces_in(self, cand: *Decl?, d: *Decl?, out: *FileFriends) {
+    /// What the declaration `cand` of the file adds: an interface that an
+    /// `extend d impl I` names, or the thunk of a variable in `ns`, the
+    /// namespace of `d`. A `thread` variable and one in a `module` or `pub`
+    /// block are declarations, any other of the file is a statement
+    priv fn _ff_item(self, cand: *Decl?, d: *Decl?, ns: unsafe *[string], out: *FileFriends) {
         if cand == &null {
+            return
+        }
+
+        var *v? = dyn_cast<Declarations::VariableDecl>(cand)
+        if v != &null {
+            if GlobalInitReach::needs_thunk(&self._spell, v)
+                && self._same_ns_vec(self._spell.ns_segments(v), *ns) {
+                out->globals.push(v)
+            }
+
             return
         }
 
         if isa<Declarations::VisibilityGroupDecl>(cand) {
             var *g = cast<Declarations::VisibilityGroupDecl>(cand)
             for var i: usize = 0; i < g->members.size(); ++i {
-                self._ff_ifaces_in(g->members[i], d, out)
+                self._ff_item(g->members[i], d, ns, out)
             }
 
             return
@@ -849,7 +849,7 @@ extend EmitPlan {
         if isa<Declarations::FFIBlockDecl>(cand) {
             var *g = cast<Declarations::FFIBlockDecl>(cand)
             for var i: usize = 0; i < g->body.size(); ++i {
-                self._ff_ifaces_in(g->body[i], d, out)
+                self._ff_item(g->body[i], d, ns, out)
             }
 
             return
@@ -858,7 +858,7 @@ extend EmitPlan {
         if isa<Declarations::ModuleDecl>(cand) {
             var *dc = cast<Declarations::ModuleDecl>(cand)
             for var i: usize = 0; i < dc->dc_decls.size(); ++i {
-                self._ff_ifaces_in(*dc->dc_decls.get(i), d, out)
+                self._ff_item(*dc->dc_decls.get(i), d, ns, out)
             }
 
             return

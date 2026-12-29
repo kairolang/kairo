@@ -214,7 +214,6 @@ import Interop::Clang::HeaderSetCache::HeaderSetCache
 import Lexer::LineMarks::read_line_marks
 import Location::SourceLocation::SourceLocation
 import Location::SourceManager::SourceManager
-import Native::ObjCache::objcache_hash128_bytes
 import Native::TimeReport::TimeReport
 import Optimize::PassRegistry::{
     kairo_pass_known,
@@ -241,6 +240,7 @@ import Support::FileIO::Path::Path
 import Support::FileIO::VirtualFileManager::VirtualFileManager
 import Support::NullAddr::is_null_addr
 import Support::NullAddr::unset_ptr
+import Support::SourceHash::hash_source
 import Support::TimeReport::{
     TimeRegion,
     time_set_pool_size,
@@ -1712,13 +1712,9 @@ pub class CompilerInstance {
                 continue
             }
 
-            var h    = ""
-            var buf? = self._sm->get_buffer(fid as u32)
-            if buf != null && buf.is_valid() {
-                h = objcache_hash128_bytes(buf.data(), buf.size())
-            }
-
-            out.sources.push(SourceRead { path: name.copy(), hash: h.copy() })
+            out.sources.push(
+                SourceRead { path: name.copy(), hash: hash_source(self._sm, fid as u32) },
+            )
         }
 
         out.roots     = unwrap!(self._imp)->root_dirs()

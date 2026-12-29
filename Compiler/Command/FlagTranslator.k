@@ -1912,6 +1912,20 @@ pub class FlagTranslator {
         return o
     }
 
+    /// Whether a word of `words` that reaches the Kairo TUs (tu_driver_words)
+    /// can put the line of a token into an object without -g, as a sanitizer
+    /// does whose checks report their place. Every word not known to hold none
+    /// counts: the relocation model, the -fno- words and -mmcu are known
+    pub static fn tu_words_hold_lines(const words: [string]) -> bool {
+        for const *w in FlagTranslator::tu_driver_words(words, false) {
+            if w->starts_with("-f") && !w->starts_with("-fno-") && !_fx_is_pic_word(*w) {
+                return true
+            }
+        }
+
+        return false
+    }
+
     /// ## link words
 
     /// the words of `user` whose request kcc's link meets as it is

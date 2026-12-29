@@ -207,7 +207,6 @@ import Interop::Clang::HeaderSetCache::HeaderSetCache
 import Location::SourceLocation::SourceLocation
 import Location::SourceRange::SourceRange
 import Native::GlobalRecycler::GlobalRecycler
-import Native::ObjCache::objcache_hash128_bytes
 import Native::Shims::{
     header_set_late_uses,
     header_set_revivals,
@@ -275,6 +274,7 @@ import Support::Ascii::{
 import Support::Escape::json_string
 import Support::FileIO::Path::Path
 import Support::NullAddr::is_null_addr
+import Support::SourceHash::hash_source
 import Support::StrongComponents::strong_components
 import Support::TimeReport::{
     TimeRegion,
@@ -4816,6 +4816,9 @@ pub class FrontendAction {
         // stream a reused TU would never write.
         progress_begin(PROGRESS_CODEGEN, jobs.size())
         var ocache = ObjectCache()
+        // The agreement walk says which TUs hold a place (place_unkeyed):
+        // without it, any may
+        var no_walk = self._ci->invocation()->codegen.sema_agreement == 0
         var caching = kinds.size() == 1
             && kinds[0] == EmitKind::Obj
             && !fe->print_cg
@@ -4825,6 +4828,10 @@ pub class FrontendAction {
                 be,
                 self._ci->object_store_dir(),
                 self._ci->invocation()->linker.cache_dir.is_empty(),
+                no_walk
+                    || FlagTranslator::tu_words_hold_lines(
+                        self._ci->invocation()->codegen.cxx_flags,
+                    ),
             )
 
         // The interface PCHs: every TU's declarations and template / inline
@@ -4868,7 +4875,7 @@ pub class FrontendAction {
                         kept = j->outs[0].copy()
                     }
 
-                    var src = self._source_hash(j->fid)
+                    var src = hash_source(self._ci->sm(), j->fid)
                     if fe->force_recompile || ocache.likely_compiles(kept, src) {
                         ifaces[flavour] = self._start_interface(
                             &iface_jobs[flavour],
@@ -4934,9 +4941,10 @@ pub class FrontendAction {
             {
                 var _th = TimeRegion("HashStreams")
                 var q   = CodegenQueue()
-                q.run   = &crun
-                q.step  = QueueStep::HashStream
-                q.paths = if (ocache.with_locs) => (&ocache.paths) else => &null
+                q.run    = &crun
+                q.step   = QueueStep::HashStream
+                q.paths  = &ocache.paths
+                q.places = ocache.with_locs
                 for var j: *CodegenJob in jobs {
                     q.add(j)
                 }
@@ -5112,7 +5120,7 @@ pub class FrontendAction {
                     ocache.record(
                         j->key,
                         ObjectCache::clean(modname),
-                        self._source_hash(j->fid),
+                        hash_source(self._ci->sm(), j->fid),
                         j->stream,
                     ),
                 )
@@ -5237,6 +5245,14 @@ pub class FrontendAction {
                 }
 
                 (*mine)[hi]->agree_found.push(agree_finding_copy(*f))
+            }
+
+            // A body with a place no fill asked for: which TUs take it is
+            // not known
+            if iface->agree != &null && iface->agree->unasked_places > 0 {
+                for var j: *CodegenJob in *mine {
+                    j->place_unkeyed = !j->place_keyed
+                }
             }
 
             crun.mounts.add_pch(iface->path, unsafe &iface->pch->Data)
@@ -5366,6 +5382,7 @@ pub class FrontendAction {
                 // failed PCH build or clang's retry, is not that key's.
                 || job->iface_used != job->iface_on
                 || job->agree_unkeyed
+                || job->place_unkeyed
                 || job->time_macro && !ocache.dates_fixed() {
                 continue
             }
@@ -5428,6 +5445,8 @@ pub class FrontendAction {
                     reason = "it compiled without the interface PCH its key names"
                 } else if job->agree_unkeyed {
                     reason = "it carries a Sema agreement finding of the interface PCH in a file its key does not name"
+                } else if job->place_unkeyed {
+                    reason = "it holds a line of a Kairo file as a value, which its key does not"
                 } else if job->time_macro && !ocache.dates_fixed() {
                     reason = "it expands __DATE__, __TIME__ or __TIMESTAMP__, so the object holds when it was built"
                 }
@@ -5447,6 +5466,7 @@ pub class FrontendAction {
                     && !c->reused
                     && c->sink.size() == 0
                     && c->written.size() == 1
+                    && !job->place_unkeyed
                     && !(c->time_macro && !ocache.dates_fixed())
                     && !ocache.store(c->key, c->written[0], "") {
                     kairo::Logger::info(
@@ -5794,12 +5814,7 @@ pub class FrontendAction {
             return what + " " + c->key
         }
 
-        var src  = ""
-        var buf? = self._ci->sm()->get_buffer(j->fid)
-        if buf != null && buf.is_valid() {
-            src = objcache_hash128_bytes(buf.data(), buf.size())
-        }
-
+        var src = hash_source(self._ci->sm(), j->fid)
         c->record = ocache->record_text(
             ocache->record(
                 c->key,
@@ -5844,15 +5859,6 @@ pub class FrontendAction {
     }
 
     /// The hash of `fid`'s bytes an object's record holds; "" with no buffer
-    priv fn _source_hash(self, fid: u32) -> string {
-        var buf? = self._ci->sm()->get_buffer(fid)
-        if buf == null || !buf.is_valid() {
-            return ""
-        }
-
-        return objcache_hash128_bytes(buf.data(), buf.size())
-    }
-
     /// Builds the interface PCH of `jobs` on a worker of its own, billing its
     /// time to `rec`. The caller joins INTERFACE_GROUP before it reads it
     priv fn _start_interface(self,

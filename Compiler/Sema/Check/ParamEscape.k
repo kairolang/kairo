@@ -653,8 +653,12 @@ pub class ParamEscapes derives RecursiveASTVisitor<ParamEscapes> {
         }
 
         if !self._says_more(f) || f->is_poisoned() || !ParamEscapes::followed(f) {
+            // With no body there is only the signature to read, the same from
+            // every TU: a member of a C++ template's instance, which
+            // _shareable refuses, makes no caller SUM_LOCAL
+            var bare = f->body_block == &null && f->body_expr == &null
             self._container_stores(f, at)
-            self._settle(f, at, shared)
+            self._settle(f, at, shared || bare)
             return at
         }
 

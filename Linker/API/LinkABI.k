@@ -60,7 +60,8 @@
 ///     The allocator and number records count only inside the note's section,
 ///     and the object cache's only inside its own: a program embedded in an
 ///     object as data has records too, and they say nothing of the object.
-///     A conventions record counts wherever its bytes are.
+///     A conventions record counts wherever its bytes are, but not in debug
+///     information, which no search reads (_searched).
 ///
 ///     LLVM documents these calling conventions as unstable across releases,
 ///     so two objects that use any of them must come from one LLVM major.
@@ -212,7 +213,7 @@ pub fn is_cache_record_section(name: llvm::StringRef) -> bool {
 
 /// The macro every Kairo file of a program that sets its global allocator
 /// is compiled with (the compiler's LowerTargets::global_alloc_set_macro
-/// forwards here): this file's message names it as the cure.
+/// forwards here): this file's message names it as the fix
 pub fn alloc_set_macro_name() -> string {
     return "__KAIRO_GLOBAL_ALLOCATOR_SET__"
 }
@@ -226,7 +227,7 @@ pub fn alloc_set_macro_legacy_name() -> string {
 
 /// The macro every Kairo file of a program with an `@handler(oom)` is compiled
 /// with (the compiler's LowerTargets::handler_set_macro forwards here): this
-/// file's message names it as the cure.
+/// file's message names it as the fix
 pub fn oom_set_macro_name() -> string {
     return "__KAIRO_OOM_HANDLER_SET__"
 }
@@ -411,7 +412,7 @@ pub struct InputFacts {
     pub var note:      bool = false ///< Kairo code, or C++ code that includes a .k: a record of the ABI note but a header's
     pub var retries:   bool = false ///< a global symbol of it names oom_retry (LinkJob::names_retry)
     pub var archive:   bool = false ///< it is an archive
-    pub var names:     bool = false ///< it holds "kairo_"
+    pub var names:     bool = false ///< it holds "kairo_" outside its debug information
     pub var image:     bool = false ///< a shared library or a program, not for this link to complete
     /// It names files the driver does not find: a linker script that
     /// HostSystem::script_operands does not read, a Mach-O library that
@@ -462,9 +463,21 @@ pub class LinkABI {
                     }
 
                     if member || *remaps {
-                        LinkABI::_scan_buffer(*path, member, ref, &*all)
+                        LinkABI::_scan_buffer(
+                            *path,
+                            member,
+                            ref,
+                            LinkABI::_searched(ref),
+                            &*all,
+                        )
                     } else {
-                        LinkABI::_scan_buffer(*path, false, ref, &*sure)
+                        LinkABI::_scan_buffer(
+                            *path,
+                            false,
+                            ref,
+                            LinkABI::_searched(ref),
+                            &*sure,
+                        )
                     }
                 },
             )
@@ -649,10 +662,10 @@ pub class LinkABI {
     }
 
     /// What the file at `path` says to the driver, all of it from one read.
-    /// A link can name hundreds of megabytes that hold no Kairo code, so an
-    /// object without "kairo_" is searched once and not parsed: every Kairo
-    /// object has it in its ABI note's section, and so has every
-    /// name in `n` but the entry's, asked of Kairo objects only.
+    /// A link can name hundreds of megabytes that hold no Kairo code, so of an
+    /// object without "kairo_" no symbol is read: every Kairo object has it in
+    /// its ABI note's section, and so has every name in `n` but the entry's,
+    /// asked of Kairo objects only.
     ///
     /// An archive member that defines a handler counts, pulled or not: once
     /// the program is built to call a handler, that call pulls the member in.
@@ -682,12 +695,13 @@ pub class LinkABI {
                     out->opens = true
                 }
 
-                if !LinkABI::_named_libraries(ref, &*got) {
+                var parts = LinkABI::_searched(ref)
+                if !LinkABI::_named_libraries(ref, parts, &*got) {
                     out->opens = true
                 }
 
                 out->archive = out->archive || member
-                LinkABI::_ask(*path, ref, member || *lazy, *n, &*out)
+                LinkABI::_ask(*path, ref, parts, member || *lazy, *n, &*out)
             },
         )
 
@@ -696,19 +710,20 @@ pub class LinkABI {
     }
 
     /// Adds to `out` what the object or bitcode `ref` says, an archive's
-    /// `member` or a file.
-    priv static fn _ask(const path: string,
-                        ref:        llvm::MemoryBufferRef,
-                        member:     bool,
-                        const n:    InputNames,
-                        @inout out: InputFacts) {
-        if !LinkABI::_names_kairo(ref.getBuffer()) {
+    /// `member` or a file. `parts` is _searched's answer for it
+    priv static fn _ask(const path:  string,
+                        ref:         llvm::MemoryBufferRef,
+                        const parts: [llvm::StringRef],
+                        member:      bool,
+                        const n:     InputNames,
+                        @inout out:  InputFacts) {
+        if !LinkABI::_holds(parts, "kairo_") {
             return
         }
 
         out.names = true
         var r = AbiRecords{}
-        LinkABI::_scan_buffer(path, false, ref, &r)
+        LinkABI::_scan_buffer(path, false, ref, parts, &r)
         out.note = out.note || r.kairo
         for const *a in r.allocs {
             if (a->flags & ABI_ALLOC_SETS_GLOBAL) != 0 {
@@ -730,18 +745,93 @@ pub class LinkABI {
         )
     }
 
-    /// Whether `buf` holds "kairo_". A search for the one byte first is
-    /// several times as fast as StringRef's for the word.
-    priv static fn _names_kairo(buf: llvm::StringRef) -> bool {
-        var word = "kairo_"
-        var none = llvm::StringRef::npos
-        var at   = buf.find(('k' as u8) as c_char)
-        while at != none {
-            if buf.substr(at).starts_with(kairo::sref(word)) {
-                return true
+    /// The stretches of `ref` that a search for a record or a name reads: a
+    /// native object without its debug information, which is most of a -g object
+    /// and holds neither, and without the relocations of that. The whole of any
+    /// other file, and of an object with sections that do not read well: past
+    /// the end of the file, or on top of a debug section
+    priv static fn _searched(ref: llvm::MemoryBufferRef) -> [llvm::StringRef] {
+        var buf  = ref.getBuffer()
+        var kind = (llvm::identify_magic(buf) as llvm::file_magic::Impl)
+        if !LinkJob::is_object(kind) || kind == llvm::file_magic::bitcode {
+            return [buf]
+        }
+
+        var obj = llvm::object::ObjectFile::createObjectFile(ref)
+        if !(obj as bool) {
+            llvm::consumeError(obj.takeError())
+            return [buf]
+        }
+
+        var debug: [(usize, usize)] // where each starts and ends
+        var rest:  [(usize, usize)]
+        for s in obj.get()->sections() {
+            var data = s.getContents()
+            if !(data as bool) {
+                llvm::consumeError(data.takeError())
+                return [buf]
             }
 
-            at = buf.find(('k' as u8) as c_char, at + 1)
+            if data.get().empty() {
+                continue
+            }
+
+            var skip = s.isDebugSection()
+            var name = s.getName()
+            if name as bool {
+                skip = skip
+                    || name.get().starts_with(kairo::sref(".rela.debug"))
+                    || name.get().starts_with(kairo::sref(".rel.debug"))
+            } else {
+                llvm::consumeError(name.takeError())
+            }
+
+            var at = unsafe (data.get().bytes_begin() - buf.bytes_begin()) as usize
+            if skip {
+                debug.push((at, at + data.get().size()))
+            } else {
+                rest.push((at, at + data.get().size()))
+            }
+        }
+
+        debug.sort_by(
+            fn (a: *const (usize, usize), b: *const (usize, usize)) || -> Ordering = a->0 <=> b->0,
+        )
+
+        var out: [llvm::StringRef]
+        var at:  usize             = 0
+        for const *d in debug {
+            if d->0 < at {
+                return [buf]
+            }
+
+            for const *r in rest {
+                if r->0 < d->1 && d->0 < r->1 {
+                    return [buf]
+                }
+            }
+
+            out.push(buf.slice(at, d->0))
+            at = d->1
+        }
+
+        out.push(buf.substr(at))
+        return out
+    }
+
+    /// Whether one of `parts` holds `word`. A search for its first byte alone
+    /// is several times as fast as StringRef's for the word
+    priv static fn _holds(const parts: [llvm::StringRef], const word: string) -> bool {
+        var first = word.data()[0] as c_char
+        for const *p in parts {
+            var at = p->find(first)
+            while at != llvm::StringRef::npos {
+                if p->substr(at).starts_with(kairo::sref(word)) {
+                    return true
+                }
+
+                at = p->find(first, at + 1)
+            }
         }
 
         return false
@@ -749,8 +839,11 @@ pub class LinkABI {
 
     /// Adds to `out` the libraries that the object, bitcode or Mach-O library
     /// `ref` names; false when it has a list of them that is damaged. One LLVM
-    /// cannot read at all names none: lld reports it.
-    priv static fn _named_libraries(ref: llvm::MemoryBufferRef, @inout out: LinkedNames) -> bool {
+    /// cannot read at all names none: lld reports it. `parts` is _searched's
+    /// answer for it
+    priv static fn _named_libraries(ref:         llvm::MemoryBufferRef,
+                                    const parts: [llvm::StringRef],
+                                    @inout out:  LinkedNames) -> bool {
         var kind = (llvm::identify_magic(ref.getBuffer()) as llvm::file_magic::Impl)
         if kind == llvm::file_magic::bitcode {
             var file = llvm::getBitcodeFileContents(ref)
@@ -828,7 +921,7 @@ pub class LinkABI {
             return true
         }
 
-        var elf = kind == llvm::file_magic::elf_relocatable && buf.contains(kairo::sref(".deplibs"))
+        var elf = kind == llvm::file_magic::elf_relocatable && LinkABI::_holds(parts, ".deplibs")
         if !elf
             && kind != llvm::file_magic::macho_dynamically_linked_shared_lib
             && kind != llvm::file_magic::macho_dynamically_linked_shared_lib_stub {
@@ -1141,7 +1234,14 @@ pub class LinkABI {
                 var units  = r->units.size()
                 var allocs = r->allocs.size()
                 var notes  = r->notes.size()
-                LinkABI::_scan_buffer(*path, member, ref, &*r)
+                LinkABI::_scan_buffer(
+                    *path,
+                    member,
+                    ref,
+                    LinkABI::_searched(ref),
+                    &*r,
+                )
+
                 if !member || t.lines == 0 {
                     return
                 }
@@ -1354,11 +1454,12 @@ pub class LinkABI {
     }
 
     /// One object's records. With `member` it is one of the archive `path`,
-    /// else `path` itself.
-    priv static fn _scan_buffer(const path: string,
-                                member:     bool,
-                                ref:        llvm::MemoryBufferRef,
-                                @inout r:   AbiRecords) {
+    /// else `path` itself. `parts` is _searched's answer for it
+    priv static fn _scan_buffer(const path:  string,
+                                member:      bool,
+                                ref:         llvm::MemoryBufferRef,
+                                const parts: [llvm::StringRef],
+                                @inout r:    AbiRecords) {
         var u      = AbiUnit{}
         var buf    = ref.getBuffer()
         var notes  = r.notes.size()
@@ -1377,9 +1478,12 @@ pub class LinkABI {
         }
 
         if !llvm::isBitcode(buf.bytes_begin(), buf.bytes_end()) {
-            LinkABI::_scan_records(path, buf, true, false, &r, &u)
+            for const *p in parts {
+                LinkABI::_scan_records(path, *p, true, false, &r, &u)
+            }
+
             LinkABI::_scan_sections(path, ref, &r, &u)
-            LinkABI::_check_retries(path, member, ref, &u, &r)
+            LinkABI::_check_retries(path, member, ref, parts, &u, &r)
             // the numbers of a shared library are _add_shared's
             if !LinkJob::is_shared(
                 llvm::identify_magic(buf) as llvm::file_magic::Impl,
@@ -1445,7 +1549,7 @@ pub class LinkABI {
         // The object cache's record is no global of the module, and its bytes
         // are bit packed: not read, so an old bitcode object is known by its
         // global-allocator record alone.
-        LinkABI::_check_retries(path, member, ref, &u, &r)
+        LinkABI::_check_retries(path, member, ref, parts, &u, &r)
         LinkABI::_add_unit(path, member, ref, &u, &r)
     }
 
@@ -1455,14 +1559,15 @@ pub class LinkABI {
     /// `u.retries` for an object, in `r.unready` for a shared library, which
     /// is no unit. A Mach-O library or a DLL calls its own; an ELF shared
     /// library only one its dynamic symbols name.
-    priv static fn _check_retries(const path: string,
-                                  member:     bool,
-                                  ref:        llvm::MemoryBufferRef,
-                                  @inout u:   AbiUnit,
-                                  @inout r:   AbiRecords) {
+    priv static fn _check_retries(const path:  string,
+                                  member:      bool,
+                                  ref:         llvm::MemoryBufferRef,
+                                  const parts: [llvm::StringRef],
+                                  @inout u:    AbiUnit,
+                                  @inout r:    AbiRecords) {
         if !r.oom
             || !(u.no_oom || u.high == 0 || u.has_old())
-            || !LinkJob::names_retry(ref.getBuffer()) {
+            || !LinkABI::_holds(parts, "oom_retry") {
             return
         }
 

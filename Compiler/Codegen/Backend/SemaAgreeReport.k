@@ -39,13 +39,13 @@ import Location::SourceManager::{
     SourceManager,
 }
 import Location::SourceRange::SourceRange
-import Native::ObjCache::objcache_hash128_bytes
 import Support::Ascii::{
     is_digit,
     parse_decimal,
     split,
     utf8_next,
 }
+import Support::SourceHash::hash_source
 
 /// A note under a finding. `labelled`: the note underlines `at`;
 /// otherwise it only points at its start.
@@ -190,16 +190,6 @@ priv fn _base_name(const path: string) -> string {
     return path[at..].copy()
 }
 
-/// The content hash of `fid`'s bytes, "" when they are not at hand.
-priv fn _file_hash(sm: *SourceManager, fid: FileID) -> string {
-    var buf? = sm->get_buffer(fid)
-    if buf == null || !buf.is_valid() {
-        return ""
-    }
-
-    return objcache_hash128_bytes(buf.data(), buf.size())
-}
-
 /// The files a TU's findings point into, each once, in the order
 /// the text lists them.
 class AgreeFiles {
@@ -224,7 +214,7 @@ class AgreeFiles {
         }
 
         if idx == self.fids.size() {
-            var h = _file_hash(sm, fid)
+            var h = hash_source(sm, fid)
             if h.is_empty() {
                 self.ok = false
             }
@@ -324,7 +314,7 @@ priv fn _find_file(sm:         *SourceManager,
         }
 
         var name = sm->get_filename(fid)
-        if _base_name(name) != base || _file_hash(sm, fid) != hash {
+        if _base_name(name) != base || hash_source(sm, fid) != hash {
             continue
         }
 

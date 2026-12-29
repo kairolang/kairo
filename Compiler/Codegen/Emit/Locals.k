@@ -1500,7 +1500,15 @@ extend EmitIR {
             self._cg->out()->spell(at, self._spell.ginit_decl(n) + " { return")
             var ev = n->is_eval() as u32
             self._eval_ctx += ev
-            self._value(n->init, n->type_)
+            if n->init != &null {
+                self._value(n->init, n->type_)
+            } else {
+                self._cg->out()->spell(
+                    at,
+                    " " + self._spell.value_init(n->type_),
+                )
+            }
+
             self._eval_ctx -= ev
             self._cg->out()->spell(at, "; }")
             self._cg->out()->brk()

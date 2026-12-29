@@ -65,6 +65,7 @@
 /// ------------------------------------------------------------------------ ///
 
 ffi "c++" import "llvm/ADT/DenseMap.h"
+ffi "c++" import "Native/ClangPlaceUse.hh"
 ffi "c++" import "Native/Types.hh"
 ffi "c++" import "llvm/ADT/StringMap.h"
 ffi "c++" import "llvm/Support/xxhash.h"
@@ -2223,7 +2224,8 @@ pub class DeclImport {
     /// that slot gets the value itself (ParamDecl::cxx_default). Folded by
     /// clang's evaluator, as _define_constexpr_var's value is. A default
     /// that is dependent, has an effect, or is no integer, enumerator, bool,
-    /// `float` / `double` or null pointer stays unfolded. A class template
+    /// `float` / `double` or null pointer stays unfolded, and so does one that
+    /// asks for the call's place, which clang folds to its own. A class template
     /// instance's default is the pattern's, uninstantiated: its value holds
     /// for every instance only when it already has this parameter's type.
     priv fn _fold_default(self, p: unsafe *clang::ParmVarDecl, kp: *Declarations::ParamDecl) {
@@ -2249,7 +2251,12 @@ pub class DeclImport {
             e = p->getDefaultArg()
         }
 
-        if e == &null || e->isValueDependent() || e->isTypeDependent() || e->containsErrors() {
+        kp->cxx_default.asks_place = kairo::asks_place(e)
+        if e == &null
+            || kp->cxx_default.asks_place
+            || e->isValueDependent()
+            || e->isTypeDependent()
+            || e->containsErrors() {
             return
         }
 

@@ -1800,6 +1800,12 @@ pub class InterfaceEmitter {
             }
         }
 
+        // Those that have no line but may still be formed here
+        // (EmitPlan::id_only), in the interface PCH's stream too
+        for *oe in self._plan->id_only {
+            self._type_id_specs((*oe)->primary, *oe)
+        }
+
         // A kcc include writes no instantiation, but its host instantiates
         // every Panic it uses: IncludeEmitter hands over the ones it pruned.
         for var j: usize = 0; j < self.pruned_insts.size(); ++j {

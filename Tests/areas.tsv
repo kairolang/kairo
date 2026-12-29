@@ -739,12 +739,15 @@ cli/driver/include_k_fstring_twice.k	interop.include-k	fmt.fstrings
 cli/driver/include_k_interfaces.k	interop.include-k	cxx.args,cxx.types,diag.registry,diag.rendering
 cli/driver/incremental_body.k	drv.caches	incr.sema
 cli/driver/incremental_builtin_key_import.k	drv.caches	generics.instantiation
+cli/driver/incremental_caller_place.k	drv.caches	cg.options,cxx.calls
+cli/driver/incremental_caller_place_member.k	drv.caches	cg.options,cxx.calls
 cli/driver/incremental_clang_warnings.k	drv.caches	incr.sema
 cli/driver/incremental_cpu.k	drv.caches	cg.target-cpu
 cli/driver/incremental_cycle_purity.k	purity	drv.caches
 cli/driver/incremental_ffi_c_system_header.k	drv.caches	cxx.headers
 cli/driver/incremental_header_edit.k	drv.caches	cg.pch,cxx.headers,incr.sema
 cli/driver/incremental_header_roots_moved.k	drv.caches	cxx.headers
+cli/driver/incremental_iface_pch_again.k	cg.pch	drv.caches
 cli/driver/incremental_iface_pch_beside.k	cg.pch	drv.caches
 cli/driver/incremental_iface_pch_failed.k	cg.pch	drv.caches
 cli/driver/incremental_iface_pch_relocatable.k	cg.pch	layout.relocatable
@@ -755,6 +758,7 @@ cli/driver/incremental_noop.k	drv.caches	drv.info
 cli/driver/incremental_relocatable.k	drv.caches	-
 cli/driver/incremental_reproducible_coff.k	drv.caches	link.coff,target.windows
 cli/driver/incremental_reproducible_macho.k	drv.caches	link.macho
+cli/driver/incremental_sanitizer_lines.k	drv.caches	cg.options
 cli/driver/incremental_sema_cache_root_env.k	incr.sema	drv.target,drv.caches,diag.registry
 cli/driver/incremental_sema_host_cpu.k	incr.sema	cg.target-cpu
 cli/driver/incremental_sema_key.k	incr.sema	drv.caches,drv.info,conv.casts
@@ -1228,6 +1232,7 @@ cli/linker/help_text.k	drv.info	link.core
 cli/linker/icf.k	link.elf	cg.options
 cli/linker/icf_mode.k	link.elf	drv.cli
 cli/linker/image_script_removed.k	link.core	drv.cli,link.elf
+cli/linker/kld_abi_debug_info.k	drv.link	link.core,link.elf,link.coff,link.macho
 cli/linker/kld_abi_not_compared.k	drv.link	link.core,link.elf,link.coff,link.macho,link.wasm
 cli/linker/kld_abi_number.k	drv.link	link.core,link.elf,link.coff,link.macho
 cli/linker/kld_exit.k	drv.link	link.core,link.elf
@@ -1806,6 +1811,7 @@ codegen/crossfile/cxx_container_element/main.k	cg.plan	cxx.templates,cxx.std-con
 codegen/crossfile/cxx_ptr_arg/main.k	cxx.args	cg.plan
 codegen/crossfile/default_arg_incomplete/app.k	expr.default-args	cxx.calls,cg.plan
 codegen/crossfile/duck_call_result/main.k	cg.plan	generics.unbounded
+codegen/crossfile/duck_candidates_in_order/main.k	cg.plan	generics.unbounded,resolve.members
 codegen/crossfile/duck_reach_complete/app.k	cg.plan	generics.unbounded,cxx.templates
 codegen/crossfile/expr_body_extension_member/main.k	cg.plan	extend,generics.instantiation
 codegen/crossfile/field_init/main.k	life.init	cg.plan,generics.instantiation
@@ -2735,6 +2741,7 @@ codegen/global_allocator/twice_separate.k	alloc.global	drv.link,link.core
 codegen/global_stmt_expr_init.k	storage.globals	expr.control,panic.crash
 codegen/globals/builtin_const_marked.k	storage.globals	cg.core
 codegen/globals/crossmodule/main.k	storage.globals	mod.import-forms,cxx.view
+codegen/globals/default_private_ctor.k	storage.globals	resolve.visibility,cxx.view
 codegen/globals/eval_file_scope.k	eval.constants	eval.if,storage.globals
 codegen/globals/eval_run_one_wrapper.k	cg.core	eval.constants,storage.globals
 codegen/globals/init_order/main.k	storage.globals	drv.link,mod.import-forms,link.coff,link.macho
@@ -2762,6 +2769,7 @@ codegen/handlers/crash_handler_inserted_run.k	attrs.handlers	panic.crash
 codegen/handlers/crash_handler_run.k	attrs.handlers	panic.crash
 codegen/handlers/crash_handler_two_step_run.k	attrs.handlers	panic.crash,arrays,drv.cli
 codegen/handlers/cxx_ops_header.k	attrs.handlers	cxx.view,alloc.global
+codegen/handlers/dash_l_debug_archive_run.k	attrs.handlers	panic.crash,drv.cli,link.core
 codegen/handlers/dash_l_handler_kinds.k	attrs.handlers	drv.link,link.core
 codegen/handlers/dash_l_kcc_run.k	attrs.handlers	drv.cli,link.core
 codegen/handlers/dash_l_library_run.k	attrs.handlers	panic.crash,link.core
@@ -3145,6 +3153,10 @@ codegen/member_requires_not_instantiated.k	requires	generics.instantiation,eval.
 codegen/member_template_of_class_template.k	generics.instantiation	cg.plan,cxx.templates
 codegen/method_name_byte.k	types.cycles	ptr.kinds,diag.registry
 codegen/mono_bodies/main.k	cg.plan	generics.instantiation
+codegen/mono_named/instantiated_here/main.k	cg.plan	generics.instantiation
+codegen/mono_named/named_late/main.k	cg.plan	generics.instantiation,extend
+codegen/mono_named/reach_ids/main.k	cg.plan	generics.instantiation,panic.lowering
+codegen/mono_named/scope_in_reach_run.k	cg.plan	generics.instantiation,extend
 codegen/mono_reached/main.k	cg.plan	generics.instantiation
 codegen/mono_reached/swapped.k	cg.plan	generics.instantiation,mod.import-forms
 codegen/mono_reached/unoptimized.k	cg.plan	generics.instantiation
@@ -3289,6 +3301,7 @@ codegen/offsetof/type_form_run.k	expr.type-queries	layout.records,eval.if,ffi.de
 codegen/oop/access_cxx_friends.k	resolve.visibility	cxx.view,cxx.templates
 codegen/oop/access_cxx_view.k	cxx.view	resolve.visibility,interop.include-k
 codegen/oop/access_derives_narrowing.k	resolve.visibility	class.virtual,cxx.view
+codegen/oop/access_friend_reached.k	resolve.visibility	cxx.view,cxx.templates
 codegen/oop/access_module_fn_friend_return.k	resolve.visibility	cxx.view
 codegen/oop/access_module_fn_friend_struct_return.k	resolve.visibility	cxx.view
 codegen/oop/access_prot_cross_module.k	resolve.visibility	mod.import-forms,class.virtual
@@ -3555,6 +3568,8 @@ codegen/panic/site_table_address.k	panic.lowering	cxx.calls
 codegen/panic/stmt_expr_tail_call.k	panic.lowering	expr.control,panic.try-catch,alloc.create
 codegen/panic/todo_crash.k	panic.crash	pp.macros,parse.expr
 codegen/panic/todo_unreachable_default_message.k	panic.crash	pp.macros,source.locations
+codegen/panic/two_generics_down_dtor_run.k	generics.instantiation	panic.lowering,cg.plan,life.destruction
+codegen/panic/two_generics_down_run.k	generics.instantiation	panic.lowering,cg.plan
 codegen/panic/type_id_cxx_twin.k	panic.sets	panic.lowering,cxx.names
 codegen/panic/type_id_noexcept_fn.k	panic.sets	closures,panic.lowering
 codegen/panic/unreachable_crash.k	panic.crash	pp.macros,parse.expr
@@ -6149,6 +6164,7 @@ sema/check/stored_default_view_script.k	generators	expr.default-args,life.init
 sema/check/stored_default_view_static.k	generators	expr.default-args,life.init
 sema/check/stored_default_view_variable.k	generators	expr.default-args,life.init
 sema/check/stored_view_base_field.k	generators	life.init,ops.subscript
+sema/check/stored_view_beside_cxx_template/main.k	generators	cxx.templates,mod.import-forms
 sema/check/stored_view_created.k	generators	expr.default-args,life.init
 sema/check/stored_view_import_cycle/main.k	generators	mod.import-forms,lib.slice
 sema/check/stored_view_imported_fn/main.k	generators	mod.import-forms,lib.slice
@@ -6664,6 +6680,7 @@ sema/ffi/deduced_pointer_member_return.k	cxx.templates	cxx.calls
 sema/ffi/deduced_return_template.k	cxx.templates	cxx.calls
 sema/ffi/deduced_return_template_reject.k	resolve.members	cxx.templates
 sema/ffi/default_arg_const.k	cxx.templates	cxx.types,sema.const
+sema/ffi/default_caller_place.k	cxx.calls	expr.overloads
 sema/ffi/default_targ_identity.k	cxx.templates	cxx.types,expr.overloads
 sema/ffi/default_targ_identity_errors.k	cxx.templates	cxx.types,expr.overloads,diag.rendering
 sema/ffi/define_cxx_global_rooted.k	ffi.declarations	cxx.names

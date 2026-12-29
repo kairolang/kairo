@@ -494,10 +494,21 @@ extend Speller {
         return !Speller::signature_nested(f)
     }
 
+    /// AccessCheck walked the whole of `f`, a function no type has, and met no
+    /// member that a record hides: none befriends it. Each friend function costs
+    /// the backend a declaration in every instance of a generic record
+    pub static fn reaches_no_hidden(f: *Declarations::FunctionDecl) -> bool {
+        var *r? = dyn_cast_if_present<Declarations::FunctionDecl>(
+            Speller::rep(f),
+        )
+
+        return r != &null && r->hidden_reach == Declarations::HiddenReach::None
+    }
+
     /// The body of `f` reaches what record `d` keeps private, by `d`'s
     /// friend lines (EmitPlan::file_friends): in `d`'s own file, a member of
     /// any type, one of an extension scope `d` befriends (befriends_scope),
-    /// and a function declared_ahead.
+    /// and a function declared_ahead that reaches something hidden
     pub static fn befriends(d: *Decl?, f: *Declarations::FunctionDecl?) -> bool {
         if f == &null || Speller::tu_of(d) != Speller::tu_of(f) {
             return false
@@ -509,7 +520,7 @@ extend Speller {
         }
 
         var *dc? = f->semantic_dc
-        return Speller::declared_ahead(unwrap!(f))
+        return Speller::declared_ahead(unwrap!(f)) && !Speller::reaches_no_hidden(unwrap!(f))
             || dc != &null && dc->is_type_scope() && !Speller::defines_foreign(f)
     }
 

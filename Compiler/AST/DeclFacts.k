@@ -2395,6 +2395,53 @@ pub fn decl_is_ctor_of(f:        *Declarations::FunctionDecl?,
     return _ctor_named(f, decl_name_tok(owner), decl_ctx(owner), fallback)
 }
 
+/// `f` is callable with no arguments: every parameter but `self` is
+/// defaulted or a pack, which takes none
+pub fn decl_takes_no_args(f: *Declarations::FunctionDecl) -> bool {
+    for var i: usize = 0; i < f->params.size(); ++i {
+        var *p = f->params[i]
+        if p->is_self || p->is_pack {
+            continue
+        }
+
+        // A module lowered first has moved the default into its function
+        if p->default_val == &null && p->default_thunk == &null && !p->has_default {
+            return false
+        }
+    }
+
+    return true
+}
+
+/// The constructor of class or struct `d` callable with no arguments: not an
+/// operator, not a transfer (`@copy`/`@move` build from another value, not
+/// from none)
+pub fn decl_default_ctor(d: *Decl?, fallback: *ASTContext? = null) -> *Declarations::FunctionDecl? {
+    var ms = decl_methods(d)
+    for var i: usize = 0; i < ms.size(); ++i {
+        var *m = ms[i]
+        if is_null_addr(m)
+            || m->adt_role != Declarations::AdtRole::None
+            || m->transfer != Declarations::TransferKind::NotTransfer
+            || !decl_is_ctor_of(m, d, fallback) {
+            continue
+        }
+
+        if decl_takes_no_args(m) {
+            return m
+        }
+    }
+
+    return &null
+}
+
+/// decl_default_ctor of the record type `t` names, an instance's pattern for
+/// an instance; null for any other type
+pub fn type_default_ctor(t: *Type?) -> *Declarations::FunctionDecl? {
+    var *c? = if (t != &null && unwrap!(t)->canonical != &null) => (unwrap!(t)->canonical) else => t
+    return decl_default_ctor(_named_record(canon_unqual(c)))
+}
+
 /// `f` is an unsafe Kairo function the backend names apart
 /// (LowerTargets::unsafe_overload). The backend ranks a call by its
 /// parameters alone, so an unsafe function sharing a name with a safe one

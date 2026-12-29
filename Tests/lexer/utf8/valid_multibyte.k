@@ -3,8 +3,8 @@
 // DIAG-NOT: S072E
 // DIAG-NOT: error
 // RUN: { %kairo %s --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=IR
-// IR-DAG: 240, 159, 147, 163, 0
-// IR-DAG: 239, 191, 189, 0
+// IR-DAG: 1, "\360\237\223\243"
+// IR-DAG: 1, "\357\277\275"
 // IR: string( ::__kairo_slit_4_{{[0-9a-f]+}}.b, 4, 1)
 // IR: string( ::__kairo_slit_3_{{[0-9a-f]+}}.b, 3, 1)
 fn main() -> i32 {

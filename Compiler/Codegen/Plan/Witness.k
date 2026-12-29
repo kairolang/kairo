@@ -58,6 +58,7 @@ import Codegen::Plan::Admit
 import Codegen::Plan::Early
 import Codegen::Plan::EmitPlan::{
     EmitPlan,
+    OwnText,
     PlanMode,
     PlanNeed,
 }
@@ -74,6 +75,7 @@ extend EmitPlan {
     /// lays them out); a concept conjoins its bases' concepts, so their
     /// primaries come first.
     fn _witness_primary(self, iface_in: *Decl?) -> usize {
+        var own = OwnText(&self)
         var *iface? = Speller::rep(
             DeclFacts::decl_pattern(Speller::rep(iface_in)),
         )
@@ -116,6 +118,7 @@ extend EmitPlan {
             return
         }
 
+        var own = OwnText(&self)
         // The rows its associated types' bounds rest on come with it, whether
         // or not this row needs a specialization of its own: a body reaching
         // `T::Item::Inner` spells `Holder_witness<Purse>` (ConformanceRow::
@@ -396,6 +399,7 @@ extend EmitPlan {
             return
         }
 
+        var own = OwnText(&self)
         self._witness_row(row)
         // Keyed with usize / isize folded, as a row's specialization is: one
         // C++ class per C++ type.

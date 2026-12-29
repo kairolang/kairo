@@ -89,6 +89,7 @@ import AST::Context::SymbolTable::DeclName
 import AST::Context::TranslationUnit::TranslationUnit
 import AST::DeclFacts::{
     decl_fields,
+    decl_instantiated_from,
     decl_is_imported,
     decl_name_tok,
     decl_pattern,
@@ -98,6 +99,7 @@ import AST::DeclFacts::{
 }
 import AST::Mixin::Annotation::VisibilityKind
 import AST::Node::Base::{
+    AstPattern,
     Decl,
     Expr,
     Type,
@@ -119,6 +121,7 @@ import AST::Node::Declarations::{
     ExtensionDecl,
     FieldDecl,
     FunctionDecl,
+    HiddenReach,
     InheritEdge,
     InterfaceDecl,
     ModuleDecl,
@@ -142,8 +145,12 @@ import AST::Node::Expressions::{
 import AST::Node::PrimaryExpressions::{
     ChainExpr,
     NamedIdentExpr,
+    StringLiteralExpr,
 }
-import AST::Node::Statements::DeclStmt
+import AST::Node::Statements::{
+    DeclStmt,
+    RangedForStmt,
+}
 import AST::Node::Types::{
     ChainType,
     GenericParamType,
@@ -154,6 +161,7 @@ import AST::VisibilityFacts::{
     tu_module_dir,
 }
 import AST::Visitor::RecursiveASTVisitor::RecursiveASTVisitor
+import Codegen::Spell::Spell::Speller
 import Diagnostic::Code::DiagCode
 import Diagnostic::DiagBuilder::DiagBuilder
 import Diagnostic::Registry::DiagID
@@ -195,6 +203,8 @@ pub class AccessCheck derives RecursiveASTVisitor<AccessCheck> {
     priv var _fns: [*FunctionDecl]
     /// The records being walked lexically: a field default is in its class.
     priv var _recs: [*Decl]
+    /// The canonical types met, and whether each names a hidden nested type
+    priv var _hidden_types: llvm::DenseMap<u64, bool>
     /// The constructor being judged when no word names it (_check_runs)
     priv var _run: *DefaultRun? = null
     /// refuses(): a refusal is recorded, not reported.
@@ -408,8 +418,88 @@ pub class AccessCheck derives RecursiveASTVisitor<AccessCheck> {
             n,
         )
 
+        self._note_type(n->return_type)
+        self._note_type(n->panic_result)
+        for var i: usize = 0; i < n->params.size(); ++i {
+            self._note_type(n->params[i]->type_)
+            self._note_type(n->params[i]->pack_type)
+        }
+
         self._fns.pop()
+        var *of? = self._reach_of(n)
+        if of != &null
+            && of->hidden_reach == HiddenReach::Unknown
+            && (n->body_block != &null || n->body_expr != &null) {
+            of->hidden_reach = HiddenReach::None
+        }
+
         return r
+    }
+
+    /// # what a function reaches
+    ///
+    /// A record befriends the functions of its file that reach what it hides
+    /// (FunctionDecl::hidden_reach). A form this pass does not judge, and one
+    /// that only an instance binds, counts as such a reach: a friend too many
+    /// costs time, a missing one stops the build
+
+    /// Where `f`'s HiddenReach is kept: the representative its friend line is
+    /// written from. Null when that is another file's, whose own check writes it
+    priv fn _reach_of(self, f: *Decl?) -> *FunctionDecl? {
+        var *r? = dyn_cast_if_present<FunctionDecl>(
+            NameLookup::representative(f),
+        )
+
+        return if (r != &null && NameLookup::tu_of(r->semantic_dc) == self.sc->tu) => (r)
+               else => &null
+    }
+
+    /// The functions being walked reach a hidden member, or may
+    priv fn _reached(self) {
+        if self._quiet || self._site_tu != &null {
+            return
+        }
+
+        for var f: *FunctionDecl in self._fns {
+            var *of? = self._reach_of(f)
+            if of != &null {
+                of->hidden_reach = HiddenReach::Some
+            }
+
+            // a friend template names every specialization of it
+            var *prim? = self._reach_of(decl_instantiated_from(f))
+            if prim != &null {
+                prim->hidden_reach = HiddenReach::Some
+            }
+        }
+    }
+
+    /// What the walked function calls or reads with no name in the source
+    priv fn _note(self, d: *Decl?) {
+        if d != &null && !d->is_implicit && !decl_is_imported(d) {
+            var *owner? = self._owner(d)
+            if owner != &null && self._hidden(d, owner) {
+                self._reached()
+            }
+        }
+    }
+
+    /// A type the walked function has a value of: C++ spells it there
+    priv fn _note_type(self, t: *Type?) {
+        if t == &null || t->canonical == &null || self._fns.is_empty() {
+            return
+        }
+
+        var key = unwrap!(t->canonical) as usize as u64
+        var it  = self._hidden_types.find(key)
+        if it == self._hidden_types.end() {
+            self._hidden_types[key] = Speller::names_nested(t, true)
+            it                      = self._hidden_types.find(key)
+        }
+
+        if it->second {
+            self._reached()
+        }
     }
 
     /// # what is built from nothing
@@ -424,6 +514,10 @@ pub class AccessCheck derives RecursiveASTVisitor<AccessCheck> {
     priv fn _check_runs(self, runs: *DefaultRuns, at: SourceRange) -> bool {
         for var i: usize = 0; i < runs->declared.size(); ++i {
             var *r = &runs->declared[i]
+            if self._hidden(r->ctor, self._owner(r->ctor)) {
+                self._reached()
+            }
+
             if self._run_refused(r) {
                 self._run = r
                 self._check(r->ctor, at, &null, !r->is_base)
@@ -511,6 +605,24 @@ pub class AccessCheck derives RecursiveASTVisitor<AccessCheck> {
             && !n->is_poisoned()
             && n->type_ != &null {
             self._check_default(n->type_, n->name.range)
+        }
+
+        return true
+    }
+
+    fn visit_ranged_for_stmt(self, n: *RangedForStmt) -> bool {
+        self._note(n->iter_op)
+        return true
+    }
+
+    fn visit_pattern(self, n: *AstPattern) -> bool {
+        self._note(n->field_decl)
+        return true
+    }
+
+    fn visit_string_literal_expr(self, n: *StringLiteralExpr) -> bool {
+        for var i: usize = 0; i < n->fmt_holes.size(); ++i {
+            self._note(n->fmt_holes[i].conv)
         }
 
         return true
@@ -607,10 +719,16 @@ pub class AccessCheck derives RecursiveASTVisitor<AccessCheck> {
 
         for var i: usize = 0; i < n->steps.size(); ++i {
             var *st = n->steps.get(i)
-            if is_null_addr(st) || st->resolved_decl == &null {
+            if is_null_addr(st) {
                 continue
             }
 
+            if st->resolved_decl == &null {
+                self._reached()
+                continue
+            }
+
+            self._note_type(st->resolved_type)
             self._check(
                 st->resolved_decl,
                 st->range,
@@ -802,6 +920,7 @@ pub class AccessCheck derives RecursiveASTVisitor<AccessCheck> {
             return true
         }
 
+        self._note_type(n->type_)
         var conv: *FunctionDecl? = self.sc->implicit_conv_of(n)
         if conv == &null {
             return true
@@ -922,7 +1041,16 @@ pub class AccessCheck derives RecursiveASTVisitor<AccessCheck> {
                    construction: bool = false,
                    via:          *Decl? = null) {
         var *d? = d_in
-        if d == &null || d->is_implicit || d->is_poisoned() || decl_is_imported(d) {
+        if d == &null || d->is_implicit || d->is_poisoned() {
+            return
+        }
+
+        if decl_is_imported(d) {
+            // a `priv` edge to a C++ base hides it, which the backend judges
+            if self._through_record(through, via) != &null {
+                self._reached()
+            }
+
             return
         }
 
@@ -936,12 +1064,13 @@ pub class AccessCheck derives RecursiveASTVisitor<AccessCheck> {
             return
         }
 
-        var v = self._effective(d, owner)
-        if v != VisibilityKind::Private && v != VisibilityKind::Protected {
+        if !self._hidden(d, owner) {
             self._check_edges(d, owner, at, through, via)
             return
         }
 
+        self._reached()
+        var v   = self._effective(d, owner)
         var why = self._may_see(d, owner, v, through, construction)
         if why != 0 {
             if why == 2 {
@@ -1117,6 +1246,12 @@ pub class AccessCheck derives RecursiveASTVisitor<AccessCheck> {
 
         var *home? = if (owner != &null) => (self._home(d, owner)) else => &null
         return default_visibility_of(d, home)
+    }
+
+    /// `d`, a member of `owner`, is no `pub` one
+    priv fn _hidden(self, d: *Decl, owner: *Decl?) -> bool {
+        var v = self._effective(d, owner)
+        return v == VisibilityKind::Private || v == VisibilityKind::Protected
     }
 
     /// The keyword `d`'s redeclaration chain wrote, or None.
@@ -1326,17 +1461,7 @@ pub class AccessCheck derives RecursiveASTVisitor<AccessCheck> {
                          at:      SourceRange,
                          through: *Type?,
                          via:     *Decl?) {
-        var *from? = via
-        if through != &null {
-            var *rd? = self._tu.record_decl(
-                canon_unqual(self._tu.as_value(self._strip(through))),
-            )
-
-            if rd != &null {
-                from = self._rep(rd)
-            }
-        }
-
+        var *from? = self._through_record(through, via)
         if from == &null || from == owner {
             return
         }
@@ -1356,6 +1481,7 @@ pub class AccessCheck derives RecursiveASTVisitor<AccessCheck> {
                 continue
             }
 
+            self._reached()
             var *holder? = path[i].holder
             var users    = self._use_classes()
             var *htu?    = NameLookup::tu_of(NameLookup::context_of(holder))
@@ -1400,6 +1526,23 @@ pub class AccessCheck derives RecursiveASTVisitor<AccessCheck> {
             self._emit(&b)
             return
         }
+    }
+
+    /// The Kairo record a member is reached through: the one `through` is a
+    /// value of, else `via`; null for a C++ one
+    priv fn _through_record(self, through: *Type?, via: *Decl?) -> *Decl? {
+        var *from? = via
+        if through != &null {
+            var *rd? = self._tu.record_decl(
+                canon_unqual(self._tu.as_value(self._strip(through))),
+            )
+
+            if rd != &null {
+                from = self._rep(rd)
+            }
+        }
+
+        return if (decl_is_imported(from)) => (&null) else => from
     }
 
     priv fn _strip(self, t: *Type?) -> *Type? {

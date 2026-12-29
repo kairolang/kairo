@@ -29,6 +29,7 @@ import AST::DeclFacts::{
     decl_fields,
     decl_is_imported,
     decl_methods,
+    type_default_ctor,
 }
 import AST::Kind::DeclKind::DeclKind
 import AST::Kind::ExprKind::ExprKind
@@ -574,7 +575,8 @@ pub class EarlyNeeds derives RecursiveASTVisitor<EarlyNeeds> {
 
 /// Whether a namespace-scope variable's initializer names a member C++
 /// will see non-public (Speller::cxx_access): a field, method, static,
-/// constructor or operator of a record. Such a variable is initialized
+/// constructor or operator of a record. With no initializer it names its
+/// type's constructor of no arguments. Such a variable is initialized
 /// through a befriended thunk (EmitIR::_global_var), since a C++ variable
 /// initializer is checked in the variable's own context, which nothing can
 /// befriend. Read off the typed tree, which every TU holding the file has.
@@ -585,7 +587,7 @@ pub class GlobalInitReach derives RecursiveASTVisitor<GlobalInitReach> {
     fn GlobalInitReach(self) { }
 
     static fn needs_thunk(spell: *Speller, v: *VariableDecl?) -> bool {
-        if v == &null || v->init == &null || v->is_eval() || v->is_poisoned() {
+        if v == &null || v->is_eval() || v->is_poisoned() {
             return false
         }
 
@@ -600,7 +602,12 @@ pub class GlobalInitReach derives RecursiveASTVisitor<GlobalInitReach> {
 
         var r = GlobalInitReach()
         r.spell = spell
-        r.dyn()->dispatch_expr(v->init)
+        if v->init != &null {
+            r.dyn()->dispatch_expr(v->init)
+        } else {
+            r._see(type_default_ctor(v->type_))
+        }
+
         return r.hit
     }
 

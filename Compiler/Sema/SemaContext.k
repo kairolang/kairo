@@ -27,6 +27,7 @@
 
 ffi "c++" import "llvm/ADT/DenseMap.h"
 ffi "c++" import "llvm/ADT/DenseSet.h"
+ffi "c++" import "llvm/ADT/MapVector.h"
 ffi "c++" import "llvm/Support/xxhash.h"
 ffi "c++" import "Native/Types.hh"
 ffi "c++" import "vector"
@@ -126,6 +127,11 @@ import Support::NullAddr::unset_ptr
 /// MemberLookup's extension index for one TU: canonical target -> the
 /// `extend` blocks on it. MemberLookup builds and reads it; it lives here so
 /// every MemberLookup of a TU can share one (SemaContext::ext_stable).
+///
+/// MapVector, in walk order: a call only the instance can resolve takes its
+/// candidates from every target (MemberLookup::extension_members_named), and
+/// the unit's text lists their bodies in that order. A map keyed by address
+/// gives another text, and so another object key, in each run
 pub class ExtensionIndex {
     /// record decl (canonical link) -> extensions targeting it. A key not in
     /// split_decl holds EVERY resolved extension on it, seen or not, in walk
@@ -133,17 +139,17 @@ pub class ExtensionIndex {
     /// seen ones here and moves the rest to hidden_by_decl. Every key exists
     /// from the build on, so a split never inserts here: pointers the lookups
     /// hand out into these values stay valid.
-    pub var by_decl:     llvm::DenseMap<u64, [*ExtensionDecl]>
+    pub var by_decl:     llvm::MapVector<u64, [*ExtensionDecl]>
     pub var fid_by_decl: llvm::DenseMap<u64, [u32]>
     pub var split_decl:  llvm::DenseSet<u64>
     /// The same for canonical non-record targets (MemberLookup::_type_key).
-    pub var by_type:     llvm::DenseMap<u64, [*ExtensionDecl]>
+    pub var by_type:     llvm::MapVector<u64, [*ExtensionDecl]>
     pub var fid_by_type: llvm::DenseMap<u64, [u32]>
     pub var split_type:  llvm::DenseSet<u64>
     /// The extensions of a split key this TU does not see
     /// (extension_visible): only read for the "import it to use it" note.
-    pub var hidden_by_decl: llvm::DenseMap<u64, [*ExtensionDecl]>
-    pub var hidden_by_type: llvm::DenseMap<u64, [*ExtensionDecl]>
+    pub var hidden_by_decl: llvm::MapVector<u64, [*ExtensionDecl]>
+    pub var hidden_by_type: llvm::MapVector<u64, [*ExtensionDecl]>
     /// Unseen extensions whose target T has not resolved yet (their file is
     /// checked after this one): matched by the target's spelled leaf.
     pub var hidden_unresolved: [*ExtensionDecl]

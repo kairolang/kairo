@@ -144,6 +144,10 @@ pub class EmitSink {
     /// and, when `ord` is not u32::MAX, that it is the `ord`th of the `n`
     /// functions of that name in its scope.
     virtual fn agree_ident(self, const name: string, ord: u32, n: u32) { }
+    /// The token just written closes a call that leaves clang an argument
+    /// which is the call's place (Native/ClangPlaceUse.hh): the object holds
+    /// a line of a Kairo file, with or without debug information
+    virtual fn ask_place(self) { }
     /// Whether agree_call records: an emitter asks before it works out what
     /// to say. Set by the owner of a sink that has clang behind it.
     pub var agree_on: bool = false

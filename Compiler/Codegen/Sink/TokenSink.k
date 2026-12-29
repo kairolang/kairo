@@ -255,6 +255,8 @@ pub class TokenSink derives EmitSink {
     pub var agree_sites: [AgreeSite]
     pub var agree_alts:  [AgreeAlt]
     pub var agree_ids:   [AgreeIdent]
+    /// The tokens ask_place was told of, by index
+    pub var place_asks: [u32]
 
     fn TokenSink(self,
                  pp:     unsafe *clang::Preprocessor,
@@ -323,6 +325,12 @@ pub class TokenSink derives EmitSink {
     override fn agree_adl(self) {
         if self.agree_on && self.agree_sites.size() > 0 {
             self.agree_sites[self.agree_sites.size() - 1].adl = true
+        }
+    }
+
+    override fn ask_place(self) {
+        if self.agree_on && self._tokens.size() > 0 {
+            self.place_asks.push((self._tokens.size() - 1) as u32)
         }
     }
 

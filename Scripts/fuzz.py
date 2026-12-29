@@ -3,6 +3,8 @@ from common import run_command
 
 run_command("Runs the compiler on many inputs, or many times on one, and reports what differs or breaks.", {
     "destroy": ("fuzz.destroy", "programs that count each destructor run", "--emit build/destroy"),
+    "cache-sweep": ("fuzz.cache_sweep", "what the object cache serves after edits against a build from nothing",
+                    "--command <file> --tree <dir> --work <dir> --under Compiler"),
     "determinism": ("fuzz.determinism", "one input gives one output on every run",
                     "--kairo <kairo> -n 30 a.k -- --type-check-only"),
     "incremental": ("fuzz.incremental", "what an edit re-checks against what a clean check says changed",

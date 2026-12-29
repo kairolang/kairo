@@ -636,6 +636,7 @@ extend EmitIR {
             self._cg->out()->synth_at_end(n->callee->range, clang::tok::l_paren)
             self._args(n, f, bound, inst, true)
             self._cg->out()->synth_at_end(n->range, clang::tok::r_paren)
+            self._ask_place(f)
             // Named through a base that is a type parameter (`A::begin(self)`),
             // the call is each instance's argument's member by design, and
             // clang choosing an override of `f` there is no disagreement.
@@ -866,7 +867,26 @@ extend EmitIR {
         self._args(n, f, bound, inst)
         self._deduced_args = outer_deduced
         self._cg->out()->synth_at_end(n->range, clang::tok::r_paren)
+        self._ask_place(f)
         self._agree(n, f)
+    }
+
+    /// Tells the sink when the call just closed, of `f`, may leave clang an
+    /// argument that is the call's place (EmitSink::ask_place). One that
+    /// passes the argument counts too: that costs a compile, a place too few
+    /// a wrong line in a reused object
+    priv fn _ask_place(self, f: *FunctionDecl?) {
+        if f == &null {
+            return
+        }
+
+        for var i: usize = 0; i < f->params.size(); ++i {
+            var *p = f->params[i]
+            if !is_null_addr(p) && p->has_default && p->cxx_default.asks_place {
+                self._cg->out()->ask_place()
+                return
+            }
+        }
     }
 
     /// Whether call `n`, its callee bound to `callee`, constructs its type,
@@ -1378,7 +1398,7 @@ extend EmitIR {
         }
 
         // One callee per scope, sorted: a scope's members of one name are
-        // one C++ overload set, and dep_ext comes in no fixed order.
+        // one C++ overload set, and dep_ext's order is the whole program's
         var qs:   [string]
         var hops: [string]
         for var i: usize = 0; i < n->dep_ext.size(); ++i {

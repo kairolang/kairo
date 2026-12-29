@@ -347,7 +347,7 @@ def share_preflight(share: Path, triple: str, check) -> None:
 
 def stale_llvm(targets: list, cross: Path | None = None) -> str:
     """Which of `targets` have a cross LLVM of another fork commit than the tree pins, and the
-    command that cures it; "" when none has. The tools compile against the pinned fork's headers
+    command that fixes it; "" when none has. The tools compile against the pinned fork's headers
     (build.py cross_llvm_args), so an older library in the link is a mixed LLVM in the archive."""
     sys.path.insert(0, str(ROOT))
     import build

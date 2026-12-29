@@ -57,7 +57,8 @@ import Token::TokenText::TokenText
 pub class HashSink derives EmitSink {
     priv var _sm:  *SourceManager
     priv var _tcm: *TokenCacheManager
-    /// -g only: the form a file's path has in the object, null without
+    /// The form a file's path has in the object, for a stream whose tokens
+    /// are hashed with their positions; null for any other
     priv var _paths:      *RecordedPaths?
     priv var _unanchored: bool            = false
     /// Bytes not folded into _acc yet; folded every MiB, so a TU's stream
@@ -83,6 +84,9 @@ pub class HashSink derives EmitSink {
     /// By clang token kind: a punctuator's or keyword's spelling, "" until
     /// the stream holds one. Made per token, each would be an allocation.
     priv var _words: [string]
+    /// A call of the stream asks for its place (EmitSink::ask_place): a
+    /// digest without the tokens' positions is no key for it
+    pub var asks_place: bool = false
 
     pub fn HashSink(self, sm: *SourceManager, tcm: *TokenCacheManager, paths: *RecordedPaths?) {
         self._sm    = sm
@@ -181,6 +185,10 @@ pub class HashSink derives EmitSink {
         self._buf += name
         self._buf += "\n"
         return true
+    }
+
+    override fn ask_place(self) {
+        self.asks_place = true
     }
 
     override fn unanchored(self, on: bool) {

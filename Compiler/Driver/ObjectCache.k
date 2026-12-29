@@ -182,8 +182,10 @@ pub class ObjectCache {
     /// The run-wide part of every key: the clang diagnostic words (set by
     /// begin_run). The headers are per TU (tu_headers).
     pub var run_part: string = ""
-    /// Debug info is on: line tables put token positions in objects
-    /// (HashSink's with_locs), and the cc1 words keep their paths.
+    /// Objects hold token positions, as with debug info, coverage or a
+    /// sanitizer whose checks report their place: so do the keys (HashSink's
+    /// with_locs), and the cc1 words keep their paths. One TU's stream can
+    /// ask for them on its own (CodegenJob::place_keyed)
     pub var with_locs: bool  = false
     pub var reused:    usize = 0
     pub var compiled:  usize = 0
@@ -246,7 +248,15 @@ pub class ObjectCache {
     /// by its whole path there; a --cache-dir store keys it by file name
     /// and stays relocatable (Incremental.md#keys-in-the-object). System
     /// headers stay keyed by content in both.
-    pub fn setup(self, be: *ClangBackend?, const cache_dir: string, default_store: bool) -> bool {
+    ///
+    /// `user_lines`: any object can hold a token's line without -g, by a
+    /// clang word of the user's (FlagTranslator::tu_words_hold_lines) or
+    /// because nothing would say which one does
+    pub fn setup(self,
+                 be:              *ClangBackend?,
+                 const cache_dir: string,
+                 default_store:   bool,
+                 user_lines:      bool) -> bool {
         self.on = false
         if cache_dir.is_empty() || be == &null || !be->ready() {
             return false
@@ -257,8 +267,8 @@ pub class ObjectCache {
             return false
         }
 
-        self._paths = default_store
-
+        self._paths    = default_store
+        self.with_locs = user_lines
         var args = be->invocation_args()
         for *a in args {
             if a->starts_with("-debug-info-kind=") || *a == "-fcoverage-mapping" {

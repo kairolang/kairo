@@ -92,6 +92,7 @@ import AST::DeclFacts::{
     decl_is_imported,
     decl_methods,
     decl_name_tok,
+    decl_takes_no_args,
     null_flow_is_global,
     peel_ref,
 }
@@ -2745,7 +2746,7 @@ pub class ExprTyper
                     continue
                 }
 
-                if !self.tu.takes_no_args(unwrap!(z)) {
+                if !decl_takes_no_args(unwrap!(z)) {
                     continue
                 }
 

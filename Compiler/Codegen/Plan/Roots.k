@@ -60,6 +60,7 @@ import Codegen::Plan::Early
 import Codegen::Plan::EmitPlan::{
     EmitPlan,
     ExtScope,
+    OwnText,
     PlanMode,
     PlanNeed,
 }
@@ -312,6 +313,7 @@ extend EmitPlan {
             return i
         }
 
+        var own   = OwnText(&self)
         var fresh = ExtScope()
         fresh.ns   = ns
         fresh.name = name.copy()

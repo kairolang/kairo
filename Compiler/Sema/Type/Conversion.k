@@ -48,6 +48,7 @@ import AST::DeclFacts::{
     decl_extension_of,
     decl_is_imported,
     decl_requires_clause,
+    decl_takes_no_args,
     never_raw_fn,
 }
 import AST::ExprFacts::{
@@ -1075,7 +1076,7 @@ pub class Conversion {
         // function declaration does.
         if fp->params.size() > 0 {
             var *f? = dyn_cast_if_present<FunctionDecl>(self.tu.name_decl(x))
-            if f == &null || !self.tu.takes_no_args(unwrap!(f)) {
+            if f == &null || !decl_takes_no_args(unwrap!(f)) {
                 return &null
             }
         }

@@ -621,6 +621,10 @@ fn io_function_decl(ar: *ASTArchive, n: *Declarations::FunctionDecl) {
         ar->sema_false(n->dynamic_frame, "FunctionDecl::dynamic_frame")
         ar->sema_zero(n->escape_rows, "FunctionDecl::escape_rows")
         ar->sema_zero(n->escape_state as u64, "FunctionDecl::escape_state")
+        ar->sema_zero(
+            n->hidden_reach as u8 as u64,
+            "FunctionDecl::hidden_reach",
+        )
     }
 }
 

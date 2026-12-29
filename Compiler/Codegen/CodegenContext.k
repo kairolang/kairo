@@ -79,7 +79,10 @@ pub class EmitOptions {
     /// template` line here too (EmitPlan::_order_instances). The optimizer
     /// compiles those bodies again to inline them, and the line keeps what
     /// they call from being defined here. At -O0 no such body is emitted
-    /// here, and clang would read thousands of lines that nothing uses.
+    /// here, and clang would read thousands of lines that nothing uses: a
+    /// unit lists what it names itself (EmitPlan::names) and what a body it
+    /// does emit reaches. Only lines and their asserts differ, both kinds
+    /// of unit declare the same types, witnesses and type ids
     pub var lists_reached: bool = true
     /// --fp-model=strict: the rounding mode is an input of every float
     /// operation and its exception flags are a result, so no function is

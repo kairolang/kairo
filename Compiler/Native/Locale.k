@@ -82,8 +82,13 @@ pub fn init_process_locale() {
     const empty: [c_wchar; 1] = [0 as c_wchar]
     var   _                   = wcslen(unsafe &empty[0])
 
-    cxx::std::use_facet<cxx::std::num_put<c_char>>(cxx::std::locale())
-    cxx::std::use_facet<cxx::std::num_get<c_char>>(cxx::std::locale())
+    const *_ = const &cxx::std::use_facet<cxx::std::num_put<c_char>>(
+        cxx::std::locale(),
+    )
+
+    const *_ = const &cxx::std::use_facet<cxx::std::num_get<c_char>>(
+        cxx::std::locale(),
+    )
 
     {
         var oss: cxx::std::ostringstream

@@ -19,13 +19,13 @@ fn main() -> i32 { return 7 }
 // The plan, with the default sysroot: no Kairo library after the objects.
 // RUN: %kcc -shared -nostdlib %t.d/c.o -o %t.d/plan.so -### 2>&1 | %FileCheck %s --check-prefix=CPLAN
 // RUN: %kcc -shared -nodefaultlibs %t.d/c.o -o %t.d/plan.so -### 2>&1 | %FileCheck %s --check-prefix=CPLAN
-// CPLAN:     {{^}}ld.lld {{.*}}c.o
+// CPLAN:     {{^ld(64)?\.lld}} {{.*}}c.o
 // CPLAN-NOT: kairo-library
 
 // An object built from Kairo: the plan and the run take the library.
 // RUN: %kcc -c %s -o %t.d/k.o
 // RUN: %kcc %t.d/k.o -o %t.d/k.exe -### 2>&1 | %FileCheck %s --check-prefix=KPLAN
-// KPLAN: {{^}}ld.lld {{.*}}k.o {{.*}}'<kairo-library>/*.o'
+// KPLAN: {{^ld(64)?\.lld}} {{.*}}k.o {{.*}}'<kairo-library>/*.o'
 // RUN: rm -f %t.d/k.exe
 // RUN: %kcc %t.d/k.o -o %t.d/k.exe
 // RUN: %t.d/k.exe; test $? -eq 7

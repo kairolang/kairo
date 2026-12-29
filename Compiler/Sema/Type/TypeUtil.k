@@ -27,6 +27,7 @@ import AST::Context::DeclContext::{
 }
 import AST::Context::SymbolTable::DeclName
 import AST::DeclFacts::{
+    decl_default_ctor,
     decl_extension_of,
     decl_fields,
     decl_generic_params,
@@ -4232,46 +4233,9 @@ pub class TypeUtil {
         return rd
     }
 
-    /// The constructor of class or struct `d` callable with no arguments:
-    /// not an operator, not a transfer (`@copy`/`@move` build from another
-    /// value, not from none), every parameter but `self` defaulted.
+    /// decl_default_ctor of `d`
     fn default_ctor_of(self, d: *Decl) -> *Declarations::FunctionDecl? {
-        var nm = self.decl_name(d)
-        var ms = decl_methods(d)
-        for var i: usize = 0; i < ms.size(); ++i {
-            var *m = ms[i]
-            if is_null_addr(m) || m->is_operator || m->adt_role != Declarations::AdtRole::None {
-                continue
-            }
-
-            if m->transfer != Declarations::TransferKind::NotTransfer || self.decl_name(m) != nm {
-                continue
-            }
-
-            if self.takes_no_args(m) {
-                return m
-            }
-        }
-
-        return &null
-    }
-
-    /// `f` is callable with no arguments: every parameter but `self` is
-    /// defaulted or a pack, which takes none.
-    pub fn takes_no_args(self, f: *Declarations::FunctionDecl) -> bool {
-        for var j: usize = 0; j < f->params.size(); ++j {
-            var *p = f->params[j]
-            if p->is_self || p->is_pack {
-                continue
-            }
-
-            // A module lowered first has moved the default into its function.
-            if p->default_val == &null && p->default_thunk == &null && !p->has_default {
-                return false
-            }
-        }
-
-        return true
+        return decl_default_ctor(d, self.sc->ctx)
     }
 
     /// SC079E's message for a list literal of `count` elements that is the

@@ -230,6 +230,14 @@ pub const MOVE_ON_PANIC:    u8 = 32
 /// Every way of returning normally.
 pub const MOVE_ON_RETURN: u8 = 31
 
+/// Whether a function's body reaches a member a record hides
+/// (FunctionDecl::hidden_reach)
+pub enum HiddenReach derives u8 {
+    Unknown = 0, ///< no check has walked the body
+    None,        ///< the whole body was walked and reaches none
+    Some,        ///< it reaches one, or names what only an instance or the backend binds
+}
+
 /// How an automatic local's destructor runs (VariableDecl::dtor_mode;
 /// Compiler/Spec/Lowering.md#union-storage-locals). Everything but `Scope`
 /// stores the object as the member of a union whose own destructor does
@@ -1112,6 +1120,11 @@ pub class FunctionDecl
     /// written only by ParamEscapes, through the atomic builtins.
     pub var escape_rows:  u64 = 0
     pub var escape_state: u8  = 0
+    /// What a record of the file must befriend the function for
+    /// (Speller::reaches_no_hidden). On the chain's representative, a
+    /// specialization's on its primary's too. One writer, AccessCheck, while
+    /// the function's own TU is checked
+    pub var hidden_reach: HiddenReach = HiddenReach::Unknown
 
     pub fn has_where(self) -> bool {
         return self.where_clause != &null
@@ -2321,8 +2334,11 @@ pub struct CxxDefault {
     pub var float_v: f64            = 0.0
     /// The default is no constant, and it writes or calls a function clang
     /// marks neither const nor pure: a call that omits the argument runs it.
-    pub var runs: bool        = false
-    pub var at:   SourceRange
+    pub var runs: bool = false
+    /// The default is the place of the call that leaves it out
+    /// (Native/ClangPlaceUse.hh): no constant, whatever clang folds it to
+    pub var asks_place: bool        = false
+    pub var at:         SourceRange
 }
 
 /// An integer constant: what Sema's constant evaluator (Sema/Check/

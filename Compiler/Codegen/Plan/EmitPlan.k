@@ -454,13 +454,21 @@ pub class EmitPlan derives RecursiveASTVisitor<EmitPlan> {
     /// What is admitted already, by address: _insts' members, and the
     /// member-template instances, which have no tier-3 line.
     prot var _inst_seen: llvm::DenseSet<u64>
-    /// Without EmitOptions::lists_reached: the instances whose reach waits
-    /// until everything the unit itself names is admitted, and how many of
-    /// _insts there were then. The rest are held for a body another unit
-    /// compiles (_order_instances).
-    prot var _late:       [*InstanceEntry]
-    prot var _defer:      bool             = false
-    prot var _named_only: usize            = usize::MAX
+    /// Without EmitOptions::lists_reached (_tracks_names): the instances a
+    /// declaration or body this unit writes names (names()), member-template
+    /// instances included, by address and in the order they were first named.
+    /// Naming is the default, and only what is admitted while _reaching is
+    /// above 0 is left out: one named by mistake costs a line, one left out
+    /// by mistake a second copy of it
+    prot var _named_seen: llvm::DenseSet<u64>
+    prot var _named:      [*InstanceEntry]
+    /// How many reaches the admission in progress is inside: what the
+    /// instantiated body of an instance reaches, read off the registry
+    /// (_admit_reached, _admit_on_owners). OwnText puts it to 0 for text
+    /// this unit writes itself. Nothing is admitted differently for it
+    prot var _reaching: u32 = 0
+    /// Everything the plan holds is admitted (_require_open)
+    prot var _closed: bool = false
     /// The walk is in an arm that a field takes at some instances only
     /// (IfExpr::field_of).
     prot var _in_form: bool = false
@@ -490,6 +498,11 @@ pub class EmitPlan derives RecursiveASTVisitor<EmitPlan> {
     prot var _pbv_depth: usize   = 0
 
     pub var entries: [PlanEntry]
+    /// The type-id-tagged instances _reached_elsewhere left without an entry,
+    /// in _insts order. clang instantiates the inline bodies that use one
+    /// whether or not it has a line, so InterfaceEmitter writes their
+    /// elements' ids all the same. Filled again by each _order_instances
+    pub var id_only: [*InstanceEntry]
 
     /// Some type the plan admits is a Kairo `fn(A) -> R` value (a
     /// signature, a field, a local, a closure in a body): the preamble
@@ -748,7 +761,6 @@ pub class EmitPlan derives RecursiveASTVisitor<EmitPlan> {
             self._find_escaping(tu)
         }
 
-        self._defer = self._mode == PlanMode::Preamble && !self._cg->opts.lists_reached
         self._collect_own(tu)
         self._collect_own_globals()
         if self._mode == PlanMode::Preamble {
@@ -762,17 +774,7 @@ pub class EmitPlan derives RecursiveASTVisitor<EmitPlan> {
 
         var elsewhere = self.own_bodies_elsewhere()
         self._settle(&elsewhere)
-        if self._defer {
-            self._defer      = false
-            self._named_only = self._insts.size()
-            for *e in self._late {
-                self._admit_reached(*e)
-            }
-
-            self._late = []
-            self._settle(&elsewhere)
-        }
-
+        self._closed = true
         self._order()
         self._drop_order_memos()
         self._cg->may_alias = self.needs_may_alias
@@ -794,6 +796,31 @@ pub class EmitPlan derives RecursiveASTVisitor<EmitPlan> {
             planned = self._set.size()
             self._walk_visible(&elsewhere)
             self._close()
+        }
+    }
+
+    /// Whether the plan tells the instances its unit names from those only a
+    /// body it instantiates reaches: an unoptimized object's plan
+    fn _tracks_names(self) -> bool {
+        return self._mode == PlanMode::Preamble && !self._cg->opts.lists_reached
+    }
+
+    /// A declaration or body this unit writes names `ie`, other than through
+    /// the reach of another instance. True for every instance of a plan that
+    /// does not track names. Final once run() returns: homes do not change it
+    pub fn names(self, ie: *InstanceEntry) -> bool {
+        return !self._tracks_names() || self._named_seen.contains(ie as usize as u64)
+    }
+
+    /// Before an instance is admitted: _order has not read which ones there
+    /// are, or one more would have no line and no type ids
+    prot fn _require_open(self) {
+        eval if !defined!(NDEBUG) {
+            if self._closed {
+                kairo::std::ice_fail(
+                    r"EmitPlan: an instance admitted after the plan was closed",
+                )
+            }
         }
     }
 
@@ -1947,6 +1974,26 @@ pub class EmitPlan derives RecursiveASTVisitor<EmitPlan> {
         }
 
         return sm->get_offset(d->range.start)
+    }
+}
+
+/// While it lives, what `plan` admits is named by the unit (EmitPlan::names),
+/// inside a reach too: a witness and an extension scope are written whole by
+/// every unit that needs them, whatever led to them
+pub class OwnText {
+    priv var _plan: *EmitPlan
+    priv var _was:  u32
+
+    fn OwnText(self, plan: *EmitPlan) {
+        self._plan      = plan
+        self._was       = plan->_reaching
+        plan->_reaching = 0
+    }
+
+    @copy fn OwnText(self, const other: Self) = delete
+
+    fn op finally(self) {
+        self._plan->_reaching = self._was
     }
 }
 
