@@ -16,7 +16,9 @@
 ///   stands (`mode` "refresh"). With `two_tier` as well, replace_file
 ///   re-checks the edited file at once and queues its importers, which
 ///   drain() re-checks a slice at a time. An edit that cannot be re-checked
-///   in place is a full check, with the reason in `why`; in a copy of the
+///   in place is a full check, with the reason in `why`: at once, or at the
+///   next drain() when the reason came after Sema had run over the files, so
+///   that a caller shows those first (whole_due()). In a copy of the
 ///   process that is thrown away (`aside`) it is refused instead (`mode`
 ///   "refused", nothing is brought up to date). A full check, and a
 ///   refresh once nothing is queued, are meant to print what a fresh run
@@ -119,6 +121,10 @@ struct GroupSnapshot {
 pub const WHY_SYNTAX_OUTSIDE_BODY: string = "a syntax error outside a function body"
 pub const WHY_FILE_NOT_PARSED:     string = "a file did not parse"
 
+/// The one reason of LiveCheck::_due after which a further edit is re-checked
+/// in place: the instance is as after any other step
+const WHY_EXTENDS_OUTSIDE: string = "the edit extends a record of a file outside its refresh set"
+
 pub class LiveCheck {
     /// What the last check() / replace_file() / drain() did: "full" (every
     /// file checked, in a new CompilerInstance), "refresh" (re-checked in
@@ -143,7 +149,8 @@ pub class LiveCheck {
     /// the queued files it imports) and QUEUES the files that import it;
     /// drain() re-checks those, a slice at a time. `pending` is how many
     /// are queued. Until it is 0 the result is the edited files' new one and
-    /// the queued files' old one; at 0 it is what a fresh run gives.
+    /// the queued files' old one; at 0 it is what a fresh run gives. While a
+    /// full check waits (whole_due()) it is every file of the graph
     pub var two_tier: bool  = false
     pub var pending:  usize = 0
     /// The last refresh's registry retraction: instances dropped (they
@@ -203,6 +210,9 @@ pub class LiveCheck {
     priv var _pre:    usize              = 0 ///< console diagnostics from before the check
     priv var _q:      [u32] ///< two_tier: files queued, in Sema's order
     priv var _edited: [u32] ///< two_tier: files edited since the queue was last empty
+    /// two_tier: why a full check has to follow the files re-checked so far; ""
+    /// when none has to. Only _full clears it: no result is final before
+    priv var _due: string = ""
     /// How many diagnostics of _fd each file owns (_own).
     priv var _owned: llvm::StringMap<u32>
     /// The files of _q.
@@ -263,6 +273,10 @@ pub class LiveCheck {
                     // The import index named libraries by the old pin. An
                     // edit of any other pin is _pin_moved's to find.
                     why = "a library's pin changed"
+                } else if !self._due.is_empty() && self._due != WHY_EXTENDS_OUTSIDE {
+                    // An instance's first use moved, or a C++ stand-in has
+                    // an old layout: no state to re-check a file in
+                    why = self._due.copy()
                 } else if self.two_tier {
                     why = self._tier_begin(path)
                     // What one refresh decides at its end is about the
@@ -270,13 +284,12 @@ pub class LiveCheck {
                     // instance's first use, a stand-in's layout). A copy
                     // that is thrown away reports the edited file and never
                     // gets there, so it does not ask.
-                    if why.is_empty() && self._q.is_empty() && !self.aside {
-                        why = self._tier_end()
+                    if why.is_empty() && !self.aside {
+                        self._tier_end()
                     }
 
                     if why.is_empty() {
-                        self.pending = self._q.size()
-                        self.why = f"{self.rechecked.size()} of {self.files} files, {self.pending} pending"
+                        self._count_pending()
                     }
                 } else {
                     why = self._refresh(path)
@@ -368,7 +381,11 @@ pub class LiveCheck {
         return ""
     }
 
-    /// The files of an import edge list, as fids, sorted.
+    /// The files of an import edge list, as fids, sorted. A module the text
+    /// names by its full path counts as one it imports
+    /// (ImportDecl::qualified_path): checked before that module, a file would
+    /// be left with a tree that points into the one the module's own check
+    /// replaces
     priv fn _imports_of(self, fid: u32) -> [u32] {
         var out:  [u32]
         var *ctx?       = unwrap!(self._ci)->global_scope()->get_context(fid)
@@ -384,7 +401,8 @@ pub class LiveCheck {
                 continue
             }
 
-            if e->decl != &null && unwrap!(e->decl)->is_prelude {
+            var *d? = e->decl
+            if d != &null && d->is_prelude && d->qualified_path.is_empty() {
                 continue
             }
 
@@ -762,25 +780,38 @@ pub class LiveCheck {
         }
 
         unwrap!(self._action)->cost.add(StepPhase::Reread, &t, group.size())
+        // With a later step to do the full check in, a reason that is about
+        // the rest of the graph leaves the group's own result to be shown
+        var later = self.two_tier && !self.aside
         var moved = unwrap!(self._action)->refresh(group)
         if !moved.is_empty() {
             self.detail = unwrap!(self._action)->refresh_detail.copy()
-            return moved
+            if !later || !unwrap!(self._action)->refresh_checked {
+                return moved
+            }
+
+            self._due = moved.copy()
         }
 
         // _plan read the extensions of the text the edit replaced. One it
         // adds is seen by the file of the record it extends, which was then
         // not retracted, nor were its importers. A copy reports the edited
         // file alone and does not ask.
-        if edited != u32::MAX && !self.aside {
+        if moved.is_empty() && edited != u32::MAX && !self.aside {
             var one:   [u32]
             var homes: [u32]
             one.push(edited)
             unwrap!(self._action)->refresh_extends(one, &homes)
             for var h: u32 in homes {
-                if !(h in group) && !self._in_q.contains(h as u64) {
-                    return "the edit extends a record of a file outside its refresh set"
+                if (h in group) || self._in_q.contains(h as u64) {
+                    continue
                 }
+
+                if !later {
+                    return WHY_EXTENDS_OUTSIDE.copy()
+                }
+
+                self._due = WHY_EXTENDS_OUTSIDE.copy()
             }
         }
 
@@ -1162,7 +1193,7 @@ pub class LiveCheck {
             self.rechecked.push(n.copy())
         }
 
-        if !self._q.is_empty() {
+        if !self._q.is_empty() || self.whole_due() {
             return ""
         }
 
@@ -1225,25 +1256,41 @@ pub class LiveCheck {
         return self._tier_redo(fid, fid)
     }
 
-    /// The queue is empty: what one refresh of the whole set decides at
-    /// its end.
-    priv fn _tier_end(self) -> string {
+    /// With the queue empty, and unless a full check waits already: what one
+    /// refresh of the whole set decides at its end, into `_due`
+    priv fn _tier_end(self) {
+        if !self._q.is_empty() || self.whole_due() {
+            return
+        }
+
         if !self.dump_interface.is_empty() {
             unwrap!(self._ci)->invocation()->frontend.dump_interface = self.dump_interface.copy()
         }
 
-        var why = unwrap!(self._action)->tier_finish()
+        self._due = unwrap!(self._action)->tier_finish()
         self._edited.clear()
-        if !why.is_empty() {
+        if self.whole_due() {
             self.detail = unwrap!(self._action)->refresh_detail.copy()
         }
 
         self._self_check()
-        if why.is_empty() {
+        if !self.whole_due() {
             self._release_retired()
         }
+    }
 
-        return why
+    /// Whether the next drain() is a full check, which nothing interrupts
+    pub fn whole_due(const self) -> bool {
+        return !self._due.is_empty()
+    }
+
+    /// `pending` and `why` after a step in place
+    priv fn _count_pending(self) {
+        self.pending = if (self.whole_due()) => self.files else => self._q.size()
+        self.why = f"{self.rechecked.size()} of {self.files} files, {self.pending} pending"
+        if self.whole_due() {
+            self.why += ", the whole check waits"
+        }
     }
 
     /// the second tier: re-checks queued files until `max_files`
@@ -1252,12 +1299,17 @@ pub class LiveCheck {
     /// import (a tool's open buffers); the rest go in Sema's order.
     ///
     /// ### Returns
-    /// true while files are still queued. `rechecked` is what
-    /// this call re-checked, `pending` what is left; `mode` is
-    /// "full" when a slice could not be re-checked in place and
-    /// everything was (`why` says which reason).
+    /// true while files are still queued or a full check waits.
+    /// `rechecked` is what this call re-checked, `pending` what is
+    /// left; `mode` is "full" when this call checked everything
+    /// (`why` says which reason)
     pub fn drain(self, max_files: usize, const prefer: [string]) -> bool {
         self.rechecked.clear()
+        if self.whole_due() {
+            self._full(self._due.copy())
+            return false
+        }
+
         self.detail = ""
         if self._ci == &null || self._action == &null || self._q.is_empty() {
             self.pending = 0
@@ -1266,7 +1318,10 @@ pub class LiveCheck {
 
         unwrap!(self._action)->cost.start()
         var why = ""
-        while (!self._q.is_empty()) && self.rechecked.size() < max_files && why.is_empty() {
+        while (!self._q.is_empty())
+            && self.rechecked.size() < max_files
+            && why.is_empty()
+            && !self.whole_due() {
             // Towards a preferred file, one step at a time: the first
             // queued file, in Sema's order, of what it imports. That file
             // imports nothing queued, so the step is one file (or one
@@ -1341,8 +1396,8 @@ pub class LiveCheck {
             why = self._tier_redo(target, u32::MAX)
         }
 
-        if why.is_empty() && self._q.is_empty() {
-            why = self._tier_end()
+        if why.is_empty() {
+            self._tier_end()
         }
 
         self._cost_line()
@@ -1351,11 +1406,10 @@ pub class LiveCheck {
             return false
         }
 
-        self.mode    = "refresh"
-        self.pending = self._q.size()
-        self.why     = f"{self.rechecked.size()} of {self.files} files, {self.pending} pending"
+        self.mode = "refresh"
+        self._count_pending()
         self._count()
-        return !self._q.is_empty()
+        return self.pending > 0
     }
 
     /// Whether the text `path` is re-checked from (_reread) pins another
@@ -1731,6 +1785,7 @@ pub class LiveCheck {
         self._q.clear()
         self._in_q.clear()
         self._edited.clear()
+        self._due     = ""
         self.pending  = 0
         self.mode     = "full"
         self.why      = why.copy()

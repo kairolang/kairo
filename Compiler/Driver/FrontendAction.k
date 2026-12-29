@@ -322,6 +322,9 @@ pub class FrontendAction {
     priv var _rearmed_was: [string]         ///< parallel: what each was, for the reason
     /// More about the last refresh()'s refusal (which instance), for a log.
     pub var refresh_detail: string = ""
+    /// The last refresh() ran Sema over all its files: a reason it then gave is
+    /// about the rest of the graph
+    pub var refresh_checked: bool = false
     /// The files the last check_spec_overlaps reported in: with a queue, ones
     /// an earlier slice re-checked.
     pub var overlap_files: [string]
@@ -1916,7 +1919,8 @@ pub class FrontendAction {
     /// **Precondition:** `fids` is closed under "imports one of them": no file left out
     /// points into one that is in.
     pub fn refresh(self, fids: [const u32;]) -> string {
-        self.refresh_detail = ""
+        self.refresh_detail  = ""
+        self.refresh_checked = false
         var t         = self.cost.tick()
         var *fe       = &self._ci->invocation()->frontend
         var sema_opts = PrintOptions::diag()
@@ -2015,6 +2019,7 @@ pub class FrontendAction {
         reg->relive_at  = &null
         reg->set_floor_rank(group_rank(rank_base, ngroups))
         self.cost.add(StepPhase::Sema, &t, fids.size())
+        self.refresh_checked = true
 
         // An instance's once-only reports belong to its FIRST use in the
         // order files are checked. Two ways a re-check of some files can

@@ -553,7 +553,9 @@ pub class Entry {
     /// Files the live worker has still to re-check after an edit (they
     /// import an edited file). Their rows and diagnostics are the ones from
     /// before the edit until then: positions in their own text are exact,
-    /// what they say about the edited file may not be.
+    /// what they say about the edited file may not be. A worker that ends
+    /// leaves the count as it is, since the rows are no newer for that: the
+    /// entry is due then, and the run that lands sets it to 0 (finish_index)
     pub var live_pending: usize = 0
 
     /// The declaration tables of the entry's graph (DeclTables.k), kept

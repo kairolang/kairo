@@ -41,20 +41,23 @@
 ///   request that arrives meanwhile is answered first (its first tier
 ///   joins the queue), and the id that was draining is answered
 ///   `superseded`. A queued file's rows and diagnostics in a snapshot are
-///   the ones from before the edit until its turn comes.
+///   the ones from before the edit until its turn comes. When the whole
+///   graph has to be checked for an edit whose own file is answered already
+///   (LiveCheck::whole_due), that is one slice, `mode` "full", taken once no
+///   request has come for LIVE_WHOLE_QUIET_MS.
 ///
 ///   ASIDE. A request may name buffers whose text is TRIED AND NOT KEPT
 ///   (`aside`: a buffer that does not parse yet, or one with a completion
-///   marker in it). After the request's own step the worker makes a copy of
-///   itself (kairo::aside_fork); the copy gives those buffers their texts,
-///   re-checks each as an edit's first tier does (with LiveCheck::past_syntax:
-///   syntax errors inside function bodies drop those bodies; a completion's
-///   file without the rest of its import cycle, LiveCheck::alone), writes the
-///   files' diagnostics and rows to `asideOut`, and ends. This process never
-///   sees the texts: what it holds for those files is the last text that was
-///   sent to be kept, and nothing of its graph or its queue moves. An `open`
-///   entry with `keep` and no `file` says the buffer is still open and its
-///   held text stands.
+///   marker in it). After the request's own step, and after a whole check
+///   that is due, the worker makes a copy of itself (kairo::aside_fork); the
+///   copy gives those buffers their texts, re-checks each as an edit's first
+///   tier does (with LiveCheck::past_syntax: syntax errors inside function
+///   bodies drop those bodies; a completion's file without the rest of its
+///   import cycle, LiveCheck::alone), writes the files' diagnostics and rows
+///   to `asideOut`, and ends. This process never sees the texts: what it
+///   holds for those files is the last text that was sent to be kept, and
+///   nothing of its graph or its queue moves. An `open` entry with `keep` and
+///   no `file` says the buffer is still open and its held text stands.
 ///
 ///   The worker keeps each walked file's rows (IndexObserver::keep) and each
 ///   file's diagnostics as rendered JSON, and replaces those of the files a
@@ -128,6 +131,7 @@ import Tuning::{
     LIVE_ASIDE_TIMEOUT_MS,
     LIVE_PREFER_OPEN,
     LIVE_SLICE_FILES,
+    LIVE_WHOLE_QUIET_MS,
     WIDE_INDEX_LIMIT,
 }
 import WorkerArgs::*
@@ -704,6 +708,15 @@ fn live_step(st: *LiveState, live: *LiveCheck, obs: *IndexObserver, r: *LiveReq,
         }
     }
 
+    // Nothing tries a text again once the whole graph is checked, so what a
+    // copy finds has to be of the checked graph
+    if live->whole_due() && !r->aside_paths.is_empty() {
+        live->drain(LIVE_SLICE_FILES, r->open_paths)
+        full = true
+        mode = live->mode.copy()
+        why  = live->why.copy()
+    }
+
     r->aside = live_aside(st, live, obs, r, null)
     live_finish(
         st,
@@ -769,6 +782,12 @@ fn live_aside(st:   *LiveState,
         || (!st->checked)
         || (live->ci() == &null) {
         return ""
+    }
+
+    // A test knob: as on a platform where a process cannot copy itself
+    var unsafe *no_copy = getenv(r"KALS_DEBUG_LIVE_NO_COPY")
+    if no_copy != &null {
+        return ASIDE_UNSUPPORTED.copy()
     }
 
     // A completion is one file's rows: the file is re-checked without the
@@ -1222,10 +1241,16 @@ pub fn index_server_main(const args: [string]) -> i32 {
     var slices:  u64 = 0
     while !t.closed {
         if (draining.id >= 0) && st.checked && (live.pending > 0) {
-            // Between slices: a request pre-empts what is queued.
+            // Between slices: a request pre-empts what is queued. A whole
+            // check cannot be, so it starts once the editor is quiet
+            var pause: i32 = if (live.whole_due()) => LIVE_WHOLE_QUIET_MS else => 0
             if !t.wait(
-                if (slice_delay_ms > 0) => (slice_delay_ms) else => (0 as i32),
+                if (slice_delay_ms > pause) => slice_delay_ms else => pause,
             ) {
+                if live.whole_due() && !t.quiet() {
+                    continue
+                }
+
                 slices += 1
                 live_slice(&st, &live, obs, &draining, &t, slices)
                 continue
@@ -1250,11 +1275,17 @@ pub fn index_server_main(const args: [string]) -> i32 {
         }
 
         // Asides alone, answered from the graph as it stands (a queue of
-        // importers waits for them and goes on).
+        // importers waits for them and goes on). A whole check that is due
+        // comes first, as for a request's own asides (live_step)
         while !asks.is_empty() {
             var ask = asks.remove(0)
             if live_gone(const &box, ask.id) {
                 continue
+            }
+
+            if live.whole_due() {
+                slices += 1
+                live_slice(&st, &live, obs, &draining, &t, slices)
             }
 
             var how = live_aside(&st, &live, obs, &ask, &box)

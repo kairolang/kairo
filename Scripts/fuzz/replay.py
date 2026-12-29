@@ -188,7 +188,8 @@ def main():
                     help="the live side re-checks each edited file at once and the files that import it "
                          "afterwards (--incr-replay-two-tier). Per step the drained result is compared as "
                          "always, and the LAST edit's first tier is compared too: the diagnostics located in "
-                         "the edited file equal those of the fresh run")
+                         "the edited file equal those of the fresh run. Where a whole check still has to follow "
+                         "(`the whole check waits`) they are counted: it corrects them")
     ap.add_argument("--restore", action="store_true",
                     help="put every file the script touches back as it was when done (for a root that is not a copy)")
     ap.add_argument("--expect-mode", action="append", default=[], help="NAME=MODE")
@@ -296,6 +297,7 @@ def main():
         s = live[i]
         modes[s["mode"]] = modes.get(s["mode"], 0) + 1
         verdict = "not compared"
+        early = ""
         if not args.live_only:
             what = []
             # In script order: an aside is compared on the files as the
@@ -359,14 +361,22 @@ def main():
                 rel, text = fgs[i][-1]
                 at = str((root / rel).resolve()) + ":"
                 mine = lambda t: sorted(l for l in t.splitlines() if l.startswith(at) and PRIMARY.search(l[len(at) - 1:]))
-                if mine(text) != mine(cp.stderr.decode(errors="replace")):
+                got, want = mine(text), mine(cp.stderr.decode(errors="replace"))
+                if got != want and "the whole check waits" in s["fg"][-1]["why"]:
+                    # The whole check corrects it. A line with an error that
+                    # goes away again is what a reader sees of that
+                    at_line = lambda l: re.match(r"\d+", l[len(at):])[0]
+                    extra = {at_line(x) for x in got} - {at_line(x) for x in want}
+                    lacks = {at_line(x) for x in want} - {at_line(x) for x in got}
+                    early = f"  first answer: {len(extra)} line(s) too many, {len(lacks)} too few;"
+                elif got != want:
                     what.append("first tier")
                     (scratch / f"step{i}.fg.stderr").write_text(text)
                     (scratch / f"step{i}.clean.stderr").write_bytes(cp.stderr)
             verdict = "ok" if not what else "DIFFERS (" + ", ".join(what) + ")"
             failed = failed or bool(what)
         rss = f"  rss {s['rss'] // 1024} MB" if args.rss else ""
-        fg = "".join(f"  fg {Path(x['file']).name} {x['mode']} {x['ms']} ms ({x['why']});" for x in s.get("fg", []))
+        fg = early + "".join(f"  fg {Path(x['file']).name} {x['mode']} {x['ms']} ms ({x['why']});" for x in s.get("fg", []))
         fg += "".join(f"  aside {Path(x['file']).name} {x['mode']} {x['ms']} ms ({x['why']});" for x in s.get("aside", []))
         print(f"step {i} {name}: {s['mode']} ({s['why']})  {s['ms']} ms{fg}{rss}  {verdict}")
     if args.restore:

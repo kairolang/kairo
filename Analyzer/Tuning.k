@@ -283,6 +283,13 @@ pub const LIVE_ASK_TIMEOUT_MS: i64 = 10000
 /// re-checked; lower: an edit pre-empts sooner.
 pub const LIVE_SLICE_FILES: usize = 4
 
+/// How long the editor has to be quiet before the live worker checks the
+/// whole graph for an edit whose own file is re-checked and shown already.
+/// Nothing interrupts that check, so an edit that arrives in it waits for
+/// all of it. Higher: the other files' results come later; lower: a pause
+/// in the typing is more often followed by such a wait
+pub const LIVE_WHOLE_QUIET_MS: i32 = 1000
+
 /// Below LIVE_RSS_FACTOR_PCT a live worker is restarted too when it has
 /// grown past its plateau, once the editor has been quiet for
 /// LIVE_IDLE_RECYCLE_MS: the restart's whole check then runs while nobody

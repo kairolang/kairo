@@ -934,6 +934,8 @@ cli/kals/drawn_rows_stay.k	kals.features	kals.server
 cli/kals/edit_during_first_run.k	kals.server	incr.sema
 cli/kals/emit_project_root.k	kals.server	drv.init,mod.paths
 cli/kals/eval_if_interface.k	kals.features	iface.conformance,eval.if
+cli/kals/fix_on_moved_line.k	kals.features	kals.server
+cli/kals/fix_while_check_waits.k	kals.server	kals.features,incr.sema
 cli/kals/formatting_import_braces.k	kals.features	tools.kfmt,mod.paths
 cli/kals/held_import_made.k	kals.server	incr.sema
 cli/kals/held_text_two_entries.k	kals.server	incr.sema
@@ -942,6 +944,8 @@ cli/kals/kept_text_every_entry.k	kals.server	incr.sema
 cli/kals/kept_text_new_import.k	kals.server	incr.sema
 cli/kals/kept_text_without_worker.k	kals.server	incr.sema
 cli/kals/live_kept_diagnostics.k	kals.server	incr.sema
+cli/kals/live_loose_file.k	kals.server	kals.protocol,incr.sema
+cli/kals/live_path_import_order.k	kals.server	kals.protocol,incr.sema
 cli/kals/live_recycle_first_size.k	kals.server	incr.sema
 cli/kals/live_recycle_plateau.k	kals.server	incr.sema
 cli/kals/live_reopened_rows.k	kals.server	incr.sema
@@ -959,6 +963,7 @@ cli/kals/name_list_cap.k	kals.features	-
 cli/kals/nonascii_k_name.k	kals.server	lex.utf8,interop.include-k
 cli/kals/object_argument.k	kals.features	kals.server,expr.calls
 cli/kals/open_pin_refresh.k	kals.server	mod.paths,incr.sema
+cli/kals/opened_during_first_run.k	kals.server	kals.features,incr.sema
 cli/kals/pinned_graph_settles.k	kals.server	mod.paths
 cli/kals/primitive_receiver_completion.k	kals.features	kals.server,extend
 cli/kals/progress_create.k	kals.server	-
@@ -966,6 +971,7 @@ cli/kals/reexport_completion.k	kals.features	resolve.visibility,mod.import-forms
 cli/kals/rename_after_kept_text.k	kals.server	kals.features
 cli/kals/rename_after_shrink.k	kals.server	kals.features
 cli/kals/rename_beside_wide.k	kals.server	incr.sema
+cli/kals/rename_while_check_waits.k	kals.server	kals.features,incr.sema
 cli/kals/slice_edges.k	kals.features	kals.server
 cli/kals/stale_hierarchy.k	kals.features	kals.server
 cli/kals/sweep_leftover_temps.k	kals.server	-
@@ -7169,6 +7175,7 @@ sema/incremental/replay_crlf.k	incr.sema	source.locations
 sema/incremental/replay_cxx.k	incr.sema	cxx.templates,layout.records
 sema/incremental/replay_edit_before_step.k	incr.sema	-
 sema/incremental/replay_extension_added.k	incr.sema	extend
+sema/incremental/replay_extension_first.k	incr.sema	extend,iface.conformance
 sema/incremental/replay_free.k	incr.sema	generics.instantiation
 sema/incremental/replay_gated.k	incr.sema	cxx.headers,mod.import-forms,expr.overloads
 sema/incremental/replay_imports_once.k	incr.sema	mod.paths
@@ -7190,6 +7197,8 @@ sema/incremental/replay_spec_overlap.k	incr.sema	generics.specialization
 sema/incremental/replay_spec_overlap_cost.k	incr.sema	generics.specialization
 sema/incremental/replay_tier_cost.k	incr.sema	-
 sema/incremental/replay_two_tier.k	incr.sema	-
+sema/incremental/replay_whole_due.k	incr.sema	kals.server,generics.instantiation
+sema/incremental/replay_whole_due_aside.k	incr.sema	kals.server
 sema/lanes/bitcast_operands.k	types.lanes	intrinsics,eval.constants
 sema/lanes/conversions.k	types.lanes	conv.casts,match.patterns,ops.subscript
 sema/lanes/decl_reserved.k	types.lanes	names.style,cxx.names

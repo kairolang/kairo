@@ -334,6 +334,9 @@ extend Server {
 
         // A slow entry answers from the index it has while a run for a change
         // goes, and only the requested file's own changes are looked at before.
+        // An index of the last change still has the rows from before it for the
+        // files that wait (live_pending). A use there names the line the
+        // declaration was on, so the edits would leave it out without saying so
         for var i: usize = 0; why.is_empty() && (i < self.entries.size()); ++i {
             var holds = self.entries[i].holds(path)
             // Of an entry that does not hold the declaring file only the last
@@ -341,7 +344,7 @@ extend Server {
             // graph with no buffer open has no rows to install.
             var known = if (holds) => self.entries[i].idx_rev else => self.entries[i].snap_rev
             if self.entries[i].has_idx
-                && (known < self.entries[i].change_rev)
+                && ((known < self.entries[i].change_rev) || (self.entries[i].live_pending > 0))
                 && (holds || self.could_hold(i, path)) {
                 why = "cannot rename yet: files that changed are still being checked, so nothing was changed"
             }

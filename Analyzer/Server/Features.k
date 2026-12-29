@@ -270,9 +270,15 @@ extend Server {
 
         if (method == M_CODE_ACTION) && (ei != usize::MAX) && self.entries[ei].has_snap {
             // Macro actions carry positions: only from an index of this text.
+            // They carry the expansion too, which is that of the body the macro
+            // had before the edit while the run for it goes, and after its first
+            // answer in a file that still waits to be re-checked
             var mf  = json_none()
             var mdi = self.docs.index_of_path(path)
-            if (f != json_none()) && ((mdi == usize::MAX) || self.indexed_as_is(ei, mdi)) {
+            if (f != json_none())
+                && (can == Answer::Fresh)
+                && (self.entries[ei].live_pending == 0)
+                && ((mdi == usize::MAX) || self.indexed_as_is(ei, mdi)) {
                 mf = f
             }
 

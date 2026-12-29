@@ -1,0 +1,13 @@
+# Tests/sema/incremental/replay_whole_due.k, over inputs/live in s/: a.k and b.k
+# name the same instances, and a.k, which is checked first, has their reports.
+step a_stops_naming_it
+replace s/a.k:::return total(Sq{s: 2}) + h.bad():::return h.bad()
+step a_names_it_again
+replace s/a.k:::return h.bad():::return total(Sq{s: 4}) + h.bad()
+step a_stops_again
+replace s/a.k:::return total(Sq{s: 4}) + h.bad():::return h.bad()
+step an_edit_before_the_whole_check
+replace s/a.k:::return h.bad():::return total(Sq{s: 4}) + h.bad()
+replace s/b.k:::total(Sq{s: 3}):::total(Sq{s: 5})
+step after
+replace s/b.k:::total(Sq{s: 5}):::total(Sq{s: 6})

@@ -1,0 +1,7 @@
+# Tests/sema/incremental/replay_extension_first.k, over inputs/extension_reads in
+# s/: w.k extends records of lib.k, and v.k imports it. k.k does not, asks the
+# same as v.k, and gets an extension of its own.
+step v_imports_what_k_does
+replace s/v.k:::import lib::*:::import lib::*\nimport late::*
+step k_extends_a_type_v_asked_about
+replace s/k.k:::\npub fn k(:::\nextend <T> Box<T> {\n    pub fn other(self) -> i32 {\n        return 1\n    }\n}\n\npub fn k(

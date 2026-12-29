@@ -367,6 +367,11 @@ fn replay_aside(live: *LiveCheck, bufs: *ReplayBuffers, const edit: string, n: u
         return "aside needs --incr-replay-two-tier and --incr-replay-overlay"
     }
 
+    // A text is tried on a checked graph, as a tool does
+    if live->whole_due() {
+        live->drain(1, [])
+    }
+
     var pid = kairo::aside_fork()
     if pid < 0 {
         return "aside: this platform has no copy of a process"
