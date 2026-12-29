@@ -170,6 +170,7 @@ import Sema::Check::ClassLifecycle::{
     lifecycle_of,
 }
 import Sema::Check::ConstEval::ConstEval
+import Sema::Resolve::AccessCheck::AccessCheck
 import Sema::Resolve::NameLookup::NameLookup
 import Sema::SemaContext::{
     SemaContext,
@@ -819,6 +820,7 @@ pub class CtorInitCheck derives RecursiveASTVisitor<CtorInitCheck> {
             var split = self._split_ctor_dependent(d, fields, def, index)
                 || self._split_ctor(d, fields, def, index)
             self._defer_unset(d, fields, def)
+            self._judge_left_out(fields, def)
             if split {
                 index += 1
                 // The in-class declaration carries the facts too: the class
@@ -936,16 +938,7 @@ pub class CtorInitCheck derives RecursiveASTVisitor<CtorInitCheck> {
                 continue
             }
 
-            var built = false
-            if f->ci_split != 0 {
-                for var j: usize = 0; j < f->ci_slots.size(); ++j {
-                    if f->ci_slots[j] == fd && f->ci_dense[j] {
-                        built = true
-                    }
-                }
-            }
-
-            if built {
+            if self._builds(f, fd) {
                 continue
             }
 
@@ -962,6 +955,48 @@ pub class CtorInitCheck derives RecursiveASTVisitor<CtorInitCheck> {
             }
 
             unwrap!(reg)->add_extent_literal(x)
+        }
+    }
+
+    /// Constructor `f` builds field `fd` from the value it assigns, on every
+    /// path
+    priv fn _builds(self, f: *FunctionDecl, fd: *FieldDecl) -> bool {
+        if f->ci_split == 0 {
+            return false
+        }
+
+        for var j: usize = 0; j < f->ci_slots.size(); ++j {
+            if f->ci_slots[j] == fd && f->ci_dense[j] {
+                return true
+            }
+        }
+
+        return false
+    }
+
+    /// A field that constructor `f` does not build is built before the body,
+    /// by a constructor of no arguments that nothing names: AccessCheck
+    /// judges it, once a constructor. A defaulted transfer builds each field
+    /// from the other object's
+    priv fn _judge_left_out(self, fields: FrozenList<*FieldDecl>, f: *FunctionDecl) {
+        if self._failed
+            || f->body_kind == FnBodyKind::Delete
+            || f->body_kind == FnBodyKind::Default && f->transfer != TransferKind::NotTransfer {
+            return
+        }
+
+        for var i: usize = 0; i < fields.size(); ++i {
+            var *fd = fields[i]
+            if is_null_addr(fd)
+                || fd->is_const()
+                || !Substitution(self.sc).built_from_nothing(fd)
+                || self._builds(f, fd) {
+                continue
+            }
+
+            if AccessCheck(self.sc).check_left_out(f, fd->type_, fd) {
+                return
+            }
         }
     }
 

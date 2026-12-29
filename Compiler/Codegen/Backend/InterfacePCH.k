@@ -272,7 +272,6 @@ pub class InterfacePCH {
         // While the map of this parse lives. A build that failed has no
         // findings: every TU then parses, and walks, its whole stream.
         if ok && self.agree != &null {
-            agree_log_counts(self.agree, f"the interface PCH {self.path}")
             var n = self.agree->finding_count()
             for var i: usize = 0; i < n; ++i {
                 var site = self.agree->finding_call(i) as usize
@@ -298,6 +297,16 @@ pub class InterfacePCH {
         self._locmap = &null
         self._free_sinks()
         self.ok = ok
+    }
+
+    /// Says what was built, and what the agreement walk counted. The driver's
+    /// to call, once it has waited: a pool worker's line would stand anywhere
+    /// among those of the keys
+    pub fn log_built(self) {
+        if self.ok && self.agree != &null {
+            agree_log_counts(self.agree, f"the interface PCH {self.path}")
+        }
+
         kairo::Logger::info(
             kairo::Logger::Stage::Driver,
             f"InterfacePCH: {self._ctxs.size()} TU(s), {self.tokens} tokens, {self.pch->Data.size()} bytes, ok={self.ok}",

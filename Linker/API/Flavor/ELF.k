@@ -283,13 +283,7 @@ pub class ELFArgs {
             }
         }
 
-        // Thin LTO's compiled modules, and a bitcode archive's, are reused
-        // across links. Capped so the cache cannot grow without bound; lld
-        // prunes it.
-        if !job.lto_cache_dir.is_empty() {
-            argv.push(f"--thinlto-cache-dir={job.lto_cache_dir}")
-            argv.push("--thinlto-cache-policy=cache_size_bytes=4g")
-        }
+        LldWords::lto_cache(job.lto_cache_dir, false, &argv)
 
         if !tc.emulation.is_empty() {
             argv.push("-m")

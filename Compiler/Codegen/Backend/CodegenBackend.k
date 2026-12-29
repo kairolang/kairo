@@ -115,6 +115,7 @@ import Codegen::Sink::TokenStreamPrinter::{
 import Diagnostic::BufferedDiagSink::BufferedDiagSink
 import Diagnostic::ClangDiagAdapter::ClangDiagAdapter
 import Diagnostic::Code::DiagCode
+import Diagnostic::Diagnostic::Diagnostic
 import Diagnostic::Registry::DiagID
 import Interop::Clang::ClangBackend::{
     ClangBackend,
@@ -1188,6 +1189,11 @@ pub fn line_levels(be: *ClangBackend, const text: string, arch: LaneArch) -> Lin
 pub
 const CODEGEN_GROUP: u8 = 11
 
+/// ThreadPool group of the interface PCHs, which are built while the
+/// fan-out's group hashes streams. 13 is NATIVE_GROUP, 15 SEMA_GROUP
+pub
+const INTERFACE_GROUP: u8 = 14
+
 /// What every TU of one _codegen shares, read-only during the
 /// fan-out: the backend, the plan's tables, the merged PCH and the
 /// bytes each TU's VFS mounts.
@@ -1342,10 +1348,10 @@ pub class CodegenJob {
     /// -source-date-epoch fixes them: the object holds when it was built,
     /// so it is neither fetched nor stored.
     pub var time_macro: bool = false
-    /// How many of ctx->diag_sink's diagnostics predate hash_stream: a
-    /// TU that compiles drops what the hash's fill reported, since its own
-    /// fill reports the same again.
-    pub var diag_mark: usize = 0
+    /// What hash_stream's fill reported, kept apart from ctx->diag_sink: the
+    /// codegen-time diagnostics of a TU the cache serves (replay_hashed). A
+    /// TU that compiles leaves them here, its own fill reports the same
+    priv var _hashed: [*Diagnostic]
     /// The disagreements the Sema agreement pass found in this TU: its
     /// walk's when the TU compiled, the ones stored beside its object when
     /// the object is reused (ObjectCache::fetch). The driver stores them
@@ -1637,6 +1643,10 @@ pub class CodegenJob {
             @destroy c
         }
 
+        for var d: *Diagnostic in self._hashed {
+            @destroy d
+        }
+
         if self.plan != &null {
             @destroy self.plan
         }
@@ -1661,16 +1671,14 @@ pub class CodegenJob {
     ///
     /// Any thread, as the fan-out's fills are: it reads what Sema
     /// finished and prepare_shared filled, and writes only its own
-    /// context and this TU's diag_sink. What that fill reports is
-    /// the TU's codegen-time diagnostics: kept for a TU the cache
-    /// serves (they are its replay), dropped for one that compiles
-    /// (diag_mark).
+    /// context and this TU's diag_sink, both under the plan's lease: the
+    /// interface PCH's stream may ask for the same plan at the same time
     pub fn hash_stream(self, r: *CodegenRun, paths: *RecordedPaths?) {
-        self.diag_mark = self.ctx->diag_sink.size()
         var hs = HashSink(self.ctx->sm, self.ctx->tcm, paths)
         self.make_plan(r)
         var *plan = unwrap!(self.plan)
         var lease = PlanLease(plan, &hs, self.ctx)
+        var mark  = self.ctx->diag_sink.size()
         var *cg   = plan->cg()
         var ir    = EmitIR(cg)
         var ie    = InterfaceEmitter(cg, plan)
@@ -1678,8 +1686,14 @@ pub class CodegenJob {
         ie.run()
         ir.emit_tu(plan)
         ie.emit_home_instantiations()
+        self._hashed      = self.ctx->diag_sink.take_after(mark)
         self.stream       = hs.digest()
         self.stream_files = hs.files()
+    }
+
+    /// Reports what hash_stream's fill found: the TU is not compiled
+    pub fn replay_hashed(self) {
+        self.ctx->diag_sink.give_back(&self._hashed)
     }
 
     /// The Preamble plan of this TU, on its own context with no sink yet,

@@ -745,6 +745,7 @@ cli/driver/incremental_cycle_purity.k	purity	drv.caches
 cli/driver/incremental_ffi_c_system_header.k	drv.caches	cxx.headers
 cli/driver/incremental_header_edit.k	drv.caches	cg.pch,cxx.headers,incr.sema
 cli/driver/incremental_header_roots_moved.k	drv.caches	cxx.headers
+cli/driver/incremental_iface_pch_beside.k	cg.pch	drv.caches
 cli/driver/incremental_iface_pch_failed.k	cg.pch	drv.caches
 cli/driver/incremental_iface_pch_relocatable.k	cg.pch	layout.relocatable
 cli/driver/incremental_iface_pch_static.k	cg.pch	storage.globals
@@ -1239,6 +1240,7 @@ cli/linker/lib_file_name.k	link.core	-
 cli/linker/link_lib.k	link.core	drv.link
 cli/linker/linker_arg.k	link.core	drv.cli
 cli/linker/linker_arg_wasm.k	link.wasm	target.wasm
+cli/linker/lto_cache.k	link.core	link.macho
 cli/linker/macho_dead_strip.k	link.macho	link.core
 cli/linker/macho_force_load.k	link.macho	-
 cli/linker/macho_headerpad.k	link.macho	-
@@ -1345,6 +1347,7 @@ cli/stage_tree/reproducible_rebuild.k	build.infra	drv.caches
 cli/stage_tree/runtime_builtins.k	build.infra	target.freestanding
 cli/stage_tree/ships_sys.k	build.infra	sys.gen
 cli/stage_tree/smoke_release_headers.k	build.infra	
+cli/stage_tree/stage_sys_made.k	build.infra	sys.gen
 cli/sysroot/armv6_hard_float_builtins_flag.k	ksys.providers	cg.target-cpu,ksys.core
 cli/sysroot/atomics_in_builtins_32_bit.k	ksys.providers	ksys.core,drv.target
 cli/sysroot/build_glibc.k	ksys.providers	ksys.core,drv.caches
@@ -5380,6 +5383,7 @@ sema/atomics/update_can_panic.k	ops.builtin	types.primitives
 sema/atomics/volatile_slice_view.k	ptr.kinds	conv.primitive
 sema/check/abstract_construct.k	class.virtual	-
 sema/check/access_bounded_receiver.k	resolve.visibility	generics.instantiation,resolve.members
+sema/check/access_default_built.k	resolve.visibility	life.special-members
 sema/check/access_ext_other_file.k	resolve.visibility	extend
 sema/check/access_ext_prot_module.k	resolve.visibility	mod.paths,extend
 sema/check/access_generic_receiver.k	resolve.visibility	generics.unbounded,resolve.members
@@ -7875,6 +7879,7 @@ sema/types/open_range_typed_bound_argument_errors.k	expr.overloads	expr.literals
 sema/types/out_of_line_generic_member_local_type.k	class.out-of-line	resolve.types,generics.instantiation
 sema/types/out_of_line_generic_member_scope.k	class.out-of-line	resolve.types,resolve.redecl
 sema/types/panic_set_resolution.k	resolve.types	panic.sets
+sema/types/partial_ambiguity_once/any_order.k	generics.specialization	generics.instantiation
 sema/types/partial_ambiguity_once/main.k	generics.specialization	generics.instantiation
 sema/types/partial_ambiguity_stop/main.k	generics.specialization	generics.instantiation,diag.rendering
 sema/types/partial_spec_bound_errors.k	generics.specialization	requires,sema.unsupported

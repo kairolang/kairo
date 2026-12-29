@@ -213,6 +213,25 @@ pub class UnsetParts {
     }
 }
 
+/// A declared constructor that building a value from nothing runs
+pub class DefaultRun {
+    pub var ctor: *FunctionDecl
+    /// The field it builds, or null for a base or the value itself
+    pub var field: *FieldDecl? = null
+    /// It builds a base, as a base initializer does
+    pub var is_base: bool = false
+    /// The records it is run for, outermost first: the implicit or defaulted
+    /// constructor of each, or braces that leave a part out, lead to it
+    pub var via: [*Decl]
+
+    pub fn DefaultRun(self, ctor: *FunctionDecl, field: *FieldDecl?, is_base: bool, via: [*Decl]) {
+        self.ctor    = ctor
+        self.field   = field
+        self.is_base = is_base
+        self.via     = via
+    }
+}
+
 /// The code that building a value runs and no expression at the place
 /// shows (Substitution::add_default_runs, add_brace_runs).
 pub class DefaultRuns {
@@ -220,6 +239,11 @@ pub class DefaultRuns {
     pub var fields: [*FieldDecl]
     /// The constructors called.
     pub var ctors: [*FunctionDecl]
+    /// Every declared constructor among them, a defaulted one too, which
+    /// has no body to call
+    pub var declared: [DefaultRun]
+    /// The walk's own: DefaultRun::via of what it finds next
+    pub var via: [*Decl]
     /// A C++ constructor that is not trivial runs, or the record nests too
     /// deep to follow.
     pub var unseen: bool = false
@@ -3417,8 +3441,14 @@ pub class Substitution {
     /// constructor `t` declares for it, or, through the implicit one, each
     /// field's initializer and what every base and every other field runs.
     /// Nothing for a type whose default is a stored value (stores_default);
-    /// `unknown` for one no rule here covers.
-    pub fn add_default_runs(self, t: *Type?, out: *DefaultRuns, depth: u32 = 0) {
+    /// `unknown` for one no rule here covers. `field` and `is_base` say what
+    /// part the value is (DefaultRun)
+    pub fn add_default_runs(self,
+                            t:       *Type?,
+                            out:     *DefaultRuns,
+                            depth:   u32         = 0,
+                            field:   *FieldDecl? = null,
+                            is_base: bool        = false) {
         // a declaration's type is as written, a node's is canonical
         var *u? = self.tu.object_of(t)
         if u == &null {
@@ -3433,7 +3463,7 @@ pub class Substitution {
 
         var *el? = self.tu.element_of(u)
         if el != &null {
-            self.add_default_runs(el, out, depth + 1)
+            self.add_default_runs(el, out, depth + 1, field, is_base)
             return
         }
 
@@ -3464,16 +3494,22 @@ pub class Substitution {
         }
 
         var *ctor? = self.tu.default_ctor_of(unwrap!(rd))
-        if ctor != &null && ctor->body_kind != FnBodyKind::Default {
-            out->ctors.push(unwrap!(ctor))
-            return
+        if ctor != &null {
+            out->declared.push(DefaultRun(unwrap!(ctor), field, is_base, out->via.copy()))
+            if ctor->body_kind != FnBodyKind::Default {
+                out->ctors.push(unwrap!(ctor))
+                return
+            }
         }
 
+        out->via.push(unwrap!(rd))
         self._add_base_runs(u, rd, out, depth)
         var fs = decl_fields(rd)
         for var i: usize = 0; i < fs.size(); ++i {
             self._add_field_runs(u, fs[i], out, depth)
         }
+
+        out->via.pop()
     }
 
     /// The same for the brace initializer `e`: what its bases and the
@@ -3496,10 +3532,13 @@ pub class Substitution {
             return
         }
 
+        out->via.push(unwrap!(rd))
         self._add_base_runs(e->type_, rd, out, 0)
         for var i: usize = 0; i < omitted.size(); ++i {
             self._add_field_runs(e->type_, omitted[i], out, 0)
         }
+
+        out->via.pop()
     }
 
     priv fn _add_base_runs(self, of: *Type?, rd: *Decl?, out: *DefaultRuns, depth: u32) {
@@ -3509,6 +3548,8 @@ pub class Substitution {
                 self.base_through(of, bases.get(i)),
                 out,
                 depth + 1,
+                null,
+                true,
             )
         }
     }
@@ -3523,7 +3564,7 @@ pub class Substitution {
             return
         }
 
-        self.add_default_runs(self.field_through(of, unwrap!(f)), out, depth + 1)
+        self.add_default_runs(self.field_through(of, unwrap!(f)), out, depth + 1, f)
     }
 
     /// `f` is an instance field with no initializer of any kind, which the

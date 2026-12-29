@@ -1070,9 +1070,9 @@ pub class InstantiationRegistry {
     priv var _dead_rows: [*ConformanceRow]
     /// What add_owner recorded and take_owner_uses has not handed out.
     priv var _owner_uses: [OwnerUse]
-    /// Every ExtentLiteral, in record order. Few: only literals over a
-    /// value-parameter extent.
-    priv var _extent_lits: [ExtentLiteral]
+    /// The ExtentLiterals of each generic, by its representative's address,
+    /// in record order
+    priv var _extent_lits: llvm::DenseMap<u64, [ExtentLiteral]>
     /// Every MixinCast, and every MixinSite not reported.
     priv var _mixin_casts: [MixinCast]
     priv var _mixin_sites: [MixinSite]
@@ -1436,14 +1436,33 @@ pub class InstantiationRegistry {
         }
 
         var lock = kairo::std::LockGuard(self._mu)
-        self._extent_lits.push(x)
+        self._extent_lits[unwrap!(x.owner) as usize as u64].push(x)
     }
 
-    /// Every ExtentLiteral, in record order, appended to `out`.
-    pub fn extent_literals(self, out: *[ExtentLiteral]) {
+    /// The ExtentLiterals of generic `owner`, in record order, appended to
+    /// `out`
+    pub fn extent_literals(self, owner: *Decl?, out: *[ExtentLiteral]) {
+        if owner == &null {
+            return
+        }
+
         var rlock = RegistryRead(self._read_mutex())
-        for var i: usize = 0; i < self._extent_lits.size(); ++i {
-            out->push(self._extent_lits[i])
+        var it    = self._extent_lits.find(unwrap!(owner) as usize as u64)
+        if it == self._extent_lits.end() {
+            return
+        }
+
+        for var i: usize = 0; i < it->second.size(); ++i {
+            out->push(it->second[i])
+        }
+    }
+
+    /// Every generic with an ExtentLiteral, appended to `out` in no order a
+    /// report may follow
+    pub fn extent_owners(self, out: *[*Decl]) {
+        var rlock = RegistryRead(self._read_mutex())
+        for var it = self._extent_lits.begin(); it != self._extent_lits.end(); ++it {
+            out->push(unsafe ((it->first as usize as unsafe *Decl) as *Decl))
         }
     }
 
@@ -3132,19 +3151,18 @@ pub class InstantiationRegistry {
             want.insert(of[k] as usize as u64)
         }
 
-        var lock             = kairo::std::LockGuard(self._mu)
-        var left: [OwnerUse]
-        for var i: usize = 0; i < self._owner_uses.size(); ++i {
-            var u   = self._owner_uses[i]
-            var *p? = u.entry->primary
-            if p != &null && want.count(unwrap!(p) as usize as u64) > 0 {
-                out->push(u)
-            } else {
-                left.push(u)
-            }
-        }
+        var lock = kairo::std::LockGuard(self._mu)
+        self._owner_uses.retain(
+            fn (u: *const OwnerUse) |const *want, out| -> bool {
+                var *p? = u->entry->primary
+                if p == &null || want->count(unwrap!(p) as usize as u64) == 0 {
+                    return true
+                }
 
-        self._owner_uses = left
+                out->push(*u)
+                return false
+            },
+        )
     }
 
     /// Drops every receiver not handed out: a retraction, which clears each
@@ -3605,17 +3623,15 @@ pub class InstantiationRegistry {
 
         // A retracted generic's literals go with its tree: a new
         // declaration may take the freed address.
-        var lits: [ExtentLiteral]
-        for var i: usize = 0; i < self._extent_lits.size(); ++i {
-            var *o = unwrap!(self._extent_lits[i].owner)
-            if !dead->has(unsafe (o as unsafe *const void)) {
-                lits.push(self._extent_lits[i])
+        var bare: [u64]
+        for var it = self._extent_lits.begin(); it != self._extent_lits.end(); ++it {
+            if dead->has(unsafe ((it->first as usize) as unsafe *const void)) {
+                bare.push(it->first)
             }
         }
 
-        self._extent_lits.clear()
-        for var i: usize = 0; i < lits.size(); ++i {
-            self._extent_lits.push(lits[i])
+        for var i: usize = 0; i < bare.size(); ++i {
+            self._extent_lits.erase(bare[i])
         }
 
         // A mixin cast or place goes with its tree, or with its base's.

@@ -71,7 +71,7 @@ import re
 import shutil
 import subprocess
 import sys
-from functools import partial
+from functools import lru_cache, partial
 from pathlib import Path
 
 from common import reporter, version_key, write_if_changed
@@ -349,12 +349,16 @@ def stage_debugger_launchers(tree: Path, link: bool) -> None:
 
 
 def stage_sys(dst: Path) -> int:
-    """Generates the sys library into dst (the generator needs Lib/os beside Lib/sys); returns the file count."""
-    from gen.sys_gen import generate_tree
+    """Generates the sys library into dst (the generator needs Lib/os beside Lib/sys); returns the file count.
+    $KBLD_SYS_GEN names the tree build.py generated for the compile it stages: the same files, taken as they are."""
+    from gen.sys_gen import generate_tree, write_tree
     if not (LIB_SRC / "os").is_dir():
         die(f"{LIB_SRC / 'os'} is missing (the sys library is generated from it)")
     if dst.is_symlink():
         dst.unlink()  # a debug-style link from before
+    made = os.environ.get("KBLD_SYS_GEN")
+    if made:
+        return len(write_tree({p.relative_to(made).as_posix(): p.read_text() for p in Path(made).rglob("*.k")}, dst))
     return len(generate_tree(LIB_SRC / "sys", LIB_SRC / "os", dst, maps=False))
 
 
@@ -672,8 +676,18 @@ def bundle_linux(tree: Path, lib: Path, link: bool) -> list[str]:
 
 # --- macOS ------------------------------------------------------------------
 
-# a file otool cannot read has no names here, where host.py stops
-otool_id, otool_deps, otool_rpaths = (partial(f, read=run_out) for f in (host.otool_id, host.otool_deps, host.otool_rpaths))
+@lru_cache(maxsize=None)
+def _otool(argv: tuple, _written: int) -> str:
+    return run_out(list(argv))
+
+
+def otool(argv: list) -> str:
+    """run_out for host.py's readers of a binary, run once for each time the binary was written: every step of
+    bundle_darwin reads each one. A file otool cannot read has no names here, where host.py stops"""
+    return _otool(tuple(argv), Path(argv[-1]).stat().st_mtime_ns)
+
+
+otool_id, otool_deps, otool_rpaths = (partial(f, read=otool) for f in (host.otool_id, host.otool_deps, host.otool_rpaths))
 
 
 def resolve_macho(dep: str, f: Path) -> Path | None:

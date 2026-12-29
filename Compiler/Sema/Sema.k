@@ -851,6 +851,9 @@ pub class Sema {
 
         self.sc.require_phase(SemaPhase::TypesResolved)
         var _deps = DepLogScope(unwrap!(self.sc.tu)->dep_log)
+        // Every file of the group has its extensions' targets, and nothing
+        // after T makes an extension or changes a target
+        self.sc.ext_stable = true
 
         // The methods of an `@allocator` class or struct, and of
         // every `extend` of one, open the object's arena: after T, which
@@ -859,8 +862,8 @@ pub class Sema {
         self._pass<ScopedArenaMethods>("ScopedArenaMethods")
 
         // An extend a visible `final extend` closes (SC393E). Reads T's
-        // targets alone; builds the extension index only in a file that
-        // has an extend, which runs serially (MemberLookup::index_extensions).
+        // targets alone, through the index of extensions the file's later
+        // lookups share (SemaContext::ext_stable)
         self._pass<FinalExtensionCheck>("FinalExtension")
 
         // Every attribute means something where it is written, or is an

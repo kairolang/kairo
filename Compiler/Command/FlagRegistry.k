@@ -2683,6 +2683,18 @@ pub fn register_kairo_flags(cmd: *Command) {
     )
 
     cmd->define<FlagKind::I32>(
+        "sema-order-seed",
+        "",
+        "sema-order-seed",
+        "internal: check the files in another order their imports allow, chosen by this number (0 = the usual one); the output is the same for each",
+        0i32,
+        0i32,
+        i32::MAX,
+    )
+
+    cmd->mark_hidden("sema-order-seed")
+
+    cmd->define<FlagKind::I32>(
         "codegen-threads",
         "",
         "codegen-threads",
@@ -4081,6 +4093,7 @@ pub fn register_kairo_flags(cmd: *Command) {
     cmd->mark_unchecked("threads")
     cmd->mark_unchecked("sema-threads")
     cmd->mark_unchecked("codegen-threads")
+    cmd->mark_unchecked("sema-order-seed")
     cmd->mark_unchecked("c:max-threads")
     cmd->mark_unchecked("cache-dir")
     cmd->mark_unchecked("module-cache-dir")

@@ -177,6 +177,7 @@ pub class FrontendOptions {
     pub var max_threads:     i32 = DEFAULT_MAX_THREADS ///< 0 = no cap
     pub var sema_threads:    i32 = 0                   ///< --sema-threads: 0 = thread_count
     pub var codegen_threads: i32 = 0                   ///< --codegen-threads: 0 = thread_count
+    pub var sema_order_seed: i32 = 0                   ///< --sema-order-seed: 0 = import order
     /// --interface-pch: "auto" (by size), "on" or "off".
     pub var interface_pch: string = "auto"
     /// -fno-shared-header-set turns this off: one clang parse per header list.
@@ -404,6 +405,7 @@ pub class FrontendOptions {
         o.thread_count      = args.get_i32("threads")
         o.sema_threads      = args.get_i32("sema-threads")
         o.codegen_threads   = args.get_i32("codegen-threads")
+        o.sema_order_seed   = args.get_i32("sema-order-seed")
         o.interface_pch     = args.get_string("interface-pch")
         o.shared_header_set = args.get_feature("shared-header-set") != 0
         o.max_expr_depth    = args.get_cfg_i32("max-expr-depth")

@@ -688,6 +688,8 @@ pub class EmitPlan derives RecursiveASTVisitor<EmitPlan> {
     /// plan, whose answer decides which hidden decls go to an anonymous
     /// namespace (Speller::is_anon reads written visibility only).
     pub var legacy_roots: bool = false
+    /// Held by the one fill the plan is leased to (PlanLease)
+    pub var filling: kairo::std::Mutex
 
     pub fn EmitPlan(self, cg: *CodegenContext, mode: PlanMode = PlanMode::Preamble) {
         self._cg    = cg
@@ -1960,11 +1962,11 @@ pub class EmitPlan derives RecursiveASTVisitor<EmitPlan> {
 /// dropped. op finally restores, so no return between the bind and
 /// the end of the fill can skip it.
 ///
-///          The context stays Planned (CodegenPhase): it fills again. Each
-///          plan is one TU's and its fills run one after another (the
-///          interface PCH's stream before the fan-out, then its own job's),
-///          so the lease is never contended; holding a bound plan's sink is
-///          what the debug check below catches.
+///          The context stays Planned (CodegenPhase): it fills again. A
+///          plan's fills run one after another whatever thread asks: the
+///          interface PCH's stream and the TU's key come side by side, and
+///          the second waits here until the first has put the plan back. A
+///          fill therefore writes the TU's context only under its lease.
 ///
 ///          A null plan leases nothing: the fill planned on its own context,
 ///          which dies with it.
@@ -1978,11 +1980,12 @@ pub class PlanLease {
             return
         }
 
+        plan->filling.lock()
         var *cg = plan->cg()
         eval if !defined!(NDEBUG) {
             if cg->sink != &null {
                 kairo::std::ice_fail(
-                    r"PlanLease: plan already bound to a sink (a lease outlived its fill, or two fills share one plan)",
+                    r"PlanLease: plan already bound to a sink (a fill without a lease)",
                 )
             }
         }
@@ -2005,6 +2008,7 @@ pub class PlanLease {
         self._plan->entries = self._saved.copy()
         // The sink is this stream's, gone before the plan fills again.
         self._plan->cg()->sink = &null
+        self._plan->filling.unlock()
     }
 }
 

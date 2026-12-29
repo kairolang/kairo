@@ -975,12 +975,13 @@ pub class SemaContext {
     /// Asked when a lookup first reaches the extension's target, and the
     /// answer is a lookup per path.
     pub var gate_answers: llvm::DenseMap<u64, bool>
-    /// No file MemberLookup's extension index reads changes while this TU's
-    /// Sema runs, so its MemberLookups share ext_index instead of each
-    /// building one. The driver sets it for a front group's TUs
+    /// No file MemberLookup's extension index reads changes during the rest
+    /// of this TU's Sema, so its MemberLookups share ext_index instead of each
+    /// building one. True for a front group's TUs from the start
     /// (SemaSlot::run_front): they declare no extension, and a barrier
     /// group, the only kind whose extensions change, never runs beside them.
-    /// The Semas die with their group, before any file is checked again.
+    /// For any other TU once T is done with its group (Sema::type_bodies).
+    /// The Semas die with their group, before any file is checked again
     pub var ext_stable: bool           = false
     pub var ext_index:  ExtensionIndex
     /// The virtual methods of the larger base classes (overridden_at).

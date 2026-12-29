@@ -41,6 +41,7 @@ What a build flag reaches (--explain-gaps lists the clang flags with no spelling
 Portable: Linux, macOS, Windows. No shell; subprocess with argument lists only.
 """
 import argparse, datetime, hashlib, json, os, platform, re, shlex, shutil, subprocess, sys, threading, time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 try:  # a pty for the compiler's stderr (POSIX); elsewhere its events are re-drawn
@@ -695,6 +696,11 @@ def profile_args(debug: bool, sanitize_ub: bool, os_: str = "linux") -> list:
         # for a Mach-O target, so a macOS host leaves --debug-macros out.
         if os_ == "macos":
             a.remove("--debug-macros")
+        # LLVM's archives are bitcode that its own build has optimized. lld optimizes it once
+        # more unless told: two thirds of the link, for a debug tool that then runs 1.4 % fewer
+        # instructions
+        if os_ in ("linux", "macos"):
+            a.append("--ld-flags=--lto-O0")
         if sanitize_ub:
             a += ["-fsanitize-ub"]
         return a
@@ -736,10 +742,11 @@ def gen_registry(src: Path, gen_dir: Path) -> Path:
 
 
 def postbuild(tree: Path, mode: str, triple: str, llvm_build: Path = None, target: str = None,
-              src: Path = None) -> None:
+              src: Path = None, sys_gen: str = None) -> None:
     """Stage clang, lld, the resource dir and Lib/ into the tree and make it
     relocatable (llvm.py stage, every host). Idempotent. `llvm_build`: a cross
-    target's LLVM, whose clang / lld are the ones the tree ships."""
+    target's LLVM, whose clang / lld are the ones the tree ships. `sys_gen`: Lib/sys
+    as this build generated it from `src`, None to generate it again."""
     say(f"postbuild: Scripts/llvm.py stage {tree}")
     env = dict(os.environ, KBLD_MODE=mode, KBLD_TRIPLE=triple, KBLD_ROOT=str(ROOT))
     # The tree ships the Lib/ of the source it was built from: with --src, that
@@ -748,6 +755,8 @@ def postbuild(tree: Path, mode: str, triple: str, llvm_build: Path = None, targe
         env["KBLD_LIB_SRC"] = str(src / "Lib")
         env["KBLD_TEMPLATES_SRC"] = str(src / "Extras" / "Templates")
         env["KBLD_DEBUGGER_SRC"] = str(src / "Extras" / "Debugger")
+    if sys_gen:
+        env["KBLD_SYS_GEN"] = sys_gen
     if llvm_build:
         env["KAIRO_LLVM_BUILD"] = str(llvm_build)
     if target:
@@ -1311,17 +1320,20 @@ def link_sysroot(out: Path, triple: str, prog, compiler: Path = None) -> None:
         prog.log(f"sysroot: copied {src} ({e.__class__.__name__} on symlink)")
 
 
-def lto_cache_args(os_: str) -> list:
+def lto_cache_args(os_: str, own=None) -> list:
     """The ThinLTO cache of the toolchain's own links, in the directory $KAIRO_BUILD_LTO_CACHE
-    names; none named, the per-user cache the compiler passes (4 GB, Linker/API/Flavor/ELF.k).
-    One link of LLVM is a set of about 0.4 GB for each target, CPU and optimization level, so a
-    machine that builds several of them in turn drops each set before its next use. lld takes
-    the last word, and only its ELF port has these two. The path is no word of build_id: the
-    cache does not change the output."""
+    names; unset, the per-user cache the compiler passes (4 GB, Linker/API/Flavor/LldWords.k);
+    set and empty, `own`, a directory of this build alone, for a build that ships or is judged:
+    it links nothing an earlier build compiled. One link of LLVM is a set of about 0.4 GB for
+    each target, CPU and optimization level, so a machine that builds several of them in turn
+    drops each set before its next use. lld takes the last word; its COFF port has neither. The
+    path is no word of build_id: the cache does not change the output."""
     d = os.environ.get("KAIRO_BUILD_LTO_CACHE")
-    if not d or os_ != "linux":
+    if d is None or os_ not in ("linux", "macos"):
         return []
-    return [f"--ld-flags=--thinlto-cache-dir={d}", "--ld-flags=--thinlto-cache-policy=cache_size_bytes=8g"]
+    d = d or own
+    words = ["-cache_path_lto", d] if os_ == "macos" else [f"--thinlto-cache-dir={d}"]
+    return [f"--ld-flags={w}" for w in [*words, "--thinlto-cache-policy=cache_size_bytes=8g"]]
 
 
 # --- reproducible builds ---------------------------------------------------------
@@ -1872,15 +1884,18 @@ def main() -> int:
                           env=dict(os.environ, KBLD_OUT_LIB=str(out_lib), KBLD_SEED=str(kairo))
                           if host_os() == "macos" else None)
         prog.next("registry (gen.py diag -> Diagnostic::Registry and its tables)")
-        registry_data = gen_registry(src, gen_dir)
+        # Beside the sys library's generation (tree_library_args)
+        registry = ThreadPoolExecutor(1).submit(gen_registry, src, gen_dir)
     else:
         die("this tree is not self-hosted (no .selfhosted marker): Stage 0 sources need kbld")
 
+    tool_os = CROSS[a.target][0] if a.target else os_
     if a.target:
-        common = cross_llvm_args(llvm_src, a.target) + profile_args(debug, a.sanitize_ub)
+        common = cross_llvm_args(llvm_src, a.target)
     else:
-        common = llvm_args(llvm_src, llvm_build, out_lib, os_) + platform_args(os_) + profile_args(debug, a.sanitize_ub, os_)
-    if (CROSS[a.target][0] if a.target else os_) == "macos":
+        common = llvm_args(llvm_src, llvm_build, out_lib, os_) + platform_args(os_)
+    common += profile_args(debug, a.sanitize_ub, tool_os)
+    if tool_os == "macos":
         # dyld looks up every weak definition an executable exports, 80 ms at each start of a tool
         common.append("--ld-flags=-no_exported_symbols")
     # --native: link against this machine's C library, headers and
@@ -1947,6 +1962,7 @@ def main() -> int:
     native_common += output_args(a.version_kind, repro, os_, epoch, src, None)
     if repro:
         prog.log(f"reproducible: epoch {epoch}")
+    registry_data = registry.result()
     if a.emit_compile_json:
         path = write_compile_json(src, common)
         say(f"wrote {path} ({len(TARGETS)} entries)")
@@ -1961,6 +1977,10 @@ def main() -> int:
                 id_roots.append(("rt", Path(common[i + 1]).parent / "rt"))
     bid = build_id(id_roots, kairo, (cross_dir(a.target) / "llvm" / "lib") if a.target else llvm_build / "lib",
                    [mode_name, tree_triple, *common], [out, toolchain, src, ROOT], repro)
+    # Emptied before the first link and again after the last: it is never read by another build
+    own_lto = cache_root / "lto"
+    if not (a.print_jobs or a.print_command):
+        shutil.rmtree(own_lto, ignore_errors=True)
     for t in sorted(a.targets):
         entry, vname, vsuffix, extra_roots = TARGETS[t]
         roots = []
@@ -1996,7 +2016,7 @@ def main() -> int:
                 "--cxx-define", "KAIRO_VERSION_EXTERN=1",
                 "--threads", str(a.jobs),
                 "--cache-dir", str(tu_cache), *common,
-                *lto_cache_args(CROSS[a.target][0] if a.target else os_)]
+                *lto_cache_args(tool_os, own_lto)]
         if a.print_command:
             print(f"# {t} (cwd {ROOT})")
             print(shlex.join(argv), flush=True)
@@ -2031,10 +2051,12 @@ def main() -> int:
         if agree_flag:
             agree[t] = agree_summary(log_path)
 
+    shutil.rmtree(own_lto, ignore_errors=True)
     if staged:
         prog.next("stage tree (Scripts/llvm.py stage)")
         link_sysroot(out, triple, prog, kairo)
-        postbuild(out, mode_name, tree_triple, cross_dir(a.target) / "llvm" if a.target else None, a.target, src)
+        made = common[common.index("--sys-dir") + 1] if "--sys-dir" in common and not a.lib_dir else None
+        postbuild(out, mode_name, tree_triple, cross_dir(a.target) / "llvm" if a.target else None, a.target, src, made)
     if agree:
         # One line per build: a release-built seed only counts, and each I012W
         # warning is in the tool's build/warnings/ file.

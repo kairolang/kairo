@@ -123,6 +123,11 @@ def generate_tree(sys_dir, os_dir, out_dir, init_priority=True, maps=True):
     files, _ = tree_files(sys_dir, os_dir, init_priority)
     if not maps:
         files = {rel: text for rel, text in files.items() if not rel.endswith(".k.map")}
+    return write_tree(files, out_dir)
+
+
+def write_tree(files, out_dir):
+    """The writing half of generate_tree, for `files` as tree_files gives them."""
     out_dir = Path(out_dir)
     for rel, text in files.items():
         p = out_dir / rel

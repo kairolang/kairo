@@ -421,6 +421,8 @@ pub class IncludeEmitter {
 
             plan_own.run()
             cg_own.advance_phase(CodegenPhase::Planned)
+            cg_own.for_cxx    = !program
+            cg_own.opts.cxx23 = ci->getLangOpts().CPlusPlus23 != 0
         }
 
         // Pruned before the emitter runs, which reads the entries to decide
@@ -458,8 +460,6 @@ pub class IncludeEmitter {
 
         plan->entries = fresh
 
-        cgp->for_cxx    = !program
-        cgp->opts.cxx23 = ci->getLangOpts().CPlusPlus23 != 0
         var ir = EmitIR(cgp)
         var ie = InterfaceEmitter(cgp, plan)
         ie.ir = &ir

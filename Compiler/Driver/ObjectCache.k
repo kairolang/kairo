@@ -218,6 +218,8 @@ pub class ObjectCache {
     /// The form a path has in every key: what the object records
     pub var  paths: RecordedPaths
     priv var _sde:  bool          = false ///< -source-date-epoch fixes the time macros (it is in F)
+    /// setup made the store: no TU has an object in it
+    priv var _fresh: bool = false
     /// The TU tu_headers was last asked for reaches a header a time macro
     /// expanded in, and no -source-date-epoch fixes it: its object is
     /// neither fetched nor stored (CodegenJob::time_macro).
@@ -227,6 +229,8 @@ pub class ObjectCache {
     /// evicts one, so the generation in use survives a size sweep of a
     /// store parallel runs fill.
     priv var _used: llvm::StringSet<llvm::MallocAllocator>
+    /// _used's and `stored`'s, while objects are stored side by side
+    priv var _mu: kairo::std::Mutex
 
     fn ObjectCache(self) = default
 
@@ -280,7 +284,9 @@ pub class ObjectCache {
         self.f_hash   = ObjectCache::hash(self._f_lines)
         self._root    = cache_dir.copy() + "/" + cache_dir_name()
         self.dir      = self._root.copy() + "/" + self.f_hash
-        if !LinkFS::make_dirs(self.dir.copy() + "/objects") {
+        var objects = self.dir.copy() + "/objects"
+        self._fresh = !LinkFS::is_dir(objects)
+        if !LinkFS::make_dirs(objects) {
             return false
         }
 
@@ -746,6 +752,19 @@ pub class ObjectCache {
         return "\x22" + c_escape(text, CEscapeStyle::Readable) + "\x22"
     }
 
+    /// Whether a TU most likely compiles, asked before its key is known, of
+    /// the object an earlier run left at `kept` and the hash of its source.
+    /// With no such object only a store with nothing in it says so. A wrong
+    /// yes costs a processor work nobody reads, a wrong no only time
+    pub fn likely_compiles(self, const kept: string, const src: string) -> bool {
+        var have = ObjectCache::_record_of(kept)
+        if have.is_empty() {
+            return self._fresh
+        }
+
+        return !(f"\nF {self.f_hash}\n" in have && f"\nsrc {src}\n" in have)
+    }
+
     /// makes `out` hold `key`'s object: true when it already does
     /// (its own record says so) or when the store has one, copied in.
     /// False is a miss: compile it.
@@ -842,7 +861,7 @@ pub class ObjectCache {
     /// said by clang) as the store's entry for `key`; true when
     /// stored. Only an object whose own record names `key` is
     /// stored, so a compile that wrote something else can never be
-    /// served.
+    /// served. Any thread, each with a key of its own.
     ///
     /// ### Parameters
     /// - `found`: the Sema agreement findings of that compile as text
@@ -870,7 +889,7 @@ pub class ObjectCache {
                 return false
             }
 
-            self._used.insert(kairo::sref(self._found_path(key)))
+            self._note_used(self._found_path(key))
             entry = self._entry_found(key)
         }
 
@@ -879,7 +898,7 @@ pub class ObjectCache {
         // is replaced, or it would be a miss on every run.
         var old = ""
         if ObjectCache::_entry_holds(entry, key, &old) {
-            self._used.insert(kairo::sref(entry))
+            self._note_used(entry)
             touch_now(entry)
             return true
         }
@@ -891,9 +910,14 @@ pub class ObjectCache {
             return false
         }
 
-        self._used.insert(kairo::sref(entry))
-        self.stored += 1
+        self._note_used(entry, true)
         return true
+    }
+
+    priv fn _note_used(self, const entry: string, stored: bool = false) {
+        var lock = kairo::std::LockGuard(self._mu)
+        self._used.insert(kairo::sref(entry))
+        self.stored += if (stored) => (1 as usize) else => 0
     }
 
     /// removes what no run has used or stored for 30 days, and

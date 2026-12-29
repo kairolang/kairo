@@ -316,10 +316,10 @@ pub class MemberLookup {
     /// # Extension index
 
     /// The index this lookup reads: the TU's shared one when every TU it
-    /// covers stays as it is for the TU's whole Sema (SemaContext::
-    /// ext_stable), else its own, built at its first use as before: a TU
-    /// whose extensions T is still resolving must not answer from an index
-    /// built before they resolved.
+    /// covers stays as it is for the rest of the TU's Sema (SemaContext::
+    /// ext_stable), else its own, built at its first use: a TU whose
+    /// extensions T is still resolving must not answer from an index built
+    /// before they resolved
     priv fn _ix(self) -> *ExtensionIndex {
         if !is_null_addr(self.sc) && self.sc->ext_stable {
             return &self.sc->ext_index

@@ -37,10 +37,12 @@
 ///
 ///     What is checked: every `.` / `->` / `::` step of an expression chain
 ///     (fields, methods, statics, nested types named in an expression), the
-///     constructor a construction selected, the fields a named initializer
-///     fills, the nested types a type path names, and the user operator an
-///     operator expression or a cast selected. Imported C++ members are
-///     clang's to judge, and compiler-made ones have no user to answer.
+///     constructor a construction selected, a `priv` or `prot` constructor of
+///     no arguments that building something from nothing runs (`var x: T`),
+///     the fields a named initializer fills, the nested types a type path
+///     names, and the user operator an operator expression or a cast selected.
+///     Imported C++ members are clang's to judge, and compiler-made ones have
+///     no user to answer.
 ///
 ///     The emitted C++ carries the same rule (InterfaceEmitter::_cxx_vis):
 ///     `priv` members are `private:`, `prot` ones `protected:` (`public:`
@@ -90,6 +92,7 @@ import AST::DeclFacts::{
     decl_is_imported,
     decl_name_tok,
     decl_pattern,
+    field_has_init,
     fields_by_name,
     visibility_decl,
 }
@@ -119,12 +122,14 @@ import AST::Node::Declarations::{
     InheritEdge,
     InterfaceDecl,
     ModuleDecl,
+    StorageClass,
     StructDecl,
     TypeAliasDecl,
     UnionDecl,
     VariableDecl,
 }
 import AST::Node::Expressions::{
+    AnonInitializerExpr,
     AssignOperatorExpr,
     BinaryOperatorExpr,
     CallExpr,
@@ -138,6 +143,7 @@ import AST::Node::PrimaryExpressions::{
     ChainExpr,
     NamedIdentExpr,
 }
+import AST::Node::Statements::DeclStmt
 import AST::Node::Types::{
     ChainType,
     GenericParamType,
@@ -153,11 +159,17 @@ import Diagnostic::DiagBuilder::DiagBuilder
 import Diagnostic::Registry::DiagID
 import Location::SourceRange::SourceRange
 import Sema::Check::Conformance::ConformanceChecking
+import Sema::Check::Init::init_is_implicit_construction
 import Sema::Resolve::MemberLookup::MemberLookup
 import Sema::Resolve::NameLookup::NameLookup
 import Sema::SemaContext::{
     SemaContext,
     SemaPhase,
+}
+import Sema::Type::Substitution::{
+    DefaultRun,
+    DefaultRuns,
+    Substitution,
 }
 import Sema::Type::TypeUtil::TypeUtil
 import Support::NullAddr::is_null_addr
@@ -183,6 +195,8 @@ pub class AccessCheck derives RecursiveASTVisitor<AccessCheck> {
     priv var _fns: [*FunctionDecl]
     /// The records being walked lexically: a field default is in its class.
     priv var _recs: [*Decl]
+    /// The constructor being judged when no word names it (_check_runs)
+    priv var _run: *DefaultRun? = null
     /// refuses(): a refusal is recorded, not reported.
     priv var _quiet:   bool = false
     priv var _refused: bool = false
@@ -228,11 +242,17 @@ pub class AccessCheck derives RecursiveASTVisitor<AccessCheck> {
             self._fns.push(f)
         }
 
+        var no = self._would_refuse(d, through, construction)
+        self._fns = fns
+        return no
+    }
+
+    /// The same at the use site this pass stands at
+    priv fn _would_refuse(self, d: *Decl, through: *Type?, construction: bool) -> bool {
         self._quiet   = true
         self._refused = false
         self._check(d, SourceRange(), through, construction)
         self._quiet = false
-        self._fns   = fns
         return self._refused
     }
 
@@ -336,9 +356,26 @@ pub class AccessCheck derives RecursiveASTVisitor<AccessCheck> {
         return if (self._site_tu != &null) => (self._site_tu) else => self.sc->tu
     }
 
-    /// Ends a refusal's diagnostic: at an instance, with the use that made
-    /// it, as the other instance diagnostics are reported.
+    /// Ends a refusal's diagnostic: with the part a constructor nothing names
+    /// builds; at an instance, with the use that made it, as the other
+    /// instance diagnostics are reported
     priv fn _emit(self, b: *DiagBuilder) {
+        if self._run != &null {
+            var *r = unwrap!(self._run)
+            if r->field != &null {
+                var *fd = unwrap!(r->field)
+                b->note(
+                    DiagCode(DiagID::SC242N),
+                    fd->range.start,
+                    f"field '{self._name(fd)}' is declared here {fd->no_value_text()}, so this constructor builds it",
+                )->child_first(fd->range)
+            } else if r->is_base {
+                b->note(
+                    "a base that no base initializer builds is built by its constructor of no arguments",
+                )
+            }
+        }
+
         if self._inst != &null && self._cc != &null {
             var *e   = unwrap!(self._inst)
             var *cc  = unwrap!(self._cc)
@@ -373,6 +410,110 @@ pub class AccessCheck derives RecursiveASTVisitor<AccessCheck> {
 
         self._fns.pop()
         return r
+    }
+
+    /// # what is built from nothing
+    ///
+    /// `var x: T`, `T()` of a type that declares no constructor, braces that
+    /// leave a field out, and a constructor that leaves a field or a base to
+    /// its default run constructors of no arguments that nothing names. A
+    /// `priv` or `prot` on one counts as at a call
+
+    /// Reports at `at` the first constructor of `runs` that is out of reach.
+    /// True when there is one
+    priv fn _check_runs(self, runs: *DefaultRuns, at: SourceRange) -> bool {
+        for var i: usize = 0; i < runs->declared.size(); ++i {
+            var *r = &runs->declared[i]
+            if self._run_refused(r) {
+                self._run = r
+                self._check(r->ctor, at, &null, !r->is_base)
+                self._run = null
+                return true
+            }
+        }
+
+        return false
+    }
+
+    /// `r`'s constructor is out of the use site's reach, and out of the reach
+    /// of every record it is run for: a record's implicit constructor stands
+    /// in the record's file. Where only one of the two may reach it, the
+    /// backend judges. One that C++ has as public is not refused here: an
+    /// unmarked one, and in a module every `prot` one (Speller::written_vis)
+    priv fn _run_refused(self, r: *DefaultRun) -> bool {
+        if !self._would_refuse(r->ctor, &null, !r->is_base) {
+            return false
+        }
+
+        var v      = self._written(r->ctor)
+        var *home? = self._home(r->ctor, unwrap!(self._owner(r->ctor)))
+        if v == VisibilityKind::None
+            || v == VisibilityKind::Protected && !tu_module_dir(home).is_empty() {
+            return false
+        }
+
+        var fns    = self._fns.copy()
+        var recs   = self._recs.copy()
+        var *site? = self._site_tu
+        var all    = true
+        self._fns.clear()
+        for var i: usize = 0; all && i < r->via.size(); ++i {
+            self._recs.clear()
+            self._recs.push(r->via[i])
+            self._site_tu = NameLookup::tu_of(NameLookup::context_of(r->via[i]))
+            all           = self._would_refuse(r->ctor, &null, !r->is_base)
+        }
+
+        self._fns     = fns
+        self._recs    = recs
+        self._site_tu = site
+        return all
+    }
+
+    /// The same for constructor `f`, which leaves `field` of its record, or
+    /// for a null one the base of type `t`, to its default. For the passes
+    /// that know what a constructor builds (BaseInitCheck, CtorInitCheck)
+    pub fn check_left_out(self, f: *FunctionDecl, t: *Type?, field: *FieldDecl?) -> bool {
+        self._fns.clear()
+        self._fns.push(f)
+        self._site_tu = NameLookup::tu_of(f->lexical_dc)
+        var runs    = DefaultRuns()
+        var is_base = field == &null
+        Substitution(self.sc).add_default_runs(t, &runs, 0, field, is_base)
+        return self._check_runs(&runs, f->name.range)
+    }
+
+    priv fn _check_default(self, t: *Type?, at: SourceRange) {
+        var runs = DefaultRuns()
+        Substitution(self.sc).add_default_runs(t, &runs)
+        self._check_runs(&runs, at)
+    }
+
+    /// Only a statement's variable: a binder of a loop, a `catch` or a
+    /// pattern has no initializer either, and is bound
+    fn visit_decl_stmt(self, s: *DeclStmt) -> bool {
+        var *n? = dyn_cast_if_present<VariableDecl>(s->decl)
+        if n != &null
+            && n->init == &null
+            && !n->is_poisoned()
+            && n->type_ != &null
+            && !n->starts_empty {
+            self._check_default(n->type_, n->name.range)
+        }
+
+        return true
+    }
+
+    /// A static field with no initializer is built where its class is written
+    fn visit_field_decl(self, n: *FieldDecl) -> bool {
+        if n->storage == StorageClass::Static
+            && !field_has_init(n)
+            && !n->is_poisoned()
+            && n->type_ != &null {
+            self._check_default(n->type_, n->name.range)
+        }
+
+        return true
     }
 
     fn traverse_class_decl(self, n: *ClassDecl) -> *ClassDecl {
@@ -577,11 +718,16 @@ pub class AccessCheck derives RecursiveASTVisitor<AccessCheck> {
     /// A construction (`Base(5)`), never a base initializer: that form
     /// names the constructor through `::` and is a chain step.
     fn visit_call_expr(self, n: *CallExpr) -> bool {
-        if n->is_poisoned() || n->ctor_decl == &null {
+        if n->is_poisoned() {
             return true
         }
 
-        self._check(n->ctor_decl, n->range, &null, true)
+        if n->ctor_decl != &null {
+            self._check(n->ctor_decl, n->range, &null, true)
+        } else if init_is_implicit_construction(&self._tu, n) {
+            self._check_default(n->type_, n->range)
+        }
+
         return true
     }
 
@@ -670,6 +816,7 @@ pub class AccessCheck derives RecursiveASTVisitor<AccessCheck> {
     }
 
     fn visit_named_initializer_expr(self, n: *NamedInitializerExpr) -> bool {
+        self._check_omitted(n)
         if n->is_poisoned() || n->type_ == &null {
             return true
         }
@@ -706,6 +853,22 @@ pub class AccessCheck derives RecursiveASTVisitor<AccessCheck> {
         }
 
         return true
+    }
+
+    fn visit_anon_initializer_expr(self, n: *AnonInitializerExpr) -> bool {
+        self._check_omitted(n)
+        return true
+    }
+
+    /// The parts that the braces `n` leave out are built from nothing
+    priv fn _check_omitted(self, n: *Expr) {
+        if n->is_poisoned() || n->type_ == &null {
+            return
+        }
+
+        var runs = DefaultRuns()
+        Substitution(self.sc).add_brace_runs(n, &runs)
+        self._check_runs(&runs, n->range)
     }
 
     fn visit_chain_type(self, n: *ChainType) -> bool {
