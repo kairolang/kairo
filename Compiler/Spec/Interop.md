@@ -824,6 +824,8 @@ INTEROP-210 A header declares the instances that Kairo compiled as `extern templ
 
 INTEROP-211 An included `.k` declares no such instance. The C++ side instantiates every instance that it uses, and the linker keeps one copy.
 
+INTEROP-268 A C++ program that has a Kairo shared library and its written header, and no Kairo file, can use the values that the library returns. What the inline code of the header reads or calls is in the program or is exported by the library.
+
 INTEROP-212 An `impl` bound on a generic function is a C++ constraint. Each interface `I` has a C++ concept `I_c` in the namespace of the interface, and the template requires it.
 
 INTEROP-213 A call with a type that does not satisfy the bound is therefore rejected at the call.
@@ -1017,6 +1019,10 @@ INTEROP-260 `-Wl,` and `-Xlinker` words are linker inputs. A line with no other 
 INTEROP-261 A C++ file that includes Kairo sees `i256` and `u512` as `_BitInt(256)` and `unsigned _BitInt(512)`.
 
 INTEROP-262 Separate compilation works as with clang.
+
+INTEROP-269 A call of imported C++ functions is `SC517E` when C++ prefers a template that Kairo cannot call, such as one with a parameter of type `typename X<T>::type`.
+
+INTEROP-270 C++ code can call `c_str()` on a Kairo `string`.
 
 EXAMPLE: `kcc -c x.cc; kcc -c y.k; kcc x.o y.o -o main` builds a program in three runs.
 

@@ -1,8 +1,8 @@
 # Self-hosting
 
 Document identifier: KS-BLD-0004  
-Issue: 1.0-w01  
-Date: 2026-12-23  
+Issue: 1.0-w02  
+Date: 2026-12-28  
 Quality state: draft  
 Visibility: public  
 Applicability: kairo 0.3.5 to 0.3.5, all targets  

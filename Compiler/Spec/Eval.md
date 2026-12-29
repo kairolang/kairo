@@ -292,6 +292,10 @@ EVALCT-64 The binding of an `eval for` is a value inside the loop, so it is usab
 
 EVALCT-65 Inside an `eval` function the `eval for` is an ordinary loop, and the binding is not a constant.
 
+EVALCT-184 A loop over the arguments of a type pack is written `eval for`. A plain `for` over a pack with arguments of different types is unrolled too, with the warning `SC514W` and a fix-it.
+
+EVALCT-185 In a generic `eval(maybe)` body, a run-time argument to an `eval` function is `SC192E` at the declaration.
+
 EVALCT-66 `[i32; K]` as a field of the class that declares the eval field `K` is `SC116E` at the length where `K` does not fold. It has a note at the constant and a fix-it that moves the constant to module scope.
 
 EVALCT-67 An eval field that folds is accepted as an extent in its own class, and `[i32; Grid::W]` works anywhere.
@@ -552,6 +556,8 @@ EVALCT-134 A call of `__builtin_is_nullable` in an `eval if` of a function body 
 #### 3.2.4 Type queries, typeof and impl in a function body
 
 EVALCT-135 In a function body, Sema decides `typeof A == B` over two concrete types, and the untaken branch is dropped before it is typed.
+
+EVALCT-183 A comparison of two known types keeps the answer of Sema where the target has one type for both, as with `usize` and `u64`, or `*T` and `unsafe *T`.
 
 EVALCT-138 Sema does not fold `__builtin_is_base_of`, `__builtin_is_convertible` and `__builtin_is_constructible`. In an `eval if` of a function body the backend decides them.
 

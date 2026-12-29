@@ -497,6 +497,8 @@ LEXER-125 A macro defined in a branch of an `eval if` belongs to the enclosing s
 
 LEXER-126 A macro defined in a block ends at the `}` of the block. Such a block is a function body, a type body or a nested block.
 
+LEXER-171 An imported macro follows the scope of its import. A macro that an `eval if` branch decided false imports is not bound. A macro that a block imports ends at the `}` of the block.
+
 LEXER-127 Each of these is `S040E`:
 
 a. A macro of a block has the name of a macro that an enclosing block defines.

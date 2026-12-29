@@ -222,6 +222,8 @@ PANIC-56 A method that meets two requirements with different sets is `SC116E`. A
 
 PANIC-57 The set of a base method or of a requirement is read with the parameters of a generic base or interface substituted.
 
+PANIC-180 A `match` pattern on a record calls its `op ==`. Where that operator can panic, the pattern is `SC116E`. A call of a panicking `op ()` on a value is checked, caught and propagated as any call is. A Kairo panic returned through a C++ `auto` function is an error.
+
 #### 3.2.4 The fn type
 
 PANIC-58 The panic set is part of the identity of a `fn` type.
@@ -627,6 +629,8 @@ PANIC-169 A crash writes its message to standard error and raises `SIGABRT`. On 
 KS-TLC-0013 1.0-w01 3.1.41 specifies program handlers.
 
 PANIC-170 A failed `assert` writes its message to standard error and exits with status 134.
+
+PANIC-179 The message of an `assert` is evaluated in the function that holds the `assert`. A `return`, `break`, `continue` or `yield` in it, or a call that panics, acts on that function, and the assertion then reports nothing. Nothing that the message assigns, tests or moves counts after the assertion.
 
 PANIC-171 The os layer ends the crash family on the Unified Extensible Firmware Interface, and on x86, aarch64 and riscv64 with no operating system. This holds with `--freestanding` too, but not with `--no-oslib`, where there is no os layer and PANIC-173 applies. The message goes to the firmware console or the serial port. With a `@handler(crash)` in the program, the handler runs instead.
 

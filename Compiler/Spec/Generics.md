@@ -144,6 +144,8 @@ a. A literal that is written into a value of that type.
 b. A literal that is passed where the parameter of the callee is bound to that type.
 
 
+GENERIC-252 In braces with an inferred head, a value is `SC028E` when the type of its field depends on arguments inferred from a later value, that type can give another number, and a nullable is known there. In a generic body, a number in braces that the field of the specialization does not take without `as` is `SC028E`, also in a method that is never called.
+
 In item b of GENERIC-38, the parameter is bound by deduction from another argument, by an explicit argument or by a recursive call.
 
 ##### 3.1.2.3 Inferred arguments of a generic class
@@ -198,6 +200,10 @@ GENERIC-55 In an expression, the bare name is the generic type itself, and `Seq<
 GENERIC-56 Substitution of an empty pack into `Seq<T...>` gives the instance `Seq<>`.
 
 GENERIC-57 The type pack of a primary type, of a generic function or of a partial specialization shall be its last generic parameter. Another position is `SC116E`.
+
+GENERIC-250 A method parameter typed over the type pack of its class accepts the matching argument.
+
+GENERIC-251 In a loop over a type pack, `T` is the type of the current argument, also in `f<T>()` and `Seq<T>`. The form `T...` is the whole list.
 
 GENERIC-58 The result of a call through an interface bound is an ordinary value. Members bind on it, and initializers and returns are checked. Arguments are ranked against the types of the bound.
 
@@ -388,6 +394,8 @@ GENERIC-111 Where a form A and a form B both apply to one instance and argument 
 
 GENERIC-112 Two specializations that fix the same arguments are `SC333E` too.
 
+GENERIC-248 Two member specializations whose arguments are two Kairo types and one type for the target, as `usize` and `u64` on x86_64 Linux, are `R052E`. This holds for the arguments of the method and for those of the class. On macOS `usize` and `u64` are two types, and both specializations stand.
+
 GENERIC-113 The compiler reports GENERIC-111 after the last import group, when every file that can specialize the method has its types. Therefore `--type-check-only` and the language server report it.
 
 GENERIC-114 While a file of GENERIC-113 has errors that stop it earlier, the overlap is not reported.
@@ -560,6 +568,16 @@ GENERIC-160 A deeper chain is `SC160E`, "instantiation depth exceeds N", at the 
 GENERIC-161 The error of GENERIC-160 has a note at the use in the deepest body and a second note, which names the flag. It is reported once per root.
 
 GENERIC-162 Polymorphic recursion through a pointer, such as `*L<Wrap<T>>` inside `L<T>`, gives the error of GENERIC-160.
+
+GENERIC-244 The conformance of an instance can depend on the conformance of another instance of its declaration. More than twice `--cmax-generic-depth` such questions inside each other are `SC160E`, "conformance depth exceeds N", at the declaration. It is reported once per file.
+
+GENERIC-245 A conformance that depends on itself through a `requires` clause holds unless another part of the clause is false.
+
+GENERIC-249 The instances of one declaration that ask for one interface inside each other are limited to twice `--cmax-generic-depth`. More than that is `SC160E` at the declaration.
+
+GENERIC-246 A clause under which a type conforms to an interface only if it does not is an error at the test that contradicts itself.
+
+GENERIC-247 An extension whose `requires` clause is false for a type gives that type no member. A `T impl I` test and a bound then do not count its members.
 
 #### 3.3.2 Panic set of a generic body
 

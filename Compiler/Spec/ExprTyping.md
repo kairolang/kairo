@@ -1125,6 +1125,10 @@ EXPR-325 The form `as static` refuses the downcasts of cases d and f of EXPR-311
 
 EXPR-326 A static downcast is an error, except in case e of EXPR-311.
 
+EXPR-573 In a generic body, `p as *T` with `T derives B` is allowed only from a type that names `T`, as in a mixin.
+
+EXPR-574 A cast through a constructor whose bounds do not hold for the value is `SC027E`.
+
 EXPR-327 The form `as const` asserts case a of EXPR-311.
 
 EXPR-328 An `op as` with a `requires` clause converts only a source whose arguments meet it. A clause that does not hold is `SC153E`, which names the cast and the bound, with a note at the declaration of the argument.
@@ -1661,13 +1665,14 @@ The comparison of one argument is its rank, then the tiebreaks of reference kind
 These candidates never remove another (`_surely_callable`):
 
 a. A deleted candidate.
-b. A candidate that the use site has no access to.
+b. A candidate that is not imported and that the use site has no access to.
 c. A candidate with an `@inout` parameter whose argument lacks the `&` marker.
 d. A candidate that copies an array.
+e. A candidate that is not imported and whose `requires` clause the use site does not decide.
 
 When every viable candidate is imported, ranks are those of C++ (`CxxRank`): identity and qualification, promotion, conversion, then a user conversion, then ellipsis. The worst of them is taken first. If the C++ ranks leave a tie, the Kairo ranks decide.
 
-At an imported callee an untyped integer literal prefers its own C type. That type is `int`, and `long` for a value past `int`. A based literal of at least 2^31 and less than 2^32 prefers `unsigned`.
+At an imported callee an untyped integer literal prefers its own C type. That type is `int`, and `long` for a value past `int`. Where `long` has 32 bits, it is `long long` in place of `long`. A based literal of at least 2^31 and less than 2^32 prefers `unsigned`, unless it is negated.
 
 EXPR-477 Before the compiler ranks candidates, hiding removes base methods (see KS-TYP-0008 1.0-w01 3.1.2).
 

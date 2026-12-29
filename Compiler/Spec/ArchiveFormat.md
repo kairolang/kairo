@@ -140,6 +140,8 @@ KTAR-22 Before the reader creates each file, it also resolves the destination of
 
 KTAR-23 The reader refuses a destination that leaves the output folder or passes through a symbolic link.
 
+KTAR-29 The reader refuses an archive that was cut, extended or written with a wrong offset, length or count, before it writes anything.
+
 ### 3.3 Writing
 
 KTAR-24 The writer walks the input folder and archives every entry that is a regular file.

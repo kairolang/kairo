@@ -37,6 +37,8 @@ KALS-3 A worker that crashes leaves the previous result in place.
 
 KALS-4 By default, the entries of the project file each get a live worker, up to a bound on their number. A live worker stays up and keeps the import graph of its entry checked.
 
+KALS-100 At most two entries hold a live worker. Another entry takes the worker of the least recently used entry that has nothing in flight or due, and that entry answers from its last results until it is run again. A live worker is restarted at a pause only when its memory has grown. One that keeps failing is replaced by a process per analysis until ten minutes pass without a failure.
+
 KALS-5 When a file changes, its live worker checks the edited file again at once. It checks the files that import the edited file in the background.
 
 KALS-6 The option `initializationOptions.liveCheck: false` turns off the live workers of KALS-4. Each analysis is then a process of its own.
@@ -146,6 +148,10 @@ KALS-28 The server has no run lens, no debug lens and no test explorer.
 KALS-29 On a macro invocation, the server offers two actions. One shows the expansion, and one replaces the invocation with its expansion.
 
 KALS-30 A hover on a macro invocation shows the expansion as well.
+
+KALS-103 The server offers the quick fixes of syntax errors also before the first analysis of the file finishes.
+
+KALS-104 With the option `inlayHintDefaultValue`, a variable or a field with a written type and no initializer that starts with the default of its type has the inlay hint `= default`.
 
 KALS-31 The server offers the action "Generate interface for 'Name'" when both of these hold:
 
@@ -340,6 +346,10 @@ c. The names of the builtin library.
 d. Macros and keywords.
 
 
+KALS-101 A bare name is completed also in a buffer that does not parse.
+
+KALS-102 Before the first check of a file, completion of a name before a written `!` offers the macros of the file and of its imports.
+
 KALS-71 At a name site, the position decides which keywords the server offers. The position is a statement, an expression, a type, a declaration or a parameter.
 
 KALS-72 In a type position, the names that the server offers are types, modules and type parameters.
@@ -400,9 +410,9 @@ KALS-88 While the index is older than the buffer, the server refuses `rename` wi
 
 KALS-89 At any position that KALS-86 does not cover, the server answers references and highlights with `ContentModified`.
 
-KALS-90 From an older index, the server sends inlay hints, code lenses and semantic tokens only for lines that the edits did not touch.
+KALS-90 From an older index, the server sends inlay hints, code lenses and semantic tokens only for lines that the edits did not touch. A code lens stays also on a touched line when the edits left as many lines as there were.
 
-KALS-91 In every other case with an older index, the server answers inlay hints, code lenses and semantic tokens with `ContentModified`. The editor then keeps what it has and asks again.
+KALS-91 While an analysis of the current text is on its way, a request for inlay hints or code lenses waits for it, also when the analysis is slow. After 10 s the server answers from the older index (see KALS-90). It does not answer such a request with `ContentModified` or with an empty list in place of rows that the older index has. Semantic tokens get `ContentModified` in that case.
 
 ### 3.10 Options
 

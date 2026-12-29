@@ -42,6 +42,10 @@ PARSER-7 A `.`, `->`, `?.` or `?->` at the start of the next line continues a me
 
 PARSER-8 Outside brackets, a token at the start of a line ends the expression of the line before when it can also begin an expression. These tokens are `+ - * & ~ ! ? @ = ++ -- .. ...` and `as`.
 
+PARSER-177 The `{` that opens a body can stand on the line of its header or on any later line. Blank lines and comments can stand between. This holds for the body of every declaration, statement, closure and `ffi` block.
+
+PARSER-175 A declaration without a body has no body only when the next token after the line breaks is not `{`. A `;` ends such a declaration before a block. In a script, a bare block directly under such a declaration is therefore its body.
+
 PARSER-9 The keywords `impl` and `derives` are infix operators in an expression, where they form a conformance constraint.
 
 EXAMPLE: The tokens `a`, a newline, `impl`, a newline and `T` are the one constraint `a impl T`.
@@ -85,6 +89,8 @@ c. A bare `module a::b`, as the module pin of the file (see KS-SYN-0003 1.0-w01 
 d. Anything else, as a declaration or as a statement (see 3.2).
 
 
+PARSER-176 An attribute written before an `import` is an error. It is `SC143E` for a known attribute and `SC145E` for an unknown name.
+
 A file can hold top-level statements. KS-SYN-0005 1.0-w01 3.1 states their meaning.
 
 PARSER-20 An item that fails with no error of its own is `S063E` at its first token. The parser then resumes at the next line or declaration.
@@ -100,6 +106,12 @@ PARSER-23 The parser reports nothing while it builds a table. Duplicates, forwar
 PARSER-24 The declarations of an anonymous container belong to the enclosing scope. An anonymous container is an anonymous module, a visibility group, an `eval` block or an `ffi` block.
 
 PARSER-25 The members of an extension belong to the extension.
+
+PARSER-174 An interface is declared at file or module scope. One nested in a type or a function is `SC504E` at its name, and the uses of it report nothing more.
+
+PARSER-172 The body of an extension or of an interface holds functions and types and no field. A static, a constant or a variable there is `S048E`, in a visibility group too. A static inside a method stays.
+
+PARSER-173 `@copy` and `@move` mark a constructor. On a method that an extension declares, each is `SC143E`, as on a method in a class body.
 
 PARSER-26 A function in the body of a type that has the name of the type is a constructor.
 
@@ -473,6 +485,16 @@ PARSER-134 With whitespace before the `::`, a keyword of PARSER-131 stays the ke
 PARSER-135 The parser never reads these keywords as names in this way: a keyword that takes an operand, `macro`, `self`, `module` and `ffi`.
 
 The word `#thread` is a separate name.
+
+PARSER-167 The initializer of a variable or a field is `=` and an expression, or `=` and the keyword `default`. `_parse_binding_init` reads both forms.
+
+PARSER-168 `default` is no expression. Where an expression is read, it is `S052E`.
+
+PARSER-169 The word is the whole initializer. A token on the same line that would continue an expression is `S045E` at that token. The parser skips the rest of the declaration.
+
+PARSER-170 The tokens of PARSER-169 are those of `at_value_expr_continuation`, and `::`, `++`, `--`, `?`, `...`, `{` and `default`.
+
+PARSER-171 After the word, a token that begins a new statement or declaration is read as one. A line that starts with `(` or `[` is a statement of its own.
 
 ### 3.3 Error recovery
 

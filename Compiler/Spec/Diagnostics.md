@@ -137,6 +137,8 @@ DIAGS-22 The command `kairo --explain <CODE>` prints the explanation of a code t
 
 DIAGS-87 A code without its severity letter is accepted by `--explain`. When more than one code has the number, the command prints an error that lists them and exits with status 1.
 
+DIAGS-89 A code with the letter `E` or `F` and no entry can be a warning that was raised to an error. `--explain` then prints the entry of the warning. The first line of the output names the warning, and the flags `-W` and `-A` for it.
+
 DIAGS-23 Space around the argument of `--explain` is ignored.
 
 DIAGS-24 For an unknown code, `--explain` prints an error and exits with status 1.
@@ -180,6 +182,8 @@ DIAGS-28 An explicit code has precedence over a blanket flag.
 DIAGS-29 The flag `-W <code>` raises an Ignored code to a warning.
 
 DIAGS-30 The flag `-W <code>` also lifts the silence of an `-A` for the same code, in either order on the command line.
+
+DIAGS-88 A few warnings are errors by default, as if `-E` named them. They are `C170W` and `SC520W`. A flag that names the code replaces this default, and `-w` does not.
 
 DIAGS-31 No flag silences an error or a fatal of the own categories of Kairo.
 

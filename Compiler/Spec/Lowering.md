@@ -308,6 +308,8 @@ LOWER-65 The range `a..=b` never computes a value past its upper bound, so `lo..
 
 LOWER-66 Every temporary that the header of a ranged `for` creates lives until the loop ends. These temporaries are the receiver of the iterated call, its arguments, and what those are made from. The temporaries of a `while` condition and of the header of a C-style `for` are destroyed at the end of each evaluation.
 
+LOWER-118 A `for` over an array evaluates the array expression once, before the first iteration. A body that changes the pointer or the index that reached the array does not change which array is iterated.
+
 LOWER-67 The program destroys each temporary of LOWER-66 once, after the last iteration, however the loop is left.
 
 LOWER-68 The header can create a record temporary under an `if`, `else if`, `&&` or `||` arm. The program destroys it at the end of the loop only if the arm ran.
@@ -402,6 +404,8 @@ LOWER-99 A receiver that is a record temporary lives to the end of the full-expr
 LOWER-100 A call on the receiver of LOWER-99 can return a pointer on which a further call is made. The temporary then lives to the end of the statement, so the pointer stays valid.
 
 LOWER-101 A record temporary that is passed to a `const` parameter lives to the end of the full-expression. This holds too where the effect of a later argument makes the temporary be evaluated ahead of the call.
+
+LOWER-119 These temporaries live to the end of the statement: one converted to `T?`, borrowed by an enum payload or an assert message, written in a braced list or built field by field, and one passed by value to a `fn` value or a closure where the result can point into it. In a `for` header the last lives to the end of the loop.
 
 In the header of a ranged `for`, LOWER-66 applies instead of LOWER-101.
 

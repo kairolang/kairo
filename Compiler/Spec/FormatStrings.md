@@ -57,6 +57,8 @@ An `op as` that returns another type than `string` is not a member of that name.
 
 FSTR-5 A tuple is a record with neither conversion of table 1.
 
+FSTR-57 A hole on a tuple prints its elements in parentheses, as `(3, "x")`. An element prints as an element of a container does (FSTR-51), a fixed array prints its elements, and an element with no text prints its type and address. A width, a fill and an alignment pad the whole text.
+
 FSTR-48 A plain enum prints the name of the enum and of the variant, as in `Color::Green`. A value that no variant has prints as in `Color(7)`. An enum that is imported from C++ prints its number.
 
 FSTR-49 An enum with payloads prints the name of the enum and of the variant, and the address of the value, as in `Shape::Round @ 0x1234`.
@@ -115,11 +117,9 @@ a. A class.
 
 b. A union.
 
-c. A tuple.
+c. An `ffi` struct.
 
-d. An `ffi` struct.
-
-e. A struct with a field that has no formatter.
+d. A struct with a field that has no formatter.
 
 
 FSTR-17 A deferred hole whose instance is a struct prints the same text as a hole of that struct type.
@@ -127,6 +127,8 @@ FSTR-17 A deferred hole whose instance is a struct prints the same text as a hol
 #### 3.1.2 Conversions on a const value
 
 FSTR-18 Both interfaces require `const self`, so a conversion takes a const value. A `repr` or an `op as` to `string` whose `self` is not `const` is `SC162E` on every value.
+
+FSTR-60 A `repr` or an `op as` to `string` that an f-string prints through is `pub` and has `const self`. Any other shape is `SC162E`. One that can panic is `SC208E`. The cast `x as string` accepts any form of `op as`.
 
 KS-MEM-0002 1.0-w01 specifies the rules on `const`.
 
@@ -149,7 +151,11 @@ FSTR-22 A deferred hole whose instance is a lane vector or a mask prints the sam
 
 FSTR-23 A pointer takes a width, a fill, an alignment and `?`, and no other part of a spec.
 
-FSTR-24 The format type `f` applies to the builtin floats except `f256` and `f512`.
+FSTR-24 The format type `f` writes a float in fixed notation, as in `{v:.3f}` and `{v:f}`. It applies to every builtin float, `f256` and `f512` included.
+
+FSTR-58 The format types `x` and `X` apply to a `byte`. The mark `?` can follow a fill, an alignment and a width.
+
+FSTR-59 On an integer, `#` with no base letter is `SC036E`, and so is `0` beside an alignment.
 
 FSTR-55 On a plain enum with neither conversion, a width, a fill, an alignment and a precision apply to the name of the variant. A base, `+`, `#` and `0` format the number of the value.
 

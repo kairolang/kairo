@@ -342,7 +342,7 @@ TYPERES-83 Two constructors that both carry a `@copy` or `@move` marker are neve
 
 KS-MEM-0002 1.0-w01 3.1.3 states the rule of `SC057E`.
 
-TYPERES-84 The redeclarations of one function shall agree in their return type, their linkage and their modifiers. At most one of them gives a parameter its default: a second default is `R040E`.
+TYPERES-84 The redeclarations of one function shall agree in their return type, their linkage and their modifiers, `const`, `volatile` and visibility included. A definition that writes no visibility or no linkage takes that of its declaration. At most one of them gives a parameter its default: a second default is `R040E`.
 
 TYPERES-85 File scope permits repeated declarations of a function. A type body does not, and a repeat there is `R041E`.
 
@@ -597,6 +597,8 @@ TYPERES-158 In the taken branch of `eval if T impl I`, `I` is a bound of `T` for
 TYPERES-159 Only the conjuncts of `&&` narrow, and only an `impl` over a generic parameter narrows.
 
 TYPERES-160 The `else` branch of `eval if T impl I` sees the declared bounds.
+
+TYPERES-164 A comparison of two types, `T == i32` or `T != U`, is decided at compile time, as `typeof x == i32` is. A type can stand on either side, in a condition, as a value, in a `requires` clause and outside a function body.
 
 KS-SYN-0002 1.0-w01 3.3.6 specifies `eval for`.
 

@@ -356,6 +356,10 @@ NAMERES-96 Unqualified lookup treats a module scope as all of its blocks.
 
 NAMERES-97 A type name that two blocks of one module share is judged as one name. A forward declaration in one block is linked to its definition in another block of the same translation unit.
 
+NAMERES-183 Every block of a module that writes a visibility writes the same one, and another is `R001E` with a note at the first. A block with no modifier stands beside a `pub` one.
+
+NAMERES-184 A block with no modifier beside a `priv` or `prot` block of the same module is `R001E`, in either order. This form is not supported: write the same modifier on every block.
+
 NAMERES-98 Declarations in sibling branches of one deferred `eval if` are never a redefinition of each other.
 
 #### 3.3.3 Binding
