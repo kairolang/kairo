@@ -13,7 +13,7 @@ var made:  i32    = 0
 var ended: i32    = 0
 
 fn say(const s: string) {
-    trace.push_str(s)
+    trace.push_string(s)
 }
 
 /// `n` is negative in an object that was moved from: ending one releases
@@ -239,7 +239,7 @@ var whole:  string = f"{g(D(1))}{n(2)}"
 fn ended_after() -> i32 {
     var ok = trace.starts_with("g1 n2 ")
     trace.clear()
-    trace.push_str(if (ok) => "after " else => "early ")
+    trace.push_string(if (ok) => "after " else => "early ")
     return 0
 }
 

@@ -118,6 +118,7 @@ import AST::Printer::PrintCore::{
     PrintOptions,
 }
 import AST::Visitor::RecursiveASTVisitor::RecursiveASTVisitor
+import Location::SourceRange::SourceRange
 import Support::NullAddr::is_null_addr
 import Token::Token::Token
 import Token::TokenKind::TokenKind
@@ -2636,6 +2637,14 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
 
     /// # VariableDecl / FieldDecl / ParamDecl
 
+    /// `= default` of a variable or a field, where it is written
+    priv fn _default_init(self, at: SourceRange) {
+        if at.is_valid() {
+            self.p.paint(Color::Punct, " = ")
+            self.p.paint(Color::Keyword, "default")
+        }
+    }
+
     priv fn _d_variable(self, vd: *Declarations::VariableDecl) {
         self.p.paint(
             Color::Keyword,
@@ -2665,6 +2674,8 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
             self.p.paint(Color::Punct, " = ")
             self.src_expr(vd->init)
         }
+
+        self._default_init(vd->default_init)
     }
 
     priv fn _d_field(self, fd: *Declarations::FieldDecl) {
@@ -2688,6 +2699,8 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
             self.p.paint(Color::Punct, " = ")
             self.src_expr(fd->init)
         }
+
+        self._default_init(fd->default_init)
     }
 
     priv fn _d_param(self, pd: *Declarations::ParamDecl) {
@@ -5703,6 +5716,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
             self.src_type(vd->type_)
         }
 
+        self._default_init(vd->default_init)
         self.p.newline()
 
         var has_attrs = self._has_annotations(vd)
@@ -5749,6 +5763,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
             self.src_type(fd->type_)
         }
 
+        self._default_init(fd->default_init)
         self.p.newline()
 
         var has_attrs = self._has_annotations(fd)

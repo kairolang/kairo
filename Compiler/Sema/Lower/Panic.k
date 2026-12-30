@@ -113,6 +113,7 @@ import AST::DeclFacts::{
     plain_enum_of,
 }
 import AST::ExprFacts::{
+    const_lvalue,
     construction_of,
     params_of_args,
     setter_store_target,
@@ -169,6 +170,7 @@ import AST::Node::Statements::{
     PanicStmt,
     RangedForStmt,
     ReturnStmt,
+    RuntimeAssertStmt,
     TryCatchStmt,
 }
 import AST::Node::Types::{
@@ -995,6 +997,13 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
 
         self._to_slot(at, self._b.targets.size() - 1, v, &out)
         return out
+    }
+
+    /// Asked before the message is lowered, which turns a panicking call into
+    /// a jump or a `return`
+    fn transform_runtime_assert_stmt(self, n: *RuntimeAssertStmt) -> [*Stmt] {
+        n->message_leaves = self._leaves(n->message)
+        return ASTWriter<PanicLowering>::transform_runtime_assert_stmt(self, n)
     }
 
     /// An ADT construction whose payload can leave the function: its fields
@@ -2949,14 +2958,37 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
         return false
     }
 
-    /// A local or by-value parameter named whole, moved: it is the value's
-    /// last use (a `return` or a `panic` leaves), which C++ would move from
-    /// on its own in a plain `return x`. So is one whose category the
-    /// instance decides: the cast copies where that instance only copies.
-    /// Anything else as it is.
+    /// The value of the name `e` may be moved out of it, which C++ would do
+    /// on its own in a plain `return x`: a by-value parameter, or a local
+    /// of the body being lowered, and not a const one, which no `T&&` binds
+    priv fn _may_move_out(self, e: *NamedIdentExpr) -> bool {
+        var *d? = e->resolved_decl
+        if d == &null || const_lvalue(e) {
+            return false
+        }
+
+        var *p? = dyn_cast<ParamDecl>(d)
+        if p != &null {
+            return !p->is_self && p->mode == ParamMode::Value
+        }
+
+        var *vd? = dyn_cast<VariableDecl>(d)
+        return vd != &null
+            && self._is_own_local(unwrap!(vd))
+            && !is_global_storage(vd)
+            && !vd->raw_slot
+            && !vd->snap_inst
+            && (!vd->borrow_inst || vd->moves_payload)
+            && !vd->is_eval()
+    }
+
+    /// A name that may be moved out of (_may_move_out), moved: it is the
+    /// value's last use (a `return` or a `panic` leaves). So is one whose
+    /// category the instance decides: the cast copies where that instance
+    /// only copies. Anything else as it is
     priv fn _moved_local(self, v: *Expr) -> *Expr {
-        var *e? = self.tu.strip_parens(v)
-        if e == &null || !isa<NamedIdentExpr>(e) || e->type_ == &null {
+        var *e? = dyn_cast_if_present<NamedIdentExpr>(self.tu.strip_parens(v))
+        if e == &null || e->type_ == &null || !self._may_move_out(unwrap!(e)) {
             return v
         }
 
@@ -2965,35 +2997,12 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
             return v
         }
 
-        var *d? = cast<NamedIdentExpr>(e)->resolved_decl
-        if d == &null {
-            return v
-        }
-
-        var t: *Type? = null
-        if isa<VariableDecl>(d) {
-            var *vd = cast<VariableDecl>(d)
-            if !self._is_own_local(vd)
-                || is_global_storage(vd)
-                || vd->raw_slot
-                || vd->snap_inst
-                || (vd->borrow_inst && !vd->moves_payload)
-                || vd->is_const()
-                || vd->is_eval() {
-                return v
-            }
-
-            // An inferred `var b = e` writes no type: the use carries it.
-            t = if (vd->type_ != &null) => (vd->type_) else => e->type_
-        } else if isa<ParamDecl>(d) {
-            var *p = cast<ParamDecl>(d)
-            if p->is_self || p->mode != ParamMode::Value {
-                return v
-            }
-
-            t = p->type_
-        } else {
-            return v
+        // An inferred `var b = e` writes no type: the use carries it
+        var *d = unwrap!(e->resolved_decl)
+        var t: *Type? = if (isa<ParamDecl>(d)) => (cast<ParamDecl>(d)->type_)
+                        else => cast<VariableDecl>(d)->type_
+        if t == &null && isa<VariableDecl>(d) {
+            t = e->type_
         }
 
         if t == &null || t->canonical == &null {
@@ -3082,6 +3091,16 @@ pub class PanicInstances {
                 }
 
                 self._fmt_names(f, &d, &fts, &fns)
+                self.sc->instances->set_fmt_names(e, &fts, &fns)
+                continue
+            }
+
+            // Any body may print a tuple, and C++ builds its text
+            if self.tu.is_tuple_decl(prim) {
+                for var i: usize = 0; i < e->args.size(); ++i {
+                    self._element_name(e->args[i], &fts, &fns, true)
+                }
+
                 self.sc->instances->set_fmt_names(e, &fts, &fns)
                 continue
             }
@@ -3193,16 +3212,23 @@ pub class PanicInstances {
         }
     }
 
-    /// _fmt_names of a container's type argument `t`: the element, or the
-    /// value of a `T?`. A fixed array prints through a pointer to it.
-    priv fn _element_name(self, t: *Type?, fts: *[*Type], fns: *[string]) {
+    /// _fmt_names of a container's or a tuple's type argument `t`: the
+    /// element, or the value of a `T?`. A fixed array prints through a pointer
+    /// to it in a container, and as its own elements in a tuple (`in_tuple`)
+    priv fn _element_name(self, t: *Type?, fts: *[*Type], fns: *[string], in_tuple: bool = false) {
         var *x?     = self.tu.object_of(t)
         var *inner? = self.tu.nullable_inner(x)
         if inner != &null {
             x = self.tu.object_of(inner)
         }
 
-        if isa_and_present<FixedArrayType>(x) {
+        var *fa? = dyn_cast_if_present<FixedArrayType>(x)
+        if fa != &null && in_tuple {
+            self._element_name(fa->element, fts, fns, true)
+            return
+        }
+
+        if fa != &null {
             x = self.sc->types->pointer(x)
         }
 
@@ -3211,12 +3237,17 @@ pub class PanicInstances {
 
     /// Instance type `x` and its name, once.
     priv fn _fmt_name(self, x: *Type?, fts: *[*Type], fns: *[string]) {
-        // only a pointer or a record prints an address, a plain enum not;
-        // nothing else is spelled where the names are declared, ahead of
-        // the class an enum may be nested in
+        // only a pointer, a record, a function and void print an address, a
+        // plain enum, a string and a tuple not; nothing else is spelled where
+        // the names are declared, ahead of the class an enum may be nested in
         if x == &null
-            || (self.tu.pointee(x) == &null && self.tu.record_decl(x) == &null)
+            || (self.tu.pointee(x) == &null
+                && self.tu.record_decl(x) == &null
+                && !self.tu.is_void(x)
+                && !isa_and_present<FunctionPointerType>(canon_unqual(unwrap!(x))))
             || plain_enum_of(x) != &null
+            || self.tu.is_string(x)
+            || self.tu.is_tuple(x)
             || unwrap!(x)->is_dependent()
             || unwrap!(x)->is_instantiation_dependent() {
             return

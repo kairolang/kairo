@@ -89,10 +89,10 @@ fn main() -> i32 {
 // An infix use in a generic body goes through the C++ operator, whose
 // template argument is the receiver's alone:
 // CXX: inline bool operator =={{ ?}}(const{{.*}}::View<T> & __kairo_a0, typename{{ ?}}::__kairo_nd<const{{.*}}::View<const T> &>::type __kairo_a1)
-// CXX: return{{.*}}::__kairo_ext_View::size<U>((& v));
-// CXX: return{{.*}}::__kairo_ext_View::has<const U>((& v), x);
+// CXX: return{{.*}}::__kairo_ext_View::size<U>((__builtin_addressof(v)));
+// CXX: return{{.*}}::__kairo_ext_View::has<const U>((__builtin_addressof(v)), x);
 // CXX: ::__kairo_ext_View::size<T>(self)
-// CXX: ::__kairo_ext_View::size<const signed int>((& c))
+// CXX: ::__kairo_ext_View::size<const signed int>((__builtin_addressof(c)))
 // CXX: template const signed int *({{.*}}::__kairo_ext_View::first<const signed int>)(
 
 // REQUIRES: clang

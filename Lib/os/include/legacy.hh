@@ -72,6 +72,56 @@ constexpr bios_u32 BIOS_LOW_PKT      = 0x7800; /* DS:SI packets, DS being 0 */
 constexpr bios_u32 BIOS_LOW_PKT_SIZE = 0x400;
 #endif
 
+#if defined(__KAIRO_SYSTEM_STATIC_HEAP__) && defined(__i386__)
+/* With threads (Lib/os/include/thread_rt.c) each call runs alone, on the
+ * boot core, which the BIOS's interrupts reach: the BIOS is not reentrant,
+ * and 16-bit code's stub writes its vector into its own code, 32-bit
+ * code's thunk has one low memory. In 32-bit code the scheduler also gives
+ * the 8259s back to the BIOS for the call. A boot sector (--freestanding)
+ * pays nothing */
+extern "C" void os_bios_enter(void) noexcept;
+extern "C" void os_bios_leave(void) noexcept;
+#endif
+
+/* Reads CMOS register `reg`, or writes `*put` to it. The index port (70h)
+ * and the data port (71h) are one access: whatever selects another register
+ * in between makes it read or write the wrong one. So interrupts are off,
+ * the index's bit 7 masks NMI, `word` holds other cores out, and no BIOS
+ * call, which uses the pair itself, runs meanwhile. Register 0Dh, which is
+ * read-only, stays selected with NMI let in again. A core stopped by a crash
+ * may hold `word` for good: the wait for it ends */
+static inline bios_u8 cmos_access(bios_u32 *word, bios_u8 reg, const bios_u8 *put) {
+#if defined(__KAIRO_SYSTEM_STATIC_HEAP__) && defined(__i386__)
+    os_bios_enter();
+#endif
+    bios_size flags;
+    bios_u8   v = 0;
+#if defined(__x86_64__)
+    /* the push must not land in the red zone */
+    __asm__ volatile("leaq -128(%%rsp), %%rsp; pushfq; popq %0; leaq 128(%%rsp), %%rsp; cli" : "=r"(flags)::"memory");
+#else
+    __asm__ volatile("pushfl; popl %0; cli" : "=r"(flags)::"memory");
+#endif
+    for (bios_u32 n = 0; __atomic_exchange_n(word, 1, __ATOMIC_ACQUIRE) && n < 1000000; ++n) {
+        __asm__ volatile("pause");
+    }
+    __asm__ volatile("outb %0, $0x70" ::"a"((bios_u8)(0x80 | reg)));
+    if (put) {
+        __asm__ volatile("outb %0, $0x71" ::"a"(*put));
+    } else {
+        __asm__ volatile("inb $0x71, %0" : "=a"(v));
+    }
+    __asm__ volatile("outb %0, $0x70" ::"a"((bios_u8)0x0D));
+    __atomic_store_n(word, 0, __ATOMIC_RELEASE);
+    if (flags & 0x200) {
+        __asm__ volatile("sti" ::: "memory");
+    }
+#if defined(__KAIRO_SYSTEM_STATIC_HEAP__) && defined(__i386__)
+    os_bios_leave();
+#endif
+    return v;
+}
+
 /* An all-zero bios_regs with EAX set: how every wrapper starts. Not inlined:
  * the zeroing is larger than a call, and a boot sector has 510 bytes. */
 __attribute__((noinline)) static inline bios_regs bios_call(bios_u32 eax) {
@@ -144,17 +194,6 @@ static inline bool bios_packet(bios_regs &r, bios_u32 &si, const void *p, bios_u
     si         = BIOS_LOW_PKT;
     return true;
 }
-#endif
-
-#if defined(__KAIRO_SYSTEM_STATIC_HEAP__) && defined(__i386__)
-/* With threads (Lib/os/include/thread_rt.c) each call runs alone, on the
- * boot core, which the BIOS's interrupts reach: the BIOS is not reentrant,
- * and 16-bit code's stub writes its vector into its own code, 32-bit
- * code's thunk has one low memory. In 32-bit code the scheduler also gives
- * the 8259s back to the BIOS for the call. A boot sector (--freestanding)
- * pays nothing. */
-extern "C" void os_bios_enter(void) noexcept;
-extern "C" void os_bios_leave(void) noexcept;
 #endif
 
 #if defined(__kairo_env_code16__)

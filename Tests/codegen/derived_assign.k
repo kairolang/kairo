@@ -154,7 +154,7 @@ fn main() -> i32 {
 // CXX-NEXT:  #include <new>
 // CXX:       class C {
 // CXX:       C& operator=(const{{ ?}}::derived_assign::C& o) noexcept {
-// CXX-NEXT:  if{{ ?}}(this{{ ?}}!={{ ?}}&{{ ?}}o) {
+// CXX-NEXT:  if{{ ?}}(this{{ ?}}!={{ ?}}__builtin_addressof(o)) {
 // CXX-NEXT:  ~C();
 // CXX-NEXT:  new{{ ?}}(static_cast<void{{ ?}}*>(this)) C(o);
 // CXX:       class M {

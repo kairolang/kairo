@@ -11,7 +11,7 @@ fn main() -> i32 {
 // --- lit wiring -----------------------------------------------------------
 // REQUIRES: shell, wine, sysroot-x86_64-windows-gnu
 // RUN: rm -rf %t && mkdir -p %t/d
-// RUN: python3 %S/../../Scripts/sys_gen.py gen --out %t/sys
+// RUN: python3 %S/../../Scripts/gen.py sys gen --out %t/sys
 // RUN: %kairo --sys-dir %t/sys --target=x86_64-windows-gnu %S/lib_fs_copy_run.k -o %t/copy.exe --cache-dir %t/c
 // RUN: rm -rf %t/d && mkdir %t/d && env SYS_TEST_DIR=%t/d %wine %t/copy.exe
 // RUN: %kairo --sys-dir %t/sys --target=x86_64-windows-gnu %S/lib_fs_times_locks_run.k -o %t/times.exe --cache-dir %t/c

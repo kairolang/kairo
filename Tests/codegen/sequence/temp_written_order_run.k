@@ -43,8 +43,8 @@ extend Late {
 var out: string = ""
 
 fn say(const s: string) {
-    out.push_str(s)
-    out.push_str(" ")
+    out.push_string(s)
+    out.push_string(" ")
 }
 
 fn n(x: i32) -> i32 {

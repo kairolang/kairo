@@ -52,6 +52,7 @@ import Driver::CompilerCache
 import Driver::CompilerInstance::CompilerInstance
 import Driver::CompilerLink
 import Driver::CompilerSetup
+import Driver::Dependencies::dependencies_of
 import Driver::InputKinds::{
     InputClass,
     InputKind,
@@ -186,24 +187,15 @@ extend CompilerInstance {
     /// handler (_checks_end_in_library). Known once the C and C++ inputs are
     /// objects, so after the runtime, and never part of a cached Kairo library.
     prot fn _compile_library_checks(self) -> bool {
-        var check          = ResourceLayout::check_fail_stem()
-        var lazy: [string]
-        for const *o in self._lib_lazy {
-            if Path::stem_of(*o) != check {
-                lazy.push(o->copy())
-            }
-        }
-
         var parts: [InputKind]
         for *k in self._runtime_sources() {
-            if Path(k->path).stem() == check {
+            if Path(k->path).stem() == ResourceLayout::check_fail_stem() {
                 parts.push(k->copy())
             }
         }
 
         // _run_facts tells the runtime's objects from the program's by this list
         var objs = self._rt_objs.copy()
-        self._lib_lazy = lazy
         // it holds the other build of the file; _link writes one of _lib_lazy
         self._lib_archive       = ""
         self._rt_library_checks = true
@@ -434,6 +426,13 @@ extend CompilerInstance {
         }
 
         var *ci = self.invocation()
+        // clang's outline atomics call helpers of libgcc or compiler-rt, which a
+        // link without the default libraries does not have
+        if ci->linker.no_libs() && llvm::Triple(kairo::sref(self._effective_triple())).isAArch64() {
+            extra.push("-target-feature")
+            extra.push("-outline-atomics")
+        }
+
         if LowerTargets::crash_traps(
             ci->lang.freestanding,
             ci->target.no_os(),
@@ -598,6 +597,23 @@ extend CompilerInstance {
         return true
     }
 
+    /// Takes the object of the runtime file `stem` out of the lazy objects, for
+    /// the one this run compiled: the link has one of each file, as
+    /// _place_runtime can make any of them an object of the link, where two
+    /// clash. The Kairo library's archive (_lib_archive) keeps its copy, which
+    /// a linker takes for an undefined symbol alone
+    priv fn _drop_library_copy(self, const stem: string) {
+        var copy           = ResourceLayout::rt_object("", stem.copy())
+        var kept: [string]
+        for const *o in self._lib_lazy {
+            if !o->ends_with(copy) {
+                kept.push(o->copy())
+            }
+        }
+
+        self._lib_lazy = kept
+    }
+
     priv fn _finish_runtime(self) -> bool {
         if !self._rt_started {
             return true
@@ -643,6 +659,8 @@ extend CompilerInstance {
                     self._rt_used.push(self._rt_ents[i].copy())
                 }
             }
+
+            self._drop_library_copy(stem)
 
             // uefi_main's efi_main joins only when the program has none;
             // the rest of a UEFI runtime links whole, --freestanding too.
@@ -796,6 +814,8 @@ extend CompilerInstance {
                 self._sm,
                 self._g_scope,
                 psym,
+                self.headers(),
+                self.invocation(),
                 !self.invocation()->frontend.stops_at_parse() || self.kairo_feeds_includes(),
             )
 
@@ -862,6 +882,60 @@ extend CompilerInstance {
         }
 
         return false
+    }
+
+    /// writes the make rule of each Kairo input the command line names,
+    /// when a clang word asks for one (asks_make_rule). The line is the
+    /// one a C++ input of that name would compile with, so clang picks the
+    /// rule's file and target as it does for one
+    prot fn _write_make_rules(self) -> bool {
+        if self._backend == &null || !self.asks_make_rule() {
+            return true
+        }
+
+        var pp     = self.invocation()->frontend.stops_at_preprocess()
+        var single = self.single_object()
+        var ok     = true
+        for *k in self._inputs {
+            if k->cls != InputClass::Kairo || k->discovered {
+                continue
+            }
+
+            var fid = self._sm->find_fid(Path(k->path.copy()))
+            if fid == (u32::MAX) {
+                continue
+            }
+
+            var w    = self._native_words(classify_input("input.cc", ""))
+            var out  = if (pp) => (single.copy()) else => ""
+            var *at? = self.main_outputs.get(fid)
+            if !pp && at != &null {
+                out = at->copy()
+            }
+
+            self._native_arg(&w, "-Qunused-arguments")
+            self._native_arg(&w, if (pp) => ("-E") else => "-c")
+            self._native_arg(&w, "-x")
+            self._native_arg(&w, "c++")
+            self._native_arg(&w, k->path)
+            if !out.is_empty() {
+                self._native_arg(&w, "-o")
+                self._native_arg(&w, out)
+            }
+
+            ok = unwrap!(self._native_jobs())->write_rule(
+                w,
+                dependencies_of(
+                    fid,
+                    self._g_scope,
+                    self._sm,
+                    self.headers(),
+                    self.invocation(),
+                ),
+            ) && ok
+        }
+
+        return ok
     }
 
     /// compiles the command line's C, C++, Objective-C and IR inputs
@@ -1658,8 +1732,8 @@ extend CompilerInstance {
     /// (_bare_metal), x86 UEFI, and Linux on the arches whose exit
     /// free_start.c has; aarch64, riscv64 and loongarch64 UEFI enter at
     /// uefi_start.c, which does the same. Not with an --entry of the
-    /// program's own, nor with --no-oslib, nor in 16-bit code outside
-    /// --image=flat.
+    /// program's own, nor with --no-oslib, nor in 16-bit code outside the
+    /// flat layout (--image=flat, LinkerOptions::flat16)
     prot fn _free_start_dir(self) -> string {
         var *inv = self.invocation()
         if !self._freestanding() || !inv->linker.no_crt || !inv->pp.searches_root(OS_ROOT) {
@@ -1670,10 +1744,10 @@ extend CompilerInstance {
             return ""
         }
 
-        // 16-bit code reaches its statics with 16-bit addresses: only a flat
-        // image puts the start code's below 64 KiB, and a boot sector's 510
-        // bytes have no room for it
-        if self._x86_code16() && inv->linker.image != "flat" {
+        // 16-bit code reaches its statics with 16-bit addresses: only the
+        // flat layout puts the start code's below 64 KiB, and a boot sector's
+        // 510 bytes have no room for it
+        if self._x86_code16() && inv->linker.image != "flat" && !inv->linker.flat16 {
             return ""
         }
 

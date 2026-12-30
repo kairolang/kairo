@@ -121,6 +121,7 @@ import AST::Node::Types::{
     PointerType,
 }
 import AST::ParamMode::ParamMode
+import Codegen::CodegenICE::codegen_stop
 import Codegen::Emit::Calls
 import Codegen::Emit::Convert
 import Codegen::Emit::Ctors
@@ -138,6 +139,7 @@ import Codegen::Spell::Records::CxxHeap
 import Codegen::Spell::Spell::Speller
 import Location::SourceRange::SourceRange
 import Sema::Type::TargetFeatures::file_line_text
+import Sema::Type::TypeTestBranch::report_refused
 import Support::NullAddr::is_null_addr
 
 extend EmitIR {
@@ -253,23 +255,31 @@ extend EmitIR {
 
     /// # Expressions
 
+    /// `e`, which the typer refused. It has said so already, except in a
+    /// branch of an `eval if` that compares types: the error is reported here
+    /// and ends the compile. Never returns
+    prot fn _refused(self, e: *Expr) {
+        var *t? = self._type_test
+        if t == &null {
+            self._ice(
+                e->range,
+                "EmitIR: poisoned expr reached codegen; sema gate failure",
+            )
+
+            return
+        }
+
+        report_refused(&self._cg->ctx->diag_sink, e, unwrap!(t))
+        codegen_stop(self._cg->ctx)
+    }
+
     fn emit(self, e: *Expr) {
         if is_null_addr(e) {
             kairo::std::ice_fail("EmitIR: null expr reached codegen")
         }
 
-        if e->kind == ExprKind::RecoveryExpr {
-            self._ice(
-                e->range,
-                "EmitIR: poisoned expr reached codegen; sema gate failure",
-            )
-        }
-
-        if e->is_poisoned() {
-            self._ice(
-                e->range,
-                "EmitIR: poisoned expr reached codegen; sema gate failure",
-            )
+        if e->kind == ExprKind::RecoveryExpr || e->is_poisoned() {
+            self._refused(e)
         }
 
         match e->kind {
@@ -1111,15 +1121,18 @@ extend EmitIR {
 
                         self._ul_ends[ur] += 1
                         if self._ul_decl[ur]->dtor_mode == LocalDtor::Flagged {
-                            mv = "(" + self._ul_store[ur] + ".live = false, " + mv + ")"
+                            mv = "(" + LowerTargets::before(
+                                self._ul_store[ur].copy() + ".live = false",
+                            ) + mv + ")"
                         }
                     }
 
                     s += nm + " = " + mv
                 } case CaptureMode::Ptr {
-                    s += nm + " = &" + place
+                    s += nm + " = " + Speller::address_of(self._binding_type(unwrap!(d)), place)
                 } case CaptureMode::ConstPtr {
-                    var src = if (via) => (place) else => "&" + place
+                    var src = if (via) => (place)
+                              else => Speller::address_of(self._binding_type(unwrap!(d)), place)
                     s += nm + " = static_cast<" + self._spell.const_pointer(
                         self._binding_type(unwrap!(d)),
                     ) + ">(" + src + ")"
@@ -1158,7 +1171,7 @@ extend EmitIR {
     }
 
     /// The captured binding's type as declared, canonical.
-    priv fn _binding_type(self, d: *Decl) -> *Type? {
+    prot fn _binding_type(self, d: *Decl) -> *Type? {
         var t:  *Type? = null
         var *p?        = dyn_cast<ParamDecl>(d)
         if p != &null {
@@ -1225,7 +1238,9 @@ extend EmitIR {
             if il != &null && Speller::is_array_record(cast<PointerType>(unwrap!(c))->pointee) {
                 s->spell(
                     n->range,
-                    "(::" + LowerTargets::array_record_ptr() + "(&(::new (",
+                    "(::" + LowerTargets::array_record_ptr() + "(" + Speller::address_open(
+                        cast<PointerType>(unwrap!(c))->pointee,
+                    ) + "(::new (",
                 )
 
                 self.emit(unwrap!(n->storage))
@@ -1235,7 +1250,11 @@ extend EmitIR {
                 )
 
                 self._init_list(unwrap!(il), true)
-                s->spell(n->range, "})->v))")
+                s->spell(
+                    n->range,
+                    "})->v" + Speller::address_close(cast<PointerType>(unwrap!(c))->pointee) + "))",
+                )
+
                 return
             }
 
@@ -1511,11 +1530,15 @@ extend EmitIR {
                     )
                 }
 
-                self._cg->out()->spell(n->range, "new (&")
+                self._cg->out()->spell(
+                    n->range,
+                    "new (" + LowerTargets::address_open(),
+                )
+
                 self.emit(unwrap!(n->slot))
                 self._cg->out()->spell(
                     n->range,
-                    "." + LowerTargets::raw_box_member() + ") ::" + LowerTargets::raw_box() + "<" + self._spell._type(
+                    "." + LowerTargets::raw_box_member() + ")) ::" + LowerTargets::raw_box() + "<" + self._spell._type(
                         unwrap!(n->slot)->type_,
                     ) + ">{",
                 )

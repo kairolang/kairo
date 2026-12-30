@@ -291,7 +291,7 @@ priv fn pack(f: u64) -> u64 {
     return all | (n << 56)
 }
 
-priv fn bit_at(word: u64, at: u64, f: Feature) -> u64 {
+priv fn bit_at(word: u32, at: u32, f: Feature) -> u64 {
     if ((word >> at) & 1) != 0 {
         return bit_of(f)
     }
@@ -318,8 +318,8 @@ eval if defined!(__x86_64__) || defined!(__i386__) {
         var   avx512     = false
         if top >= 1 {
             unsafe x86::cpuid(1, 0, unsafe &r[0])
-            const c: u64 = r[2]
-            const d: u64 = r[3]
+            const c = r[2]
+            const d = r[3]
             f = f | bit_at(d, 26, .Sse2) | bit_at(c, 0, .Sse3) | bit_at(
                 c,
                 1,
@@ -348,7 +348,7 @@ eval if defined!(__x86_64__) || defined!(__i386__) {
 
         if top >= 7 {
             unsafe x86::cpuid(7, 0, unsafe &r[0])
-            const b: u64 = r[1]
+            const b = r[1]
             f = f | bit_at(b, 3, .Bmi1) | bit_at(b, 8, .Bmi2) | bit_at(
                 b,
                 18,

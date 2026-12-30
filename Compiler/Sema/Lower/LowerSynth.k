@@ -189,6 +189,9 @@ const FIELDS_REORDERED: u8 = 2
 pub class LowerSynth {
     pub var  sc:       *SemaContext = unset_ptr<SemaContext>()
     priv var _counter: u32          = 0
+    /// Whether _pure takes a `->` that calls a class's `op ->` as an effect
+    /// (pure_each_time)
+    priv var _arrows: bool = false
 
     fn LowerSynth(self) { }
 
@@ -2006,6 +2009,37 @@ pub class LowerSynth {
         return LowerSynth::_pure(e, &self, named)
     }
 
+    /// pure(), and no `->` in `e` calls a class's `op ->`: that is the
+    /// program's own code, and runs at every evaluation. For a pass that
+    /// evaluates `e` any number of times (IterLowering's array base)
+    fn pure_each_time(self, e: *Expr?) -> bool {
+        self._arrows = true
+        const pure = LowerSynth::_pure(e, &self)
+        self._arrows = false
+        return pure && LowerSynth::pure(e)
+    }
+
+    /// Step `i` of `c` is a `->` on a class, a call of its `op ->`, where a
+    /// pointer's only reads it
+    priv static fn _arrow_calls(c: *ChainExpr, i: usize) -> bool {
+        if c->steps.get(i)->access_kind != ChainExpr::AccessKind::Arrow {
+            return false
+        }
+
+        var *t? = if i != 0 => (c->steps.get(i - 1)->resolved_type)
+                  else if c->base != &null => (unwrap!(c->base)->type_)
+                  else => &null
+        if t == &null {
+            return false
+        }
+
+        return isa_and_present<RecordType>(
+            canon_unqual(
+                peel_ref(if (t->canonical != &null) => (t->canonical) else => t),
+            ),
+        )
+    }
+
     /// `e` reads no storage at all: a literal, an eval constant, a
     /// function or enum variant name; a cast, negation, address, builtin
     /// operator or `.` field of one; and an eval function's call on such
@@ -2427,7 +2461,8 @@ pub class LowerSynth {
 
                 for var i: usize = 0; i < c->steps.size(); ++i {
                     var *st = c->steps.get(i)
-                    if st->is_operator() {
+                    if st->is_operator()
+                        || acc != &null && acc->_arrows && LowerSynth::_arrow_calls(c, i) {
                         return false
                     }
 

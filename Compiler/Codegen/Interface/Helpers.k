@@ -266,7 +266,9 @@ extend InterfaceEmitter {
         var vs              = LowerTargets::atomic_values()
         var lines: [string]
         lines.push(
-            "template <class T> struct " + a + " { static_assert(__atomic_always_lock_free(sizeof(_Atomic(T)), 0), \"this target cannot read and write an 'atomic' of this size in one lock-free operation\"); _Atomic(T) v; constexpr " + a + "() noexcept : v(T()) {} constexpr " + a + "(T x) noexcept : v(x) {} constexpr " + a + "(" + a + "&& o) noexcept : v(" + ld + "(&o)) {} " + a + "& operator=(const " + a + "&) = delete; };",
+            "template <class T> struct " + a + " { static_assert(__atomic_always_lock_free(sizeof(_Atomic(T)), 0), \"this target cannot read and write an 'atomic' of this size in one lock-free operation\"); _Atomic(T) v; constexpr " + a + "() noexcept : v(T()) {} constexpr " + a + "(T x) noexcept : v(x) {} constexpr " + a + "(" + a + "&& o) noexcept : v(" + ld + "(" + LowerTargets::address_of(
+                "o",
+            ) + ")) {} " + a + "& operator=(const " + a + "&) = delete; };",
         )
 
         lines.push(
@@ -380,7 +382,9 @@ extend InterfaceEmitter {
         )
 
         lines.push(
-            "template <class T> constexpr void " + rd + "(T& to, const ::" + a + "<T>& p) noexcept { to = ::" + ld + "(&p); } template <class E, class A, " + z + " N> constexpr void " + rd + "(E (&to)[N], const A (&p)[N]) noexcept { for (" + z + " i = 0; i < N; ++i) " + rd + "(to[i], p[i]); }",
+            "template <class T> constexpr void " + rd + "(T& to, const ::" + a + "<T>& p) noexcept { to = ::" + ld + "(" + LowerTargets::address_of(
+                "p",
+            ) + "); } template <class E, class A, " + z + " N> constexpr void " + rd + "(E (&to)[N], const A (&p)[N]) noexcept { for (" + z + " i = 0; i < N; ++i) " + rd + "(to[i], p[i]); }",
         )
 
         lines.push(
@@ -982,7 +986,9 @@ extend InterfaceEmitter {
     priv fn _gen_panic_helpers(self) {
         self._cg->out()->spell(
             self._tu_at(),
-            "template <class P> void* " + LowerTargets::gen_panic_addr() + "(P&& v) noexcept { return const_cast<void*>(static_cast<const void*>(&v)); }",
+            "template <class P> void* " + LowerTargets::gen_panic_addr() + "(P&& v) noexcept { return const_cast<void*>(static_cast<const void*>(" + LowerTargets::address_of(
+                "v",
+            ) + ")); }",
         )
 
         self._cg->out()->brk()
@@ -1461,10 +1467,31 @@ extend InterfaceEmitter {
         )
 
         self._cg->out()->brk()
+        // A check stands in the helper that the lowered code calls: clang reports
+        // the one of a helper called by another helper at that helper's text
+        var says = ", \"" + LowerTargets::other_type_text()
+        var use_ = ". In a statement of its own, pass the value alone to a generic function that takes 'const x: U' and infers U, and use it there\"); "
+        var is_t = "static_assert(__is_same(V, T) || (__is_pointer(V) && __is_pointer(T) && __is_same(__remove_cv(__remove_pointer(V)), __remove_cv(__remove_pointer(T))))" + says + "another type than the generic body was checked with" + use_
+        self._cg->out()->spell(
+            at,
+            "template <class T, class V> __attribute__((always_inline)) constexpr void " + LowerTargets::same_type() + "(V*) noexcept { " + is_t + "} template <class T, class F, class A> __attribute__((always_inline)) constexpr auto " + LowerTargets::same_result() + "(F&& f, A&& a) { using V = decltype(f(static_cast<A&&>(a))); " + is_t + "return f(static_cast<A&&>(a)); }",
+        )
+
+        self._cg->out()->brk()
+        // Room for the value of an instance whose type the body does not name:
+        // built by `new auto`, so its own type says how it ends
+        var uk = LowerTargets::union_local_instance()
+        var held = "(V* x) noexcept { static_assert(sizeof(V) <= sizeof(S) && alignof(V) <= alignof(S)" + says + "a type that the generic body has no room to keep: over 128 bytes, or of more than 16-byte alignment" + use_ + "d = [](void* p) noexcept { ::" + ds + "(*static_cast<V*>(p)); }; live = true; return "
+        self._cg->out()->spell(
+            at,
+            "template <class T> struct " + uk + " { struct alignas(16) alignas(T) S { union { T " + ob + "; char " + LowerTargets::union_local_none() + "; char __room[128]; }; S() noexcept {} ~S() {} } s; bool live; void (*d)(void*) noexcept; " + uk + "() noexcept {} template <class V> V& " + LowerTargets::union_local_kept() + held + "*x; } template <class V> V&& " + LowerTargets::union_local_taken() + held + "static_cast<V&&>(*x); } void " + kl + "() noexcept { if (live) { live = false; d(&s); } } static void " + dr + "(void* p) noexcept { static_cast<" + uk + "*>(p)->" + kl + "(); } };",
+        )
+
+        self._cg->out()->brk()
         var uo = LowerTargets::union_local_outer()
         self._cg->out()->spell(
             at,
-            "template <class... T> struct " + uo + " { void " + kl + "() noexcept {} }; template <class T, class... R> struct " + uo + "<T, R...> { " + rf + "<T> s; " + uo + "<R...> r; " + uo + "() noexcept { s.live = false; } void " + kl + "() noexcept { r." + kl + "(); s." + kl + "(); } ~" + uo + "() { " + kl + "(); } };",
+            "template <class T> struct " + uo + "_s { using t = " + rf + "<T>; }; template <class T> struct " + uo + "_s<" + uk + "<T>> { using t = " + uk + "<T>; }; template <class... T> struct " + uo + " { void " + kl + "() noexcept {} }; template <class T, class... R> struct " + uo + "<T, R...> { typename " + uo + "_s<T>::t s; " + uo + "<R...> r; " + uo + "() noexcept { s.live = false; } void " + kl + "() noexcept { r." + kl + "(); s." + kl + "(); } ~" + uo + "() { " + kl + "(); } };",
         )
 
         self._cg->out()->brk()
@@ -1486,7 +1513,9 @@ extend InterfaceEmitter {
         self._cg->out()->brk()
         self._cg->out()->spell(
             at,
-            "template <class T> inline void " + rz + "(T& x) noexcept { ::new (const_cast<void*>(static_cast<const volatile void*>(" + LowerTargets::clang_addressof() + "(x))), " + pt + "{}) T(); } template <class T, decltype(sizeof(0)) N> inline void " + rz + "(T (&a)[N]) noexcept { for (decltype(sizeof(0)) i = 0; i < N; ++i) { " + rz + "(a[i]); } } template <class T, decltype(sizeof(0)) N> inline void " + LowerTargets::raw_part_zero_from() + "(T (&a)[N], decltype(sizeof(0)) from) noexcept { for (decltype(sizeof(0)) i = from; i < N; ++i) { " + rz + "(a[i]); } } template <class T> inline T& " + LowerTargets::raw_part_mut() + "(const T& x) noexcept { return const_cast<T&>(x); }",
+            "template <class T> inline void " + rz + "(T& x) noexcept { ::new (const_cast<void*>(static_cast<const volatile void*>(" + LowerTargets::address_of(
+                "x",
+            ) + ")), " + pt + "{}) T(); } template <class T, decltype(sizeof(0)) N> inline void " + rz + "(T (&a)[N]) noexcept { for (decltype(sizeof(0)) i = 0; i < N; ++i) { " + rz + "(a[i]); } } template <class T, decltype(sizeof(0)) N> inline void " + LowerTargets::raw_part_zero_from() + "(T (&a)[N], decltype(sizeof(0)) from) noexcept { for (decltype(sizeof(0)) i = from; i < N; ++i) { " + rz + "(a[i]); } } template <class T> inline T& " + LowerTargets::raw_part_mut() + "(const T& x) noexcept { return const_cast<T&>(x); }",
         )
 
         self._cg->out()->brk()
@@ -1593,7 +1622,7 @@ extend InterfaceEmitter {
         var pc = LowerTargets::panic_call_as()
         self._cg->out()->spell(
             at,
-            "template <class R, class F, class... A> R " + pc + "(F&& f, A&&... a)" + nx + " { " + "using V = decltype(f(static_cast<A&&>(a)...)); " + "if constexpr (requires { V::" + off + "; } && requires (V& v) { v." + site + "; }) { return " + fw + "<R, true>(f(static_cast<A&&>(a)...)); } " + "else if constexpr (__is_same(V, void)) { f(static_cast<A&&>(a)...); return R(" + vt + "<0>{}, [&]()" + nx + " -> typename R::" + okt + " { return {}; }); } " + "else { return R(" + vt + "<0>{}, [&]()" + nx + " -> typename R::" + okt + " { return { f(static_cast<A&&>(a)...) }; }); } }",
+            "template <class R, class F, class... A> constexpr R " + pc + "(F&& f, A&&... a)" + nx + " { " + "using V = decltype(f(static_cast<A&&>(a)...)); " + "if constexpr (requires { V::" + off + "; } && requires (V& v) { v." + site + "; }) { return " + fw + "<R, true>(f(static_cast<A&&>(a)...)); } " + "else if constexpr (__is_same(V, void)) { f(static_cast<A&&>(a)...); return R(" + vt + "<0>{}, [&]()" + nx + " -> typename R::" + okt + " { return {}; }); } " + "else { return R(" + vt + "<0>{}, [&]()" + nx + " -> typename R::" + okt + " { return { f(static_cast<A&&>(a)...) }; }); } }",
         )
 
         self._cg->out()->brk()
@@ -1663,8 +1692,8 @@ extend InterfaceEmitter {
             // so every TU's copy folds to one; the table is what lies between.
             var ma = LowerTargets::panic_sites_first_marker()
             var mz = LowerTargets::panic_sites_last_marker()
-            b0 = "(&::" + ma + " + 1)"
-            b1 = "(&::" + mz + ")"
+            b0 = "(" + LowerTargets::address_of("::" + ma) + " + 1)"
+            b1 = LowerTargets::address_of("::" + mz)
             self._cg->out()->spell(
                 at,
                 "[[gnu::used, gnu::section(\".kpsite$a\")]] inline const " + st + " " + ma + " = { 0u, 0u, 0u, nullptr }; " + "[[gnu::used, gnu::section(\".kpsite$z\")]] inline const " + st + " " + mz + " = { 0u, 0u, 0u, nullptr };",
@@ -1724,6 +1753,14 @@ extend InterfaceEmitter {
             || fmt == ObjectFormat::Coff
     }
 
+    /// The address of this link unit's table. Not `&`: a header of the program
+    /// may declare an `operator&` that takes any class
+    priv fn _own_sites(self) -> string {
+        return LowerTargets::address_of(
+            "::" + LowerTargets::panic_site_own_range(),
+        )
+    }
+
     /// The constructor that registers this link unit's table at load and the
     /// destructor that unregisters it at unload, once per C++ TU that has the
     /// table (_site_type). Every TU's copy passes the one table, which the
@@ -1747,9 +1784,10 @@ extend InterfaceEmitter {
             return
         }
 
+        var own = self._own_sites()
         self._cg->out()->spell(
             self._tu_at(),
-            "[[gnu::constructor, gnu::used]] static void " + LowerTargets::panic_sites_ctor() + "() noexcept { ::" + LowerTargets::rt_sites_register() + "(&::" + LowerTargets::panic_site_own_range() + "); } " + "[[gnu::destructor, gnu::used]] static void " + LowerTargets::panic_sites_dtor() + "() noexcept { ::" + LowerTargets::rt_sites_unregister() + "(&::" + LowerTargets::panic_site_own_range() + "); }",
+            "[[gnu::constructor, gnu::used]] static void " + LowerTargets::panic_sites_ctor() + "() noexcept { ::" + LowerTargets::rt_sites_register() + "(" + own + "); } " + "[[gnu::destructor, gnu::used]] static void " + LowerTargets::panic_sites_dtor() + "() noexcept { ::" + LowerTargets::rt_sites_unregister() + "(" + own + "); }",
         )
     }
 
@@ -1820,7 +1858,7 @@ extend InterfaceEmitter {
         var api = LowerTargets::panic_api_ns()
         var im  = LowerTargets::panic_api_impl()
         var ss  = "::" + api + "::" + LowerTargets::panic_api_source_site()
-        var own = "&::" + LowerTargets::panic_site_own_range()
+        var own = self._own_sites()
 
         if header {
             self._cg->out()->directive(
@@ -1857,7 +1895,9 @@ extend InterfaceEmitter {
         // does not know. site() is inlined into its caller: a link keeps one
         // of two functions with one name, and an object of an older compiler
         // defines a site() that reads another list.
-        s += "struct " + im + " { static " + ss + " site_at(" + u + " id) noexcept { " + st + " r = {0, 0, 0, nullptr}; ::" + LowerTargets::rt_sites_find() + "(" + own + ", id, &r); return " + ss + "{r.file, r.line, r.col}; } }; "
+        s += "struct " + im + " { static " + ss + " site_at(" + u + " id) noexcept { " + st + " r = {0, 0, 0, nullptr}; ::" + LowerTargets::rt_sites_find() + "(" + own + ", id, " + LowerTargets::address_of(
+            "r",
+        ) + "); return " + ss + "{r.file, r.line, r.col}; } }; "
         s += "template <class T, class... E> bool " + LowerTargets::panic_api_ok() + "(const " + pt + "& p) noexcept { return p." + tag + " == " + pt + "::" + tt + "::" + okn + "; } "
         s += "template <class T, class... E> auto& " + LowerTargets::panic_api_value() + "(" + pt + "& p) noexcept { return p." + okv + "; } "
         s += "template <class T, class... E> const auto& " + LowerTargets::panic_api_value() + "(const " + pt + "& p) noexcept { return p." + okv + "; } "
@@ -1898,8 +1938,12 @@ extend InterfaceEmitter {
             var dp = "__kairo_dep"
             if !xs.is_empty() {
                 var q = "::" + api + "::" + dp + "<E, " + xs + ">::type::"
-                sd = q.copy() + LangMembers::string_data(tw) + "(&m)"
-                sl = q + LangMembers::string_size(tw) + "(&m)"
+                sd = q.copy() + LangMembers::string_data(tw) + "(" + LowerTargets::address_of(
+                    "m",
+                ) + ")"
+                sl = q + LangMembers::string_size(tw) + "(" + LowerTargets::address_of(
+                    "m",
+                ) + ")"
             }
 
             // The base is default-built in the copy (std::exception holds
@@ -2056,6 +2100,19 @@ extend InterfaceEmitter {
             "template <class T, char (*)[" + ip + "<T>::value ? 1 : -1] = nullptr> constexpr T operator,(" + uc + "_t, T&& v) noexcept { " + "static_assert(!" + ip + "<T>::value, \"this call may panic here, and nothing handles the error: Kairo has no type for its result or for the value it is called on; make the call that panics on a value with a type, as in 'var v: T = ...'\"); " + "return static_cast<T&&>(v); }",
         )
 
+        // a header's own `operator,` for any left operand would take the tag:
+        // a value it accepts comes back as it came, through this one. `_p`
+        // asks as a class only that header's `operator,` can take
+        self._cg->out()->spell(
+            at,
+            "struct " + uc + "_p {}; template <class T> T&& " + uc + "_v() noexcept; template <class T, class = void> struct " + uc + "_f { static constexpr bool value = false; }; template <class T> struct " + uc + "_f<T, decltype(void(operator,(" + uc + "_p(), " + uc + "_v<T>())))> { static constexpr bool value = true; };",
+        )
+
+        self._cg->out()->spell(
+            at,
+            "template <class T, char (*)[!" + ip + "<T>::value && " + uc + "_f<T>::value ? 1 : -1] = nullptr> constexpr T operator,(" + uc + "_t, T&& v) { return static_cast<T&&>(v); }",
+        )
+
         self._cg->out()->brk()
         if header {
             self._cg->out()->directive(at, "#endif")
@@ -2138,7 +2195,7 @@ extend InterfaceEmitter {
                 // value meets a mutable `self` as no row, not a hard error
                 // here: fmt_dyn asks again on a mutable value and fails the
                 // instance.
-                var recv = if (fk == 1) => (LowerTargets::clang_addressof() + "(v)") else => "v"
+                var recv = if (fk == 1) => (LowerTargets::address_of("v")) else => "v"
                 var call = self._scope_qual(sc) + "::" + self._spell->leaf(m) + "(" + recv + ")"
                 var fc = LowerTargets::fmt_conv_trait()
                 self._cg->out()->spell(

@@ -1,4 +1,0 @@
-/std=c++latest
-/Ikairo/lib-helix/core/include
-/Ikairo/lib-helix/core
-/Ikairo/libs

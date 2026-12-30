@@ -213,6 +213,9 @@ fn io_yield_stmt(ar: *ASTArchive, n: *Statements::YieldStmt) {
 fn io_runtime_assert_stmt(ar: *ASTArchive, n: *Statements::RuntimeAssertStmt) {
     ar->expr<Expr>(&n->condition)
     ar->expr<Expr>(&n->message)
+    eval if !defined!(NDEBUG) {
+        ar->sema_false(n->message_leaves, "RuntimeAssertStmt::message_leaves")
+    }
 }
 
 fn io_static_assert_stmt(ar: *ASTArchive, n: *Statements::StaticAssertStmt) {

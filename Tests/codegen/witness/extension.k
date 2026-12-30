@@ -42,7 +42,7 @@ fn main() -> i32 {
 // The bound renders as the concept, declaration and body alike.
 // CXX: template<class T> requires{{ ?}}({{ ?}}::{{.*}}::Scalable_c<T>) signed int twice({{ ?}}::__kairo_param<T> a) noexcept;
 // CXX: template<class T> requires{{ ?}}({{ ?}}::{{.*}}::Scalable_c<T>) inline signed int twice({{ ?}}::__kairo_param<T> a) noexcept {
-// CXX-NEXT: return{{ ?}}::{{.*}}::Scalable_witness<T>::scale((& a), 2);
+// CXX-NEXT: return{{ ?}}::{{.*}}::Scalable_witness<T>::scale((__builtin_addressof(a)), 2);
 
 // REQUIRES: clang
 // RUN: rm -rf %t.d

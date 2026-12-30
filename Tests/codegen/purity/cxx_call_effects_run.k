@@ -1,6 +1,7 @@
-// What a C++ declaration adds to a call or a use counts as an effect of the
-// Kairo function around it: a default argument the call leaves out, the
-// specialization the call selects, and a class's own `operator&`.
+// What a C++ declaration adds to a call counts as an effect of the Kairo
+// function around it: a default argument the call leaves out and the
+// specialization the call selects. `&` adds nothing: it is the address of the
+// object, also where its class has an `operator&` with an effect
 
 ffi "c++" import "inputs/call_effects.hh"
 
@@ -55,4 +56,4 @@ fn main() -> i32 {
 // CHECK:      default 2
 // CHECK-NEXT: object 2
 // CHECK-NEXT: specialized 2
-// CHECK-NEXT: address 2
+// CHECK-NEXT: address 0

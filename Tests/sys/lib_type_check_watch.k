@@ -13,7 +13,7 @@ fn main() -> i32 {
 // REQUIRES: sysroot-x86_64-windows-gnu, sysroot-i686-windows-gnu, sysroot-x86_64-windows-msvc
 // REQUIRES: sysroot-arm64-macosx, sysroot-x86_64-macosx
 // RUN: rm -rf %t.sys
-// RUN: python3 %S/../../Scripts/sys_gen.py gen --out %t.sys
+// RUN: python3 %S/../../Scripts/gen.py sys gen --out %t.sys
 // RUN: %kairo --type-check-only --sys-dir %t.sys --target x86_64-linux-musl %S/watch_lib/use_watch.k 2>&1 | %FileCheck --allow-empty --check-prefix=CLEAN %s
 // RUN: %kairo --type-check-only --sys-dir %t.sys --target x86_64-linux-gnu %S/watch_lib/use_watch.k 2>&1 | %FileCheck --allow-empty --check-prefix=CLEAN %s
 // RUN: %kairo --type-check-only --sys-dir %t.sys --target aarch64-linux-musl %S/watch_lib/use_watch.k 2>&1 | %FileCheck --allow-empty --check-prefix=CLEAN %s

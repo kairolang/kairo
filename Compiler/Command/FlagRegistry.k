@@ -189,6 +189,13 @@ priv fn _interface_pch_choices() -> [string] {
     return c
 }
 
+priv fn _print_unsafe_choices() -> [string] {
+    var c: [string]
+    c.push("own")
+    c.push("all")
+    return c
+}
+
 priv fn _profile_choices() -> [string] {
     var c: [string]
     c.push("debug")
@@ -934,6 +941,14 @@ pub fn register_kairo_flags(cmd: *Command) {
     )
 
     cmd->inputs_optional_with("init")
+
+    cmd->define<FlagKind::Bool>(
+        "emit-project",
+        "",
+        "emit-project",
+        "write or update kairo_compile.json, the language server's project file, in the current directory from this command line and exit without compiling",
+        false,
+    )
 
     cmd->section("Target and CPU")
 
@@ -1828,7 +1843,7 @@ pub fn register_kairo_flags(cmd: *Command) {
 
     cmd->define<FlagKind::Feature>(
         "gc-sections",
-        "linker dead section elimination (ELF/Wasm/MinGW --gc-sections, Mach-O -dead_strip, MSVC -opt:ref); on by default at -O1 and up, off at -O0 and -Og",
+        "linker dead section elimination (ELF/Wasm/MinGW --gc-sections, Mach-O -dead_strip, MSVC -opt:ref); on by default at -O1 and up, off at -O0 and -Og but for a 16-bit x86 program with the builtin library",
     )
 
     // macOS/Darwin specific
@@ -2310,7 +2325,7 @@ pub fn register_kairo_flags(cmd: *Command) {
         "cxx-flags",
         "",
         "cxx-flags",
-        "clang driver words for C/C++ inputs, passed verbatim and last (repeatable); of these only -fPIE/-fpic/-fno-pic, -fsanitize=, -fopenmp, -ffreestanding and -fno-builtin reach kairo's own code",
+        "clang driver words for C/C++ inputs, passed verbatim and last (repeatable); of these only -fPIE/-fpic/-fno-pic, -fsanitize=, -fopenmp, -ffreestanding, -fno-builtin and -f[no-]standalone-debug reach kairo's own code",
     )
 
     //  PLATFORM: macOS / Darwin
@@ -2668,6 +2683,18 @@ pub fn register_kairo_flags(cmd: *Command) {
     )
 
     cmd->define<FlagKind::I32>(
+        "sema-order-seed",
+        "",
+        "sema-order-seed",
+        "internal: check the files in another order their imports allow, chosen by this number (0 = the usual one); the output is the same for each",
+        0i32,
+        0i32,
+        i32::MAX,
+    )
+
+    cmd->mark_hidden("sema-order-seed")
+
+    cmd->define<FlagKind::I32>(
         "codegen-threads",
         "",
         "codegen-threads",
@@ -2783,6 +2810,19 @@ pub fn register_kairo_flags(cmd: *Command) {
 
     cmd->mark_hidden("print-sema")
 
+    var print_unsafe = FlagDef::str_c(
+        "print-unsafe",
+        "",
+        "print-unsafe",
+        "stop after type checking and print every unsafe use of the inputs and what they import: =own|=all (own, the bare form, leaves out the bundled library)",
+        "",
+        _print_unsafe_choices(),
+        "own",
+    )
+
+    print_unsafe.value_by_eq = true
+    cmd->define(print_unsafe)
+
     cmd->define<FlagKind::Bool>(
         "print-lowered",
         "",
@@ -2829,7 +2869,7 @@ pub fn register_kairo_flags(cmd: *Command) {
         "dump-import-uses",
         "",
         "dump-import-uses",
-        "after sema, write each TU's imports and the names resolved through each one, with use sites, as JSON to this path (Scripts/import_lint.py)",
+        "after sema, write each TU's imports and the names resolved through each one, with use sites, as JSON to this path (Scripts/check.py imports)",
         "",
     )
 
@@ -2881,7 +2921,7 @@ pub fn register_kairo_flags(cmd: *Command) {
         "incr-replay",
         "",
         "incr-replay",
-        "type-check the entry, then apply the edits of this script one step at a time in the same process, printing each step's diagnostics (`step <name>`, `replace <file>:::<old>:::<new>`, `write <file>:::<text>`, `remove <file>`; Compiler/Spec/IncrementalSema.md#phase-4). Scripts/incr_replay_check.py compares every step with a clean run",
+        "type-check the entry, then apply the edits of this script one step at a time in the same process, printing each step's diagnostics (`step <name>`, `replace <file>:::<old>:::<new>`, `write <file>:::<text>`, `remove <file>`; Compiler/Spec/IncrementalSema.md#phase-4). Scripts/fuzz.py replay compares every step with a clean run",
         "",
     )
 
@@ -4036,6 +4076,44 @@ pub fn register_kairo_flags(cmd: *Command) {
     cmd->mark_unimplemented("c:max-object-size-mb")
     cmd->mark_unimplemented("c:max-borrow-depth")
     cmd->mark_unimplemented("c:max-amt-smartptr-rewrites")
+
+    // What a command line says about its outputs and about the run itself
+    // changes nothing that is checked: --emit-project leaves these out
+    cmd->mark_unchecked("output")
+    cmd->mark_unchecked("compile-only")
+    cmd->mark_unchecked("emit")
+    cmd->mark_unchecked("emit-asm")
+    cmd->mark_unchecked("emit-project")
+    cmd->mark_unchecked("emit-headers")
+    cmd->mark_unchecked("type-check-only")
+    cmd->mark_unchecked("syntax-only")
+    cmd->mark_unchecked("init")
+    cmd->mark_unchecked("language")
+    cmd->mark_unchecked("working-dir")
+    cmd->mark_unchecked("threads")
+    cmd->mark_unchecked("sema-threads")
+    cmd->mark_unchecked("codegen-threads")
+    cmd->mark_unchecked("sema-order-seed")
+    cmd->mark_unchecked("c:max-threads")
+    cmd->mark_unchecked("cache-dir")
+    cmd->mark_unchecked("module-cache-dir")
+    cmd->mark_unchecked("no-module-cache")
+    cmd->mark_unchecked("incremental-dir")
+    cmd->mark_unchecked("no-cache")
+    cmd->mark_unchecked("force-recompile")
+    cmd->mark_unchecked("save-temps")
+    cmd->mark_unchecked("progress")
+    cmd->mark_unchecked("verbose")
+    cmd->mark_unchecked("quiet")
+    cmd->mark_unchecked("time-passes")
+    cmd->mark_unchecked("time-trace")
+    cmd->mark_unchecked("stats-file")
+    cmd->mark_unchecked("error-format")
+    cmd->mark_unchecked("no-color")
+    cmd->mark_unchecked("amt-report-file")
+    cmd->mark_unchecked("map-file")
+    cmd->mark_unchecked("pdb")
+    cmd->mark_unchecked("implib")
 }
 
 pub fn register_test_flags(cmd: *Command) {

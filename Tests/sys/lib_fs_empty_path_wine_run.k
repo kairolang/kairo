@@ -7,7 +7,7 @@ fn main() -> i32 {
 // --- lit wiring -----------------------------------------------------------
 // REQUIRES: shell, wine, sysroot-x86_64-windows-gnu
 // RUN: rm -rf %t && mkdir -p %t/d
-// RUN: python3 %S/../../Scripts/sys_gen.py gen --out %t/sys
+// RUN: python3 %S/../../Scripts/gen.py sys gen --out %t/sys
 // RUN: %kairo --sys-dir %t/sys --target=x86_64-windows-gnu %S/lib_fs_empty_path_run.k -o %t/e.exe --cache-dir %t/c
 // RUN: cd %t/d && %wine %t/e.exe | %FileCheck %S/lib_fs_empty_path_run.k
 // RUN: %kairo --sys-dir %t/sys --target=x86_64-windows-gnu %S/lib_fs_empty_path_links_run.k -o %t/l.exe --cache-dir %t/c

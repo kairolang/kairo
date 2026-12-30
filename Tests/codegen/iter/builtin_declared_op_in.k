@@ -28,8 +28,8 @@ fn main() -> i32 {
 // RUN: { %kairo %s --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
 // CXX-NOT: Internal Compiler Error
 // CXX: v.__kairo_iter( ::__kairo_each<const signed int *> {
-// CXX: (& __kairo_seq{{[0-9]+}}))).__kairo_iter( ::__kairo_each<char32_t> {
-// CXX: (& s))).__kairo_iter( ::__kairo_each<char32_t> {
+// CXX: (__builtin_addressof(__kairo_seq{{[0-9]+}})))).__kairo_iter( ::__kairo_each<char32_t> {
+// CXX: (__builtin_addressof(s)))).__kairo_iter( ::__kairo_each<char32_t> {
 
 // REQUIRES: clang
 // RUN: rm -rf %t.d

@@ -53,12 +53,12 @@ import AST::Node::Types::{
     FixedArrayType,
     FunctionPointerType,
     PointerType,
-    TypeExpr,
 }
 import AST::OperatorFacts::OperatorFacts
 import Codegen::Interface::InterfaceEmitter::InterfaceEmitter
 import Codegen::Interface::Records
 import Codegen::Plan::EmitPlan::{
+    EmitPlan,
     ExtScope,
     PlanEntry,
     PlanMode,
@@ -982,17 +982,11 @@ extend InterfaceEmitter {
     priv fn _instantiation(self, e: *PlanEntry) {
         var *d?  = e->decl
         var *ie? = e->inst
-        // An instance over a value C++ computes (`Buf<twice(1)>`, Compiler/Spec/Eval.md
-        // 0.2) may be the very specialization another spelling names
-        // (`Buf<2>`), and C++ rejects two explicit instantiations of one: no
-        // line; it is instantiated implicitly where used (its bodies are
-        // visible, as every template's are).
-        for var i: usize = 0; i < unwrap!(ie)->args.size(); ++i {
-            var *v? = dyn_cast<TypeExpr>(unwrap!(ie)->args[i])
-            if v != &null && v->is_computed() {
-                self._dm_instance_assert(d, ie)
-                return
-            }
+        // no line for one: it is instantiated implicitly where used (its
+        // bodies are visible, as every template's are)
+        if EmitPlan::over_computed_value(unwrap!(ie)) {
+            self._dm_instance_assert(d, ie)
+            return
         }
 
         // A record under a `<T: type>` parameter is C++-checked per instance:
@@ -1343,8 +1337,9 @@ extend InterfaceEmitter {
             return
         }
 
-        var byt = builtin_info(BuiltinKind::U8)->cxx.copy()
-        var tag = LowerTargets::fmt_name_tag()
+        var byt  = builtin_info(BuiltinKind::U8)->cxx.copy()
+        var *sd? = dyn_cast_if_present<Declarations::StructDecl>(d)
+        var tag = LowerTargets::fmt_name_tag(sd != &null && sd->tuple_arity > 0)
         var nst = LowerTargets::fmt_name_str()
         self._fmt_name_decl(
             d,
@@ -1352,6 +1347,11 @@ extend InterfaceEmitter {
         )
 
         for var i: usize = 0; i < ie->fmt_types.size(); ++i {
+            // a type private to its class has no name here: it goes without
+            if !self._spell->type_vis_nameable(ie->fmt_types[i]) {
+                continue
+            }
+
             var *nm = ie->fmt_names.get(i)
             var txt = nst.copy() + "<"
             for var j: usize = 0; j < nm->size(); ++j {
@@ -1365,7 +1365,7 @@ extend InterfaceEmitter {
             txt += ">"
             self._fmt_name_decl(
                 d,
-                txt.copy() + " " + LowerTargets::fmt_name() + "(" + tag + "<" + self._spell->_type(
+                txt.copy() + " " + LowerTargets::fmt_name() + "(" + tag + "<" + self._spell->value_specifier(
                     ie->fmt_types[i],
                 ) + ">*, " + txt + "*);",
             )

@@ -22,7 +22,7 @@
 // --- lit wiring -----------------------------------------------------------
 // REQUIRES: shell, sysroot-loongarch64-uefi
 // RUN: rm -rf %t.sys %t.efi %t.a.efi
-// RUN: python3 %S/../../../Scripts/sys_gen.py gen --out %t.sys
+// RUN: python3 %S/../../../Scripts/gen.py sys gen --out %t.sys
 // RUN: %kairo --sys-dir %t.sys %S/../legacy/inputs/threads_smp_crash.k %S/inputs/threads_la_core.c --target=loongarch64-unknown-uefi -o %t.efi
 // RUN: %if uefi-run-loongarch64 %{ %uefi_run loongarch64 %t.efi '--qemu=-smp 4' --until "end" --timeout 90 | %FileCheck %s %}
 // RUN: %kairo --sys-dir %t.sys %S/../legacy/inputs/threads_smp_program.k %S/inputs/threads_la_core.c -DABORT --target=loongarch64-unknown-uefi -o %t.a.efi

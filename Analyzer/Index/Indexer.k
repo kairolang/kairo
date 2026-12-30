@@ -835,6 +835,7 @@ pub class IndexWalker derives RecursiveASTVisitor<IndexWalker> {
             }
         }
 
+        self.default_hint_(d)
         self.bases_of_(d)
         return true
     }

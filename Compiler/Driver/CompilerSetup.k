@@ -53,7 +53,10 @@ import Config::Diagnostic::{
     ErrorFormat,
     renders_through_basic,
 }
-import Config::Frontend::FrontendActionKind
+import Config::Frontend::{
+    FrontendActionKind,
+    PrintUnsafe,
+}
 import Config::LibraryRoots::library_roots
 import Config::ResourceLayout::ResourceLayout
 import Config::Target::{
@@ -637,8 +640,9 @@ extend CompilerInstance {
 
     /// A command-line input is Kairo code: a `.k` file, or an object or
     /// archive carrying the ABI note. Read off the invocation, so it can be
-    /// asked before the inputs are planned (_check_supported_target).
-    prot fn _inputs_name_kairo(self) -> bool {
+    /// asked before the inputs are planned (_check_supported_target). Without
+    /// `objects`, a `.k` file alone
+    prot fn _inputs_name_kairo(self, objects: bool = true) -> bool {
         var *inv = self.invocation()
         for var i: usize = 0; i < inv->input_files.size(); ++i {
             var k = classify_input(inv->input_files[i], inv->input_lang(i))
@@ -646,7 +650,7 @@ extend CompilerInstance {
                 return true
             }
 
-            if k.cls == InputClass::LinkInput && self._facts(k.path).note {
+            if objects && k.cls == InputClass::LinkInput && self._facts(k.path).note {
                 return true
             }
         }
@@ -713,6 +717,24 @@ extend CompilerInstance {
 
         self.invocation()->linker.no_crt          = true
         self.invocation()->linker.no_default_libs = true
+        // lld's own layout starts at 4 MiB, and the library names its statics
+        // with 16-bit addresses, so a program that names no layout takes the
+        // flat one (the words of --pkg-config, not read yet, can name one).
+        // All of the library is more code than the 64 KiB segment holds, so
+        // what the program does not use goes at every -O level. A link of
+        // objects alone is laid out as the command line says, so -c leaves the
+        // sections of its object as a script for them expects
+        var *lk = &self.invocation()->linker
+        lk->flat16 = self._x86_code16()
+            && !lk->compile_only
+            && !self.invocation()->pp.no_builtins
+            && self._inputs_name_kairo(false)
+            && (lk->image == "flat"
+                || !lk->names_layout() && self.invocation()->target.pkg_config.is_empty())
+        if lk->flat16 && lk->f_gc_sections == -1 {
+            lk->f_gc_sections = 1
+        }
+
         // Linked at a fixed address, with no loader to relocate it.
         var *tg = &self.invocation()->target
         if tg->pic_level == 0 && self.invocation()->codegen.f_pic == -1 {
@@ -844,6 +866,8 @@ extend CompilerInstance {
             self.invocation()->diag,
             ClangSpelling::CC1,
         )
+
+        bcfg.error_limit = self.invocation()->diag.max_errors as u32
 
         // The target flags clang has a spelling for. Parsed into the
         // invocation long before this; until they are copied here they reach
@@ -999,6 +1023,7 @@ extend CompilerInstance {
         // ClangBackend::_startup_locked), which is the honest answer.
         bcfg.sysroot      = tgt->sysroot.copy()
         bcfg.resource_dir = tgt->resource_dir.copy()
+        bcfg.library_dirs = ResourceLayout::library_dirs(self.invocation())
         self._sysroot_header_roots(&bcfg)
         // The host's system headers. Default ("floor"): after every sysroot
         // root, as -idirafter, so <stdio.h> is always the floor's and only a
@@ -1184,7 +1209,7 @@ extend CompilerInstance {
 
     /// The highest-versioned directory under `base` holding the clang
     /// builtin headers (<ver>/include/stddef.h); "" for none. Highest, the
-    /// rule lit.cfg.py and Scripts/stage_tree.py use, so a stale old version
+    /// rule lit.cfg.py and Scripts/llvm/stage.py use, so a stale old version
     /// left beside the current one is never picked. Versions compare as
     /// numbers: longer first, then by spelling ("22" over "9").
     priv static fn _pick_resource_dir(const base: string) -> string {
@@ -1212,7 +1237,7 @@ extend CompilerInstance {
     /// Fills --resource-dir and each library's directory (--builtins-dir,
     /// --std-dir and the other flags of Config/LibraryRoots.k) that were not
     /// given from the toolchain layout beside this binary, so a staged tree
-    /// (Scripts/stage_tree.py) runs with no flags:
+    /// (Scripts/llvm.py stage) runs with no flags:
     ///
     ///   --resource-dir   <prefix>/lib/clang/<ver>
     ///   --builtins-dir   <prefix>/lib/builtin
@@ -1534,6 +1559,22 @@ extend CompilerInstance {
         self._diag->report(
             DiagID::U033N,
             f"{mode} builds no vector code and saves no vector state, so no variant above the baseline can run; drop --cpu-dispatch=runtime, or use --cpu-dispatch=static",
+        ).emit()
+        return false
+    }
+
+    /// --print-unsafe lists what the checks settled; a run that stops before
+    /// Sema would leave the list out without a word
+    priv fn _check_print_unsafe(self) -> bool {
+        var *fe = &self.invocation()->frontend
+        if fe->print_unsafe == PrintUnsafe::Off || !fe->stops_at_parse() {
+            return true
+        }
+
+        var stop = if (fe->is_syntax_only()) => ("--syntax-only") else => "--preprocess"
+        self._diag->report(
+            DiagID::U001E,
+            f"--print-unsafe and {stop} cannot be combined: the list needs the type check, and {stop} stops before it",
         ).emit()
         return false
     }
@@ -2027,32 +2068,12 @@ extend CompilerInstance {
         }
     }
 
-    /// Maps invocation fields to live subsystem setters. Called once after
-    /// the invocation is built. Fields whose subsystem does not yet exist are
-    /// silently accepted, and stored in the invocation for future use.
-    priv fn _apply_invocation(self) {
+    /// The diagnostic options onto the engine, its consumers and the logger.
+    /// Reads the invocation and changes nothing in it, so a session under
+    /// options that are applied already takes this part alone
+    priv fn _apply_diag_options(self) {
         var *d  = &self.invocation()->diag
         var *fe = &self.invocation()->frontend
-
-        // Only the formats a consumer exists for. msvc has no
-        // consumer, so it is refused rather than rendered as pretty.
-        if !d->format_known {
-            if d->format == "msvc" {
-                self._diag->report(
-                    DiagID::U021E,
-                    "error format 'msvc' is not implemented",
-                ).emit()
-            } else {
-                self._diag->report(
-                    DiagID::U021E,
-                    f"unknown error format '{d->format}' (expected pretty, basic or json)",
-                ).emit()
-            }
-
-            self.invocation()->ok = false
-            return
-        }
-
         if renders_through_basic(d->error_format) {
             self._diag->remove_consumer(self._pretty)
 
@@ -2090,8 +2111,11 @@ extend CompilerInstance {
         // `-A X -W X` leaves X enabled.
         // Defaults, before the user's lists replace them. C170: a call to a
         // pure virtual member from a constructor or destructor is undefined
-        // behavior, so it is an error unless `-A C170W` allows it.
+        // behavior, so it is an error unless `-A C170W` allows it. SC520: a
+        // line that reads as the rest of the line above is a statement of its
+        // own, and the value above lacks it. `-W` makes either a warning
         self._set_code_policy("C170W", DiagAction::Promote)
+        self._set_code_policy("SC520W", DiagAction::Promote)
 
         for c in d->allow_list {
             self._set_code_policy(c, DiagAction::Silence)
@@ -2103,10 +2127,16 @@ extend CompilerInstance {
 
         for c in d->deny_list {
             self._set_code_policy(c, DiagAction::Promote)
+            for g in FlagTranslator::group_codes(c) {
+                self._set_code_policy(g, DiagAction::Promote)
+            }
         }
 
         for c in d->forbid_list {
             self._set_code_policy(c, DiagAction::Forbid)
+            for g in FlagTranslator::group_codes(c) {
+                self._set_code_policy(g, DiagAction::Forbid)
+            }
         }
 
         // --quiet: nothing but errors. Warnings, notes and remarks are dropped
@@ -2130,6 +2160,34 @@ extend CompilerInstance {
                 kairo::Logger::set_stream_level(kairo::Logger::Level::Info)
             }
         }
+    }
+
+    /// Maps invocation fields to live subsystem setters. Called once after
+    /// the invocation is built. Fields whose subsystem does not yet exist are
+    /// silently accepted, and stored in the invocation for future use
+    priv fn _apply_invocation(self) {
+        var *d = &self.invocation()->diag
+
+        // Only the formats a consumer exists for. msvc has no
+        // consumer, so it is refused rather than rendered as pretty
+        if !d->format_known {
+            if d->format == "msvc" {
+                self._diag->report(
+                    DiagID::U021E,
+                    "error format 'msvc' is not implemented",
+                ).emit()
+            } else {
+                self._diag->report(
+                    DiagID::U021E,
+                    f"unknown error format '{d->format}' (expected pretty, basic or json)",
+                ).emit()
+            }
+
+            self.invocation()->ok = false
+            return
+        }
+
+        self._apply_diag_options()
 
         // First: every later reader of --target (the sysroot lookups, ksys,
         // the cc1 and driver triples, the env macro, the link) sees one
@@ -2146,7 +2204,8 @@ extend CompilerInstance {
         var sysroot_given = !self.invocation()->target.sysroot.is_empty()
         if !self._check_host_flags()
             || !self._check_library_flags()
-            || !self._check_dispatch_flags() {
+            || !self._check_dispatch_flags()
+            || !self._check_print_unsafe() {
             self.invocation()->ok = false
             return
         }

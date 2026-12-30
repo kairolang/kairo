@@ -96,10 +96,10 @@ import Location::SourceManager::SourceManager
 import Location::SourceRange::SourceRange
 import Macro::Sentinel::MacroSentinel
 import Memory::ArenaList::ArenaList
-import Native::ObjCache::objcache_hash128_bytes
 import Preprocessor::PreprocessorSymbolTable::PreprocessorSymbolTable
 import Support::FileIO::Path::Path
 import Support::NullAddr::unset_ptr
+import Support::SourceHash::hash_source
 import Token::Token::Token
 import Token::TokenBuffer::TokenBuffer
 import Token::TokenCacheManager::TokenCacheManager
@@ -569,18 +569,9 @@ pub class ASTArchive {
         return out
     }
 
-    priv fn _file_hash(self, f: u32) -> string {
-        var buf? = unwrap!(self.sm)->get_buffer(f)
-        if buf != null && buf.is_valid() {
-            return objcache_hash128_bytes(buf.data(), buf.size())
-        }
-
-        return ""
-    }
-
     /// Hash of this archive's own source file: the header's content hash.
     pub fn source_hash(self) -> string {
-        return self._file_hash(self.fid)
+        return hash_source(unwrap!(self.sm), self.fid)
     }
 
     /// Index of fid `f` in the file table (0 is this file), adding it on
@@ -599,8 +590,8 @@ pub class ASTArchive {
         e.name = self._module_name(f)
         e.base = Path::filename_of(unwrap!(self.sm)->get_filename(f))
         e.size = unwrap!(self.sm)->get_file_size(f) as u64
-        e.hash = self._file_hash(f)
-        e.fid  = f
+        e.hash = hash_source(unwrap!(self.sm), f)
+        e.fid = f
 
         var idx = self.files.size() as u32
         self.files.push(e)
@@ -637,7 +628,7 @@ pub class ASTArchive {
                 continue
             }
 
-            if self._file_hash(cand) != self.files[idx as usize].hash {
+            if hash_source(unwrap!(self.sm), cand) != self.files[idx as usize].hash {
                 continue
             }
 

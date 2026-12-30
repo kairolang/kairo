@@ -1,4 +1,4 @@
-// build_llvm.py's macOS staging never writes into the tree of the compiler in use
+// llvm.py host's macOS staging never writes into the tree of the compiler in use
 // (--kairo): refuse_seed_tree refuses that tree and accepts any other.
 
 // --- lit wiring -----------------------------------------------------------

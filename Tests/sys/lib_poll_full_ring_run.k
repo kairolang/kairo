@@ -26,8 +26,8 @@ eval READS: usize = 1000
 fn start_sh(script: string) unsafe -> i32 {
     const sc = script.c_str()
     var argv: [unsafe *c_char; 4]
-    argv[0] = unwrap!("sh".try_c_str()) as unsafe *c_char
-    argv[1] = unwrap!("-c".try_c_str()) as unsafe *c_char
+    argv[0] = unsafe ("sh".c_ptr() as unsafe *const c_char as unsafe *c_char)
+    argv[1] = unsafe ("-c".c_ptr() as unsafe *const c_char as unsafe *c_char)
     argv[2] = sc.c_ptr() as unsafe *const c_char as unsafe *c_char
     argv[3] = &null
     var pid: posix_types::PidT = 0
@@ -142,7 +142,7 @@ fn main() -> i32 {
 // ring has no room for: `timeout` ends that run.
 // REQUIRES: shell, host-linux
 // RUN: rm -rf %t.sys %t.exe %t.epoll.exe
-// RUN: python3 %S/../../Scripts/sys_gen.py gen --out %t.sys
+// RUN: python3 %S/../../Scripts/gen.py sys gen --out %t.sys
 // RUN: %kairo --sys-dir %t.sys -DKAIRO_SYS_TEST %s -o %t.exe
 // RUN: timeout 60 %t.exe | %FileCheck --check-prefix=ANY %s
 // RUN: %kairo --sys-dir %t.sys -DKAIRO_SYS_TEST -DPOLL_EPOLL %s -o %t.epoll.exe

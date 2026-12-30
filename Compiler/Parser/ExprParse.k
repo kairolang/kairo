@@ -36,6 +36,7 @@ import AST::Context::DisambigTable::{
 import AST::Context::GlobalDisambigTable::GlobalDisambigTable
 import AST::Context::TranslationUnit::TranslationUnit
 import AST::ExprFacts::{
+    callee_name,
     construction_of,
     typeof_side,
 }
@@ -2073,6 +2074,7 @@ pub class <T: type> ExprParse {
         /// # keyword prefix: unsafe
         if self.dyn()->check(TokenKind::KwUnsafe) {
             var kw_range = cur_range
+            var at       = self.dyn()->spelled_range(self.dyn()->current_ptr())
             // `unsafe { e }` holds one expression: the expression form is
             // `unsafe (e)`, and the braces would read as a one-element set.
             var brace_assigns = false
@@ -2087,13 +2089,14 @@ pub class <T: type> ExprParse {
                     Self::BraceArm::UnsafeOperand,
                 )
 
-                var *braced = Expressions::UnsafeExpr::create(
+                var braced: *Expressions::UnsafeExpr = Expressions::UnsafeExpr::create(
                     self.dyn()->ctx,
                     kw_range | inner->range,
                     inner,
                 )
 
                 braced->grouped = true
+                self.dyn()->note_unsafe(unsafe (braced as usize), kw_range, at)
                 return braced
             }
 
@@ -2111,7 +2114,7 @@ pub class <T: type> ExprParse {
                 )
             }
 
-            var *ue = Expressions::UnsafeExpr::create(
+            var ue: *Expressions::UnsafeExpr = Expressions::UnsafeExpr::create(
                 self.dyn()->ctx,
                 kw_range | operand->range,
                 unwrap!(operand),
@@ -2120,6 +2123,7 @@ pub class <T: type> ExprParse {
             // parens leave no node and no range: a `)` after the operand's
             // end is the one that closed `unsafe (e)`
             ue->grouped = self.dyn()->prev().range.end.raw() != operand->range.end.raw()
+            self.dyn()->note_unsafe(unsafe (ue as usize), kw_range, at)
             return ue
         }
 
@@ -3497,6 +3501,7 @@ pub class <T: type> ExprParse {
     /// precondition: current token is `(`
     priv inline fn _parse_call_expr(self, callee: *Expr) -> *Expr {
         var lparen_range = self.dyn()->current_ptr()->range
+        var lparen_at    = self.dyn()->spelled_range(self.dyn()->current_ptr())
         self.dyn()->advance(T::SkipNL::After) // consume `(`
 
         var args: llvm::SmallVector<*Expr, 8>
@@ -3513,6 +3518,7 @@ pub class <T: type> ExprParse {
             )
 
             // args stays empty
+            self._note_unnamed_call(ce, lparen_at)
             return ce
         }
 
@@ -3547,7 +3553,17 @@ pub class <T: type> ExprParse {
         )
 
         ce->args.from_buf(args.data(), args.size(), self.dyn()->ctx)
+        self._note_unnamed_call(ce, lparen_at)
         return ce
+    }
+
+    /// `make()(2)` starts where `make()` does, and `make().op+(x)` too: the
+    /// outer call's place is its `(`, or --print-unsafe would list the two as
+    /// one
+    priv fn _note_unnamed_call(self, ce: *Expressions::CallExpr, lparen_at: SourceRange) {
+        if callee_name(ce->callee) == &null {
+            self.dyn()->note_unsafe(unsafe (ce as usize), ce->range, lparen_at)
+        }
     }
 
     /// parses comma-separated call arguments.

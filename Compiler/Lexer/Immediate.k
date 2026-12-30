@@ -2038,6 +2038,30 @@ pub fn next_string_segment(tbl: *ImmediateTable?,
     return tbl->get<Immediate::StringData>(seg->next)
 }
 
+/// appends the tokens in the f-string holes of the string literal `lit` to
+/// `out`, in order: every segment of its chain, and the holes of a string
+/// inside a hole after that string's own token.
+///
+/// ### Parameters
+/// - `tbl`: the table that holds `lit`'s chain (see next_string_segment)
+pub fn string_hole_tokens(tbl: *ImmediateTable, lit: Token, out: *[Token]) {
+    var unsafe *seg = tbl->get<Immediate::StringData>(lit.imm)
+    while seg != &null {
+        for var h: usize = 0; h < seg->exprs.size(); ++h {
+            var *hole = seg->exprs[h].0
+            for var i: usize = 0; !is_null_addr(hole) && i < hole->size(); ++i {
+                var t = *hole->get(i)
+                out->push(t)
+                if t.kind == TokenKind::LitString {
+                    string_hole_tokens(tbl, t, out)
+                }
+            }
+        }
+
+        seg = next_string_segment(tbl, seg)
+    }
+}
+
 /// appends the decoded bytes of the string literal whose first
 /// segment is `head` to `out`: every segment of the chain, in
 /// order.

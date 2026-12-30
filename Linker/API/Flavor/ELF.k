@@ -47,10 +47,12 @@ import API::Text::LinkText
 import API::Toolchain::Toolchain
 
 pub class ELFArgs {
-    /// --image: the generated linker script (ImageScript), written to a
-    /// temp file the link removes (LinkJob::temp_files). The kinds that are
-    /// a raw binary link to job.flat_elf, set where `-o` is written.
-    priv static fn _image(@inout job:  LinkJob,
+    /// The generated linker script (ImageScript) of `kind`, written to a temp
+    /// file the link removes (LinkJob::temp_files): the --image given, or
+    /// "flat" for the ELF of 16-bit code (LinkerOptions::flat16). An --image
+    /// that is a raw binary links to job.flat_elf, set where `-o` is written
+    priv static fn _image(const kind:  string,
+                          @inout job:  LinkJob,
                           const tc:    Toolchain,
                           @inout argv: [string],
                           @inout msgs: [LinkMessage]) {
@@ -67,7 +69,7 @@ pub class ELFArgs {
         }
 
         var text = ImageScript::text(
-            o->image,
+            kind,
             tc.arch,
             tc.env == "code16",
             o->entry,
@@ -81,7 +83,7 @@ pub class ELFArgs {
             return
         }
 
-        var path = LinkFS::temp_file("kairo-image", "ld")
+        var path = LinkFS::temp_file("kairo-image", "ld", job.output)
         if path.is_empty() || !LinkFS::write(path, text) {
             msgs.push(
                 LinkDiag::make(
@@ -99,11 +101,11 @@ pub class ELFArgs {
         // FlatImage cuts the file by PT_LOAD: without -n, lld puts the ELF
         // and program headers in the first one when the base is not page
         // aligned, and they would open the image.
-        if ImageScript::is_binary(o->image) {
+        if ImageScript::is_binary(kind) {
             argv.push("--nmagic")
         }
 
-        if ImageScript::split_code(o->image, tc.env == "code16") {
+        if ImageScript::split_code(kind, tc.env == "code16") {
             argv.push("--no-check-sections")
         }
     }
@@ -151,7 +153,7 @@ pub class ELFArgs {
                            @inout job:  LinkJob,
                            @inout argv: [string],
                            @inout msgs: [LinkMessage]) {
-        var path = LinkFS::temp_file("kairo-tls", "ld")
+        var path = LinkFS::temp_file("kairo-tls", "ld", job.output)
         if path.is_empty() || !LinkFS::write(path, text) {
             msgs.push(
                 LinkDiag::make(
@@ -195,6 +197,9 @@ pub class ELFArgs {
         }
 
         var shared = o->shared
+        // The --image whose script lays the output out. 16-bit code with the
+        // library takes the flat one with no --image too, and stays an ELF
+        var image = if (o->flat16) => ("flat") else => o->image.copy()
         // An executable that takes no start code, no C library and no shared
         // object has nothing for a loader to load, so it names none: static,
         // whatever the root's manifest says or whether it has one.
@@ -278,13 +283,7 @@ pub class ELFArgs {
             }
         }
 
-        // Thin LTO's compiled modules, and a bitcode archive's, are reused
-        // across links. Capped so the cache cannot grow without bound; lld
-        // prunes it.
-        if !job.lto_cache_dir.is_empty() {
-            argv.push(f"--thinlto-cache-dir={job.lto_cache_dir}")
-            argv.push("--thinlto-cache-policy=cache_size_bytes=4g")
-        }
+        LldWords::lto_cache(job.lto_cache_dir, false, &argv)
 
         if !tc.emulation.is_empty() {
             argv.push("-m")
@@ -317,7 +316,7 @@ pub class ELFArgs {
 
         // An image has no place for the note: a raw binary has no notes,
         // and a Multiboot2 header must stay in the file's first bytes.
-        if o->image.is_empty() {
+        if image.is_empty() {
             argv.push(f"--build-id={bid}")
         }
 
@@ -328,7 +327,7 @@ pub class ELFArgs {
         // Nothing applies RELRO to an image, and lld lays a relro section the
         // --image script does not name (.fini_array, .got) beside the
         // thread-local ones, where it takes their PT_TLS program header.
-        var relro = if (o->image.is_empty()) => (o->f_relro) else => 0
+        var relro = if (image.is_empty()) => (o->f_relro) else => 0
         if relro == 1 {
             argv.push("-z")
             argv.push("relro")
@@ -347,7 +346,7 @@ pub class ELFArgs {
         // no loader. The user's `-z lazy` comes later on the line, and lld
         // takes the last.
         var lazy_loader = (shared || dyn_exe)
-            && o->image.is_empty()
+            && image.is_empty()
             && (tc.libc == "glibc" || tc.libc == "bsd")
         if o->now || lazy_loader {
             argv.push("-z")
@@ -365,7 +364,7 @@ pub class ELFArgs {
         // default thread stack from every DSO it maps. An image's stack is
         // its linker script's.
         var stack = o->stack_link_size(job.target)
-        if stack > 0 && o->image.is_empty() {
+        if stack > 0 && image.is_empty() {
             argv.push("-z")
             argv.push(f"stack-size={stack}")
         }
@@ -508,6 +507,10 @@ pub class ELFArgs {
 
         if o->f_gc_sections == 1 {
             argv.push("--gc-sections")
+            // the program reads the panic sites between the section's
+            // __start_ and __stop_ symbols, which lld takes for no use of it
+            argv.push("-z")
+            argv.push("nostart-stop-gc")
         }
 
         if o->f_gc_sections == 0 {
@@ -538,8 +541,8 @@ pub class ELFArgs {
             argv.push(o->linker_script.copy())
         }
 
-        if !o->image.is_empty() {
-            ELFArgs::_image(&job, tc, &argv, &msgs)
+        if !image.is_empty() {
+            ELFArgs::_image(image, &job, tc, &argv, &msgs)
         } else if o->tls_block {
             // an --image holds the block in its own .bss (ImageScript::text)
             ELFArgs::tls_block(&job, &argv, &msgs)
@@ -563,7 +566,7 @@ pub class ELFArgs {
         // calls the entry): -e would win over it, and a loader would jump past
         // the start code.
         var ld_entry = o->ld_entry()
-        if no_crt && !shared && !o->no_entry && !ld_entry.is_empty() && o->image.is_empty() {
+        if no_crt && !shared && !o->no_entry && !ld_entry.is_empty() && image.is_empty() {
             argv.push("-e")
             argv.push(ld_entry)
         }

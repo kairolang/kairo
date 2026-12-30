@@ -56,6 +56,7 @@
 
 #include "clang/AST/ASTConsumer.h"
 #include "clang/AST/ASTContext.h"
+#include "clang/AST/ASTMutationListener.h"
 #include "clang/AST/Decl.h"
 #include "clang/AST/DeclCXX.h"
 #include "clang/AST/DeclGroup.h"
@@ -73,6 +74,8 @@
 #include "llvm/ADT/DenseSet.h"
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/Support/raw_ostream.h"
+
+#include "Native/ClangPlaceUse.hh"
 
 #include <algorithm>
 #include <cstdint>
@@ -143,6 +146,9 @@ public:
     uint64_t unrecorded = 0; ///< clang calls in the stream with no record (count_unrecorded)
     uint64_t adl_clang = 0;  ///< joined calls whose callee clang found by argument-dependent lookup
     uint64_t adl_sema = 0;   ///< of those, calls Sema found that way too
+    /// Places of Kairo code the object holds as a value (Native/ClangPlaceUse.hh)
+    /// at no call the fill named (ask_place): the TU's key may lack them
+    uint64_t unasked_places = 0;
     /// The clang FileIDs of the Kairo files are one contiguous block: its
     /// first hash value and its size.
     uint32_t block_base = 0;
@@ -156,6 +162,8 @@ public:
         alts.clear();
         idents.clear();
         _by_loc.clear();
+        _asks.clear();
+        unasked_places = 0;
         seen = agreed = agreed_inside = unchecked = dependent = by_instance = unrecorded = 0;
         adl_clang = adl_sema = 0;
         block_base = block_n = 0;
@@ -171,15 +179,20 @@ public:
         c.decl_len = decl_len;
         auto put = _by_loc.try_emplace(static_cast<uint64_t>(at), static_cast<uint32_t>(calls.size()));
         if (!put.second) {
-            // Two streams of one parse (the interface PCH's) each place
-            // their tokens in a file's bytes on their own: a location both
-            // gave to a closing token joins neither call.
+            // No two tokens of a parse have one location, across its streams
+            // too (TokenSink::separate). If two calls share one all the same,
+            // it says nothing about either
             calls[put.first->second].state |= 8;
             c.state |= 8;
         }
 
         calls.push_back(c);
     }
+
+    /// The call closed by the token at \p at leaves clang an argument that
+    /// is the call's place, and the fill's key says so
+    void ask_place(uint32_t at) { _asks.insert(static_cast<uint64_t>(at)); }
+    bool asks(uint32_t at) const { return _asks.count(static_cast<uint64_t>(at)) != 0; }
 
     /// Another declaration of the function call \p call was bound to: the
     /// name token of a redeclaration. In call order.
@@ -246,6 +259,7 @@ private:
     /// Keys widened to 64 bits: a raw location may equal a 32-bit DenseMap
     /// sentinel, a zero-extended one never does.
     llvm::DenseMap<uint64_t, uint32_t> _by_loc;
+    llvm::DenseSet<uint64_t> _asks;
 };
 
 namespace sema_agree_detail {
@@ -292,6 +306,7 @@ namespace sema_agree_detail {
 
 /// The walk. One per TU run, placed ahead of clang's CodeGen consumer.
 class SemaAgreeConsumer final : public clang::SemaConsumer,
+                                public clang::ASTMutationListener,
                                 public clang::RecursiveASTVisitor<SemaAgreeConsumer> {
     using RAV = clang::RecursiveASTVisitor<SemaAgreeConsumer>;
     using FilePos = sema_agree_detail::FilePos;
@@ -306,9 +321,10 @@ public:
 
     void InitializeSema(clang::Sema &s) override { _sema = &s; }
     void ForgetSema() override { _sema = nullptr; }
+    clang::ASTMutationListener *GetASTMutationListener() override { return this; }
 
     bool HandleTopLevelDecl(clang::DeclGroupRef dg) override {
-        if (_t->calls.empty() && !_t->count_unrecorded) {
+        if (_idle()) {
             return true;
         }
 
@@ -322,7 +338,7 @@ public:
     /// An inline member's body is complete, and consumed by CodeGen, before
     /// its class reaches HandleTopLevelDecl.
     void HandleInlineFunctionDefinition(clang::FunctionDecl *fd) override {
-        if (_t->calls.empty() && !_t->count_unrecorded) {
+        if (_idle()) {
             return;
         }
 
@@ -331,7 +347,43 @@ public:
         }
     }
 
+    /// A member clang wrote itself reaches no other callback. Its default
+    /// arguments are walked once the TU is whole (HandleTranslationUnit)
+    void CompletedImplicitDefinition(const clang::FunctionDecl *fd) override {
+        if (!_idle()) {
+            _implicit.push_back(fd);
+        }
+    }
+
+    void HandleTranslationUnit(clang::ASTContext &) override {
+        for (const clang::FunctionDecl *fd : _implicit) {
+            if (const auto *cd = llvm::dyn_cast<clang::CXXConstructorDecl>(fd)) {
+                for (const clang::CXXCtorInitializer *i : cd->inits()) {
+                    TraverseStmt(i->getInit());
+                }
+            }
+
+            TraverseStmt(fd->getBody());
+        }
+    }
+
     // RecursiveASTVisitor.
+
+    bool VisitCXXDefaultArgExpr(clang::CXXDefaultArgExpr *e) {
+        _place(e, e->getUsedLocation());
+        return true;
+    }
+
+    bool VisitCXXDefaultInitExpr(clang::CXXDefaultInitExpr *e) {
+        _place(e, e->getUsedLocation());
+        return true;
+    }
+
+    /// Written in the stream itself, at no call's default argument
+    bool VisitSourceLocExpr(clang::SourceLocExpr *e) {
+        _place(e, e->getLocation());
+        return true;
+    }
 
     bool shouldVisitTemplateInstantiations() const { return false; }
     bool shouldVisitImplicitCode() const { return false; }
@@ -352,6 +404,7 @@ public:
     }
 
     bool VisitCallExpr(clang::CallExpr *e) {
+        _asked(e->arguments(), e->getRParenLoc());
         SemaAgreeCall *c = _t->find(e->getRParenLoc().getRawEncoding());
         if (c == nullptr) {
             _unrecorded(e->getRParenLoc());
@@ -392,6 +445,8 @@ public:
             return true;
         }
 
+        _asked(e->arguments(), end);
+
         SemaAgreeCall *c = _t->find(end.getRawEncoding());
         if (c == nullptr) {
             return true;
@@ -405,16 +460,21 @@ public:
     /// `T(x)`: a one-argument construction is a functional cast around the
     /// constructor call, or around the conversion function clang picked.
     bool VisitCXXFunctionalCastExpr(clang::CXXFunctionalCastExpr *e) {
+        clang::Expr *sub = e->getSubExpr();
+        if (sub != nullptr) {
+            sub = sub->IgnoreImplicit();
+        }
+
+        if (auto *ce = llvm::dyn_cast_or_null<clang::CXXConstructExpr>(sub)) {
+            _asked(ce->arguments(), e->getRParenLoc());
+        }
+
         SemaAgreeCall *c = _t->find(e->getRParenLoc().getRawEncoding());
         if (c == nullptr) {
             return true;
         }
 
         _mark_seen(c);
-        clang::Expr *sub = e->getSubExpr();
-        if (sub != nullptr) {
-            sub = sub->IgnoreImplicit();
-        }
 
         if (auto *ce = llvm::dyn_cast_or_null<clang::CXXConstructExpr>(sub)) {
             // One with a paren range of its own is visited as a construct.
@@ -459,6 +519,10 @@ private:
     clang::Sema *_sema = nullptr;
     /// Inline bodies already walked, so their class does not walk them again.
     llvm::DenseSet<const clang::Decl *> _walked;
+    /// The members clang defined itself, in the order it did
+    ::std::vector<const clang::FunctionDecl *> _implicit;
+    /// Default arguments of the calls the fill named (SemaAgreeTable::ask_place)
+    llvm::DenseSet<const clang::Expr *> _named;
     llvm::DenseMap<clang::FileID, const clang::FileEntry *> _files;
     unsigned _searches = 0;
     unsigned _ctor_searches = 0;
@@ -470,6 +534,27 @@ private:
     bool _in_block(clang::FileID fid) const {
         unsigned h = fid.getHashValue();
         return h >= _t->block_base && h - _t->block_base < _t->block_n;
+    }
+
+    /// Nothing to compare: a parse with no Kairo stream in it
+    bool _idle() const { return _t->calls.empty() && !_t->count_unrecorded && _t->block_n == 0; }
+
+    /// \p args belong to the call that the token at \p end closes
+    template <class Range> void _asked(Range args, clang::SourceLocation end) {
+        if (end.isValid() && _t->asks(end.getRawEncoding())) {
+            for (const clang::Expr *a : args) {
+                _named.insert(a);
+            }
+        }
+    }
+
+    /// \p e, which clang filled in at \p at: counted when it puts a place of
+    /// Kairo code into the object and the fill did not say so
+    void _place(const clang::Expr *e, clang::SourceLocation at) {
+        if (_named.count(e) == 0 && asks_place(e)
+            && (at.isInvalid() || _in_block(_sm->getDecomposedExpansionLoc(at).first))) {
+            _t->unasked_places += 1;
+        }
     }
 
     /// Walks \p d when the stream wrote it: a declaration from a header

@@ -44,7 +44,8 @@ fn main() -> i32 {
 // RUN: %kairo %s --print-ir 2>&1 | %FileCheck %s --check-prefix=LIB
 // LIB-DAG: __attribute((const)) {{.*}} first_flag_(
 // LIB-DAG: __attribute((pure)){{.*}} compare_rest_(
-// RUN: %kairo %s %S/inputs/bit_operation_later.k --print-ir 2>&1 | %FileCheck %s --check-prefix=INPUTS --implicit-check-not="error [" --implicit-check-not="((const)) {{.*}} first_flag_(" --implicit-check-not="((pure)){{.*}} compare_rest_("
+// RUN: rm -rf %t.c && mkdir -p %t.c
+// RUN: (cd %t.c && %kairo %s %S/inputs/bit_operation_later.k -c --print-ir 2>&1) | %FileCheck %s --check-prefix=INPUTS --implicit-check-not="error [" --implicit-check-not="((const)) {{.*}} first_flag_(" --implicit-check-not="((pure)){{.*}} compare_rest_("
 // INPUTS: __attribute((const)) {{.*}} drop_first_flag_(
 // INPUTS: {{ }}first_flag_(
 // INPUTS: signed int main(

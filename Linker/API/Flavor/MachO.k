@@ -228,6 +228,8 @@ pub class MachOArgs {
             argv.push(a->copy())
         }
 
+        LldWords::lto_cache(job.lto_cache_dir, true, &argv)
+
         // -O4: lld -O2 and up compacts dyld's bind opcodes; 3 adds nothing.
         if job.opt_max {
             argv.push("-O3")

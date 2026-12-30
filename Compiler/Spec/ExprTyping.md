@@ -1125,6 +1125,10 @@ EXPR-325 The form `as static` refuses the downcasts of cases d and f of EXPR-311
 
 EXPR-326 A static downcast is an error, except in case e of EXPR-311.
 
+EXPR-573 In a generic body, `p as *T` with `T derives B` is allowed only from a type that names `T`, as in a mixin.
+
+EXPR-574 A cast through a constructor whose bounds do not hold for the value is `SC027E`.
+
 EXPR-327 The form `as const` asserts case a of EXPR-311.
 
 EXPR-328 An `op as` with a `requires` clause converts only a source whose arguments meet it. A clause that does not hold is `SC153E`, which names the cast and the bound, with a note at the declaration of the argument.
@@ -1491,7 +1495,7 @@ EXPR-429 A value of any class is `SC245E` at a C `...` tail, because the tail ha
 
 EXPR-430 The error of EXPR-429 gives this advice:
 
-a. For a `CStr`, the program passes `.c_ptr()`.
+a. For a `CString`, the program passes `.c_ptr()`.
 
 b. For a class with one implicit conversion to a pointer, the program writes that conversion, as in `as *const T`.
 
@@ -1653,6 +1657,22 @@ EXPR-475 A candidate stays viable when deduction does not bind an imported templ
 ##### 3.3.2.1 Ranks and tiebreaks
 
 EXPR-476 The rank of a candidate is the worst of the ranks of its arguments.
+
+Among the candidates of the best rank, one candidate can remove another before the tiebreaks. It does so when it takes every argument at least as well as the other, and one argument better (`_args_better`, `_unbeaten` / `TieOrder`, `_winners`).
+
+The comparison of one argument is its rank, then the tiebreaks of reference kind, integer, pointer conversion and float literal. The implicit object is an argument when both candidates are methods of one declaring type, or a method and a free operator. An argument whose rank waits for an instance is not compared.
+
+These candidates never remove another (`_surely_callable`):
+
+a. A deleted candidate.
+b. A candidate that is not imported and that the use site has no access to.
+c. A candidate with an `@inout` parameter whose argument lacks the `&` marker.
+d. A candidate that copies an array.
+e. A candidate that is not imported and whose `requires` clause the use site does not decide.
+
+When every viable candidate is imported, ranks are those of C++ (`CxxRank`): identity and qualification, promotion, conversion, then a user conversion, then ellipsis. The worst of them is taken first. If the C++ ranks leave a tie, the Kairo ranks decide.
+
+At an imported callee an untyped integer literal prefers its own C type. That type is `int`, and `long` for a value past `int`. Where `long` has 32 bits, it is `long long` in place of `long`. A based literal of at least 2^31 and less than 2^32 prefers `unsigned`, unless it is negated.
 
 EXPR-477 Before the compiler ranks candidates, hiding removes base methods (see KS-TYP-0008 1.0-w01 3.1.2).
 

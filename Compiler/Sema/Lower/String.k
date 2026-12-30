@@ -33,7 +33,8 @@
 ///   \par Postcondition
 ///     No StringLiteralExpr typed `string` reaches codegen, and no f-string
 ///     reaches THIS pass: FStringLowering ran first, and one arriving here is
-///     a schedule bug, never data.
+///     a schedule bug, never data. The exception is one the typer refused in
+///     a branch of an `eval if` that compares types: it is reported here.
 ///
 ///   Phase: LOWER, last. A literal is pure until it is a constructor call;
 ///   after SequenceLowering, so no `"hi"` argument is hoisted into a local.
@@ -55,7 +56,10 @@ import AST::LangItems::{
     WellKnownType,
     to_string,
 }
-import AST::Node::Base::Expr
+import AST::Node::Base::{
+    Expr,
+    Stmt,
+}
 import AST::Node::CanonicalNodes::{
     BuiltinKind,
     QUAL_CONST,
@@ -63,8 +67,12 @@ import AST::Node::CanonicalNodes::{
 }
 import AST::Node::Casting::cast
 import AST::Node::Declarations::FunctionDecl
-import AST::Node::Expressions::CastMode
+import AST::Node::Expressions::{
+    BinaryOperatorExpr,
+    CastMode,
+}
 import AST::Node::PrimaryExpressions::StringLiteralExpr
+import AST::Node::Statements::ConditionalStmt
 import AST::Visitor::ASTWriter::ASTWriter
 import Lexer::Immediate::string_chain_bytes
 import Sema::Lower::LowerStep::LowerStep
@@ -73,6 +81,10 @@ import Sema::SemaContext::{
     SemaContext,
     SemaPhase,
 }
+import Sema::Type::TypeTestBranch::{
+    report_refused,
+    type_test_of,
+}
 import Sema::Type::TypeUtil::TypeUtil
 import Support::NullAddr::is_null_addr
 
@@ -80,6 +92,8 @@ pub class StringLowering derives ASTWriter<StringLowering> {
     pub var  sc:    *SemaContext
     priv var tu:    TypeUtil
     priv var synth: LowerSynth
+    /// The type comparison of the innermost `eval if` on one around the walk
+    priv var _test: *BinaryOperatorExpr? = null
 
     fn StringLowering(self, sc: *SemaContext) {
         self.sc    = sc
@@ -99,7 +113,25 @@ pub class StringLowering derives ASTWriter<StringLowering> {
         ASTWriter<StringLowering>::run(self, run_tu)
     }
 
+    fn transform_conditional_stmt(self, n: *ConditionalStmt) -> [*Stmt] {
+        var *outer? = self._test
+        var *t?     = if (n->is_eval) => (type_test_of(n->cond)) else => &null
+        if t != &null {
+            self._test = t
+        }
+
+        var out = ASTWriter<StringLowering>::transform_conditional_stmt(self, n)
+        self._test = outer
+        return out
+    }
+
     fn transform_string_literal_expr(self, n: *StringLiteralExpr) -> *Expr {
+        // Ahead of the holes: one error for a refused f-string inside another
+        if n->is_format() && n->is_poisoned() && self._test != &null {
+            report_refused(self.sc->diag, n, unwrap!(self._test))
+            return n
+        }
+
         var *out = ASTWriter<StringLowering>::transform_string_literal_expr(
             self,
             n,

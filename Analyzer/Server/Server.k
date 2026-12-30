@@ -103,7 +103,7 @@ pub fn server_main(const self_path: string) -> i32 {
 
     s->exe = self_path.copy()
     s->read_debug_knobs_()
-    s->tmp = LinkFS::temp_dir("kals")
+    s->tmp = Path::make_temp_dir("kals")
     if s->tmp.is_empty() {
         io::eprintln("kals: cannot create a scratch directory")
         return 1
@@ -146,8 +146,10 @@ pub class Server {
     pub var exit_code:        i32     = 1
     pub var refresh_tokens:   bool    = false ///< client honours semanticTokens/refresh
     pub var refresh_inlays:   bool    = false
+    pub var refresh_lenses:   bool    = false
     pub var highlight_panics: bool    = false ///< initializationOptions.highlightPanics: send `panics`
     pub var inlay_max:        usize   = 39 ///< initializationOptions.inlayHintMaxLength: 0 is no limit
+    pub var inlay_defaults:   bool    = true ///< initializationOptions.inlayHintDefaultValue
 
     /// Scratch files a finished worker may still have open; removed once no
     /// worker is running.
@@ -729,7 +731,10 @@ pub class Server {
 
         if method.starts_with(M_TEXT_DOCUMENT_PREFIX) {
             if !self.feature(msg, false, false) {
-                self.park(msg)
+                self.park(
+                    msg,
+                    if is_drawn_row(method) => DRAWN_PARK_LIMIT_MS else => PARK_LIMIT_MS,
+                )
             }
 
             return

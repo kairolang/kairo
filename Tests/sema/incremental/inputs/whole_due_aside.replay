@@ -1,0 +1,6 @@
+# Tests/sema/incremental/replay_whole_due_aside.k, over inputs/live in s/.
+step a_stops_naming_it
+replace s/a.k:::return total(Sq{s: 2}) + h.bad():::return h.bad()
+step a_text_tried_while_it_waits
+replace s/a.k:::return h.bad():::return total(Sq{s: 4}) + h.bad()
+aside replace s/b.k:::return total(Sq{s: 3}):::var x = = 1\n    return total(Sq{s: 3})

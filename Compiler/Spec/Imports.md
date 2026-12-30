@@ -422,6 +422,8 @@ A *named import* is a symbol path or an item of a selective import.
 
 IMPORT-86 When both entities arrive through named imports, the import is `R016E`, with one note `R016N` for each candidate.
 
+IMPORT-171 Two named imports that bring different macros under one name are `R016E` at the second import, with a note at the first.
+
 IMPORT-87 When every candidate arrives through a wildcard import or from a header, the imports are well-formed. Each use of the name is `R016E` with the same notes.
 
 IMPORT-88 A target that a named import folds has precedence over a target of another entity that a wildcard folds, whatever the order of the imports.
@@ -440,6 +442,8 @@ IMPORT-93 Modules are not entities for this check, and one entity that arrives t
 EXAMPLE: The import `import foo::MyClass` beside `import foo::*` brings one entity twice.
 
 IMPORT-94 The error is contained: every use of the name is marked where it is looked up, so the signatures of the translation unit still resolve.
+
+IMPORT-172 The form `::*` requires a module. After any other name, such as a type, it is an error. The form `Type::{a, b}` imports members of the type.
 
 IMPORT-95 A collision among entities of headers only is reported at the use (see KS-FFI-0001).
 

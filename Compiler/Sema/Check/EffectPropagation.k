@@ -1798,6 +1798,46 @@ pub fn panic_set_through(tu:  *TypeUtil,
     return PanicKnown::Set
 }
 
+/// What witness `i` of `row` panics with that the requirement it meets does
+/// not allow, into `out`: Set where there is some, Unknown where one of the
+/// two sets is not solved
+pub fn panic_beyond(tu:         *TypeUtil,
+                    row:        *ConformanceRow,
+                    i:          usize,
+                    @inout out: [*Type]) -> PanicKnown {
+    if i >= row->witnesses.size() || i >= row->reqs.size() {
+        return PanicKnown::No
+    }
+
+    var *w? = dyn_cast_if_present<Declarations::FunctionDecl>(row->witnesses[i])
+    var *q? = dyn_cast<Declarations::FunctionDecl>(row->reqs[i])
+    if w == &null || q == &null || w == q {
+        return PanicKnown::No
+    }
+
+    var a: [*Type]
+    var k          = panic_set_of_fn(tu, w, &a)
+    if k != PanicKnown::Set {
+        return k
+    }
+
+    var *through? = if (i < row->sources.size()
+                        && !is_null_addr(row->sources[i])) => (row->sources[i])
+                    else => row->iface
+    var b: [*Type]
+    if panic_set_through(tu, q, through, &b) == PanicKnown::Unknown {
+        return PanicKnown::Unknown
+    }
+
+    for var j: usize = 0; j < a.size(); ++j {
+        if !pset_has(&b, a[j]) {
+            out.push(a[j])
+        }
+    }
+
+    return if (out.size() > 0) => (PanicKnown::Set) else => PanicKnown::No
+}
+
 /// Write `s` as the final set of `f`'s whole redeclaration chain.
 pub fn panic_store_fn(ctx: *ASTContext,
                       f:   *Declarations::FunctionDecl?,

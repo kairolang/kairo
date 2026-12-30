@@ -3403,17 +3403,6 @@ extend string {
         return Slice<const u8>(self.raw(), self.meta >> LEN_SHIFT)
     }
 
-    @deprecated("use c_str, or c_ptr for a literal")
-    @pure pub inline fn try_c_str(const self) -> (unsafe *const __builtin_c_char)? { // null on a view; never allocates
-        if (self.meta & NUL_BIT) == 0 {
-            return null
-        }
-
-        unsafe {
-            return self.raw() as unsafe *const __builtin_c_char
-        }
-    }
-
     // iteration
     pub inline fn chars(const self) -> Chars {
         unsafe {
@@ -3912,11 +3901,6 @@ extend string {
         self.meta = nm
     }
 
-    @deprecated("use push_string")
-    pub inline fn push_str(self, const s: string) {
-        self.push_string(s)
-    }
-
     @hot_path pub inline fn push_string(self, const s: string) { // counts s while copying it if s is a non-ASCII view
         var om = s.meta
         var m  = self.meta
@@ -4183,14 +4167,6 @@ extend string {
         self,
     )
 }
-
-@deprecated("use CString")
-pub type CStr = CString
-
-// Declared here, not beside the enum: the message is a `string`, which
-// base/intrinsics.k does not import.
-@deprecated("use SignalNumber")
-pub type SIGNAL = SignalNumber
 
 /// A string's bytes as a C `const char*`, from `string.c_str()`: borrowed when
 /// the string already ends in NUL, else a copy freed with this value. A

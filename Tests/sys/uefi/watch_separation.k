@@ -71,7 +71,7 @@ eval if defined!(__UEFI__) {
 // --- lit wiring -----------------------------------------------------------
 // REQUIRES: shell, llvm-nm, llvm-objdump, sysroot-x86_64-uefi
 // RUN: rm -rf %t && mkdir -p %t
-// RUN: python3 %S/../../../Scripts/sys_gen.py gen --out %t/sys
+// RUN: python3 %S/../../../Scripts/gen.py sys gen --out %t/sys
 // RUN: %kairo --sys-dir %t/sys %s --target=x86_64-unknown-uefi --save-temps -o %t/fs.efi
 // RUN: find %t/fs.efi.kobj -name '*.o' -exec %nm -C {} + | sort -u | %FileCheck %s
 // RUN: %kairo --sys-dir %t/sys %s --target=i686-unknown-none-elf --image=multiboot2 -o %t/fs.elf

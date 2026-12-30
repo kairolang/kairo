@@ -8,5 +8,5 @@ fn main() -> i32 {
 
 // --- lit wiring -----------------------------------------------------------
 // REQUIRES: shell
-// RUN: python3 %S/../../Scripts/sys_gen.py selftest | %FileCheck %s
+// RUN: python3 %S/../../Scripts/gen.py sys selftest | %FileCheck %s
 // CHECK: sys_gen selftest: ok

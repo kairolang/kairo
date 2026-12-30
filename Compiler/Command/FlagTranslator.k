@@ -56,7 +56,11 @@ import Config::Target::{
     ObjectFormat,
     TargetOptions,
 }
-import Diagnostic::ClangDiagLookup::clang_diag_group
+import Diagnostic::ClangDiagLookup::{
+    clang_diag_group,
+    clang_diag_number,
+}
+import Native::ClangDiag::clang_group_options
 import Support::Ascii::split
 import std::c_char
 
@@ -1741,9 +1745,11 @@ pub class FlagTranslator {
     /// switches by their clang names, and each C-code the user
     /// allowed, enabled, denied or forbade, as its clang warning group.
     /// cc1 and the driver spell these the same.
-    ///   allow  -> -Wno-<grp>   deny/forbid -> -Werror=<grp>
+    ///   allow  -> -Wno-<grp>   deny/forbid -> -Werror=<grp> (cc1: -W<grp>)
     ///   warn   -> -W<grp>
     /// Native (non-C) codes are skipped; the emit layer governs them.
+    /// On kairo's own line a denied code is only turned on: the emit layer makes
+    /// the error, after ClangDiagAdapter has dropped what is not the user's
     pub static fn warnings(const d: DiagnosticOptions, sp: ClangSpelling) -> [string] {
         var out: [string]
         if d.suppress_warnings {
@@ -1794,11 +1800,12 @@ pub class FlagTranslator {
             }
         }
 
+        var deny = if (sp == ClangSpelling::CC1) => ("-W") else => "-Werror="
         for const *c in d.deny_list {
             if _fx_is_clang_code(*c) {
                 var g = clang_diag_group(_fx_code_number(*c))
                 if !g.is_empty() {
-                    out.push(f"-Werror={g}")
+                    out.push(f"{deny}{g}")
                 }
             }
         }
@@ -1807,8 +1814,27 @@ pub class FlagTranslator {
             if _fx_is_clang_code(*c) {
                 var g = clang_diag_group(_fx_code_number(*c))
                 if !g.is_empty() {
-                    out.push(f"-Werror={g}")
+                    out.push(f"{deny}{g}")
                 }
+            }
+        }
+
+        return out
+    }
+
+    /// The codes of the warnings in the clang group a denied or forbidden
+    /// `code` names. A diagnostic has the code of its own group, so C1098
+    /// (unused) alone would match no unused variable (C1120)
+    pub static fn group_codes(const code: string) -> [string] {
+        var out: [string]
+        if !_fx_is_clang_code(code) {
+            return out
+        }
+
+        for *g in clang_group_options(clang_diag_group(_fx_code_number(code))) {
+            var num = clang_diag_number(g->copy())
+            if num != 0 {
+                out.push(f"C{num}")
             }
         }
 
@@ -1846,6 +1872,10 @@ pub class FlagTranslator {
     ///   -ffreestanding itself: it also makes __STDC_HOSTED__ 0, which
     ///   switches the C and C++ library headers a Kairo TU includes to their
     ///   freestanding halves.
+    /// - -f[no-]standalone-debug (and its -flimit-debug-info spelling): whether
+    ///   every unit describes each type it names in full, the default of
+    ///   Apple's targets, or leaves a class to the object that holds its
+    ///   constructor.
     /// - -mmcu: on AVR the probe's -target-cpu is the MCU, and without it
     ///   the driver warns that no microcontroller was named.
     ///
@@ -1864,7 +1894,11 @@ pub class FlagTranslator {
                 || w->starts_with("-fno-sanitize")
                 || w->starts_with("-fopenmp")
                 || w->starts_with("-fno-openmp")
-                || w->starts_with("-fno-builtin") {
+                || w->starts_with("-fno-builtin")
+                || *w == "-fstandalone-debug"
+                || *w == "-fno-standalone-debug"
+                || *w == "-flimit-debug-info"
+                || *w == "-fno-limit-debug-info" {
                 _fx_push(&o, *w)
             }
 
@@ -1876,6 +1910,20 @@ pub class FlagTranslator {
         }
 
         return o
+    }
+
+    /// Whether a word of `words` that reaches the Kairo TUs (tu_driver_words)
+    /// can put the line of a token into an object without -g, as a sanitizer
+    /// does whose checks report their place. Every word not known to hold none
+    /// counts: the relocation model, the -fno- words and -mmcu are known
+    pub static fn tu_words_hold_lines(const words: [string]) -> bool {
+        for const *w in FlagTranslator::tu_driver_words(words, false) {
+            if w->starts_with("-f") && !w->starts_with("-fno-") && !_fx_is_pic_word(*w) {
+                return true
+            }
+        }
+
+        return false
     }
 
     /// ## link words
@@ -2376,6 +2424,18 @@ pub class FlagTranslator {
                     kairo_out.push(f"--W{w}")
                     ++it
                     continue
+                }
+
+                // Undoes the -Werror before it, which clang never sees
+                if w == "no-error" {
+                    var kept: [string]
+                    for *k in kairo_out {
+                        if *k != "--Werror" {
+                            kept.push(k->copy())
+                        }
+                    }
+
+                    kairo_out = kept
                 }
             }
 

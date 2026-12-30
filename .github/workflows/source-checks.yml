@@ -1,32 +1,48 @@
 name: Source checks
 
 # Every submodule path stays a submodule, and no added line names an absolute
-# path into one machine (a home directory or a mount): Scripts/source_checks.py, which
+# path into one machine (a home directory or a mount): Scripts/check.py source, which
 # the pre-commit hook runs on the staged change. Needs no compiler and no
 # secrets, so it runs on every pull request, a fork's too, and on every push.
+# A pull request against main fails here at once: nothing merges into main, which
+# follows the release branch. `edited` covers a change of the base branch
 on:
   push:
     branches-ignore: [main]
   pull_request:
+    types: [opened, synchronize, reopened, edited]
 
 permissions:
   contents: read
 
 jobs:
+  base:
+    name: Goes to a release branch
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    steps:
+      - env:
+          BASE: ${{ github.base_ref }}
+        run: |
+          [ "$BASE" != main ] || {
+            echo "::error::a pull request goes to the release branch in progress (release/<major>.<minor>.x), not to main: press Edit beside its title and pick that branch"
+            exit 1
+          }
+
   check:
     name: Submodules and absolute paths
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
           fetch-depth: 0
 
       - name: Every submodule path is a submodule
-        run: python3 Scripts/source_checks.py submodules --tree HEAD
+        run: python3 Scripts/check.py source submodules --tree HEAD
 
       - name: "No toolchain file gains a `: type` generic parameter"
-        run: python3 Scripts/source_checks.py duck
+        run: python3 Scripts/check.py source duck
 
       - name: No added line names an absolute path into one machine
         env:
@@ -36,4 +52,4 @@ jobs:
           if ! git cat-file -e "${BASE:-0}^{commit}" 2>/dev/null; then
             BASE=$(git merge-base HEAD origin/main)
           fi
-          python3 Scripts/source_checks.py paths --range "$BASE..HEAD"
+          python3 Scripts/check.py source paths --range "$BASE..HEAD"

@@ -2,7 +2,7 @@
 """Boots a disk image under QEMU's SeaBIOS and prints what the BIOS wrote to the screen.
 
     qemu_boot.py <qemu> <disk-out> <part>[@<lba>] ... [--until TEXT] [--timeout S] [--send MARK KEYS]...
-                 [--smp N] [--cpu MODEL]
+                 [--smp N] [--cpu MODEL] [--rtc SPEC]
 
 The disk is the parts laid at their sectors (the first at 0), padded to whole sectors.
 QEMU runs with -nographic, where SeaBIOS copies int 10h output to the serial port, which
@@ -11,7 +11,7 @@ timeout (--timeout, 60 s by default: qemu_limit.py; exit 1). Only what follows S
 "Booting from Hard Disk..." line is printed, with carriage returns dropped.
 
 --send MARK KEYS types on the serial port, which SeaBIOS reads as the keyboard (serial_keys.py).
---smp and --cpu go to QEMU as they are.
+--smp, --cpu and --rtc (base=2027-03-04T05:06:07) go to QEMU as they are.
 """
 
 import os
@@ -52,7 +52,7 @@ def main(argv):
             until = rest.pop(0).encode()
         elif a == "--timeout":
             timeout = float(rest.pop(0))
-        elif a in ("--smp", "--cpu"):
+        elif a in ("--smp", "--cpu", "--rtc"):
             extra += ["-" + a[2:], rest.pop(0)]
         else:
             path, _, lba = a.partition("@")

@@ -39,6 +39,6 @@ pub fn kmain(magic: u32, info: usize) -> i32 {
 // RUN: od -An -tx1 -j4096 -N32 %t.elf | %FileCheck %s --check-prefix=HEADER
 // RUN: %kairo %s %S/inputs/mb64_say.c -DKMAIN --target=x86_64-unknown-none-elf --no-builtins --no-oslib --no-syslib --no-stdlib --no-crt --no-default-libs -fno-exceptions --image=multiboot2 --entry kmain -o %t.k.elf
 // RUN: python3 %S/inputs/qemu_kernel.py %t.k.elf --x86_64 --until "magic" | %FileCheck %s --check-prefix=KMAIN
-// RUN: python3 %S/../../../Scripts/sys_gen.py gen --out %t.sys
+// RUN: python3 %S/../../../Scripts/gen.py sys gen --out %t.sys
 // RUN: %kairo --sys-dir %t.sys %S/inputs/threads_smp_program.k %S/inputs/threads_smp.c -DSPREAD --target=x86_64-unknown-none-elf --image=multiboot2 -o %t.smp
 // RUN: python3 %S/inputs/qemu_kernel.py %t.smp --x86_64 --smp 4 --until "smp: done" | %FileCheck %s --check-prefix=SPREAD

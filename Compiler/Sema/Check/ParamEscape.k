@@ -78,8 +78,10 @@ import AST::DeclFacts::{
 }
 import AST::ExprFacts::{
     CalleeOpt,
+    arg_place,
     callee_decl,
     object_arg,
+    past_expansion,
     strip_parens,
     strip_place,
     value_arms_of,
@@ -326,55 +328,55 @@ pub fn call_param_arg(c: *CallExpr, f: *FunctionDecl, i: usize, receiver: *bool)
 }
 
 /// The argument parameter `i` of `f` gets from call `c`, whose arguments hold
-/// one expansion `xs...`: those before it take the first parameters and those
-/// after it the last ones, whatever the pack's length. A parameter between
-/// them gets an element, which is named by `xs` where that is a `const` type
-/// pack: its elements are the function's own copies. A plain pack refers to
-/// the caller's objects. Null for one of those, and where a named argument, a
-/// default, a pack of `f` or a second expansion leaves the parameter to the
-/// instance. `self` takes an argument as well when the object is `passed` as
-/// one (`Type::m(obj, xs...)`).
+/// an expansion `xs...`: the one arg_place puts there. A parameter that gets an
+/// element is named by `xs` where that is a `const` type pack: its elements are
+/// the function's own copies. A plain pack refers to the caller's objects. Null
+/// for one of those, and where a named argument, a default, a pack of `f` or a
+/// second expansion leaves the parameter to the instance. `self` takes an
+/// argument as well when the object is `passed` as one (`Type::m(obj, xs...)`)
 fn _beside_expansion(c: *CallExpr, f: *FunctionDecl, i: usize, passed: bool) -> *Expr? {
-    var at = usize::MAX
-    for var k: usize = 0; k < c->args.size(); ++k {
-        var *a? = c->args[k]
-        if a == &null || named_call_arg_value(a) != &null {
-            return &null
-        }
-
-        if isa_and_present<PackExpansionExpr>(strip_parens(a)) {
-            if at != usize::MAX {
-                return &null
-            }
-
-            at = k
-        }
-    }
-
-    if at == usize::MAX {
+    if !past_expansion(c->args, c->args.size()) {
         return &null
     }
 
-    var nth:   usize = 0
-    var count: usize = 0
+    var view: [*ParamDecl]
+    var nth                = usize::MAX
+    var open               = false
     for var k: usize = 0; k < f->params.size(); ++k {
         var *p? = f->params[k]
-        if p == &null || p->is_pack || p->has_default || p->default_val != &null {
+        if p == &null {
             return &null
         }
 
         if !p->is_self || passed {
-            nth += (k < i) as usize
-            count += 1
+            if k == i {
+                nth = view.size()
+            }
+
+            open = open || p->is_pack || p->has_default || p->default_val != &null
+            view.push(unwrap!(p))
         }
     }
 
-    if nth < at {
-        return c->args[nth]
+    var at = usize::MAX
+    for var k: usize = 0; k < c->args.size(); ++k {
+        var *a? = c->args[k]
+        if a == &null {
+            return &null
+        }
+
+        if named_call_arg_value(a) != &null {
+            open = true
+        } else if isa_and_present<PackExpansionExpr>(strip_parens(a)) {
+            open = open || at != usize::MAX
+            at   = k
+        } else if nth != usize::MAX && arg_place(c->args, k, f, view) == nth {
+            return a
+        }
     }
 
-    if nth + c->args.size() - at - 1 >= count {
-        return c->args[nth + c->args.size() - count]
+    if open || at == usize::MAX || nth == usize::MAX {
+        return &null
     }
 
     var *xs? = strip_parens(
@@ -651,8 +653,12 @@ pub class ParamEscapes derives RecursiveASTVisitor<ParamEscapes> {
         }
 
         if !self._says_more(f) || f->is_poisoned() || !ParamEscapes::followed(f) {
+            // With no body there is only the signature to read, the same from
+            // every TU: a member of a C++ template's instance, which
+            // _shareable refuses, makes no caller SUM_LOCAL
+            var bare = f->body_block == &null && f->body_expr == &null
             self._container_stores(f, at)
-            self._settle(f, at, shared)
+            self._settle(f, at, shared || bare)
             return at
         }
 

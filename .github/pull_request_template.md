@@ -1,10 +1,9 @@
 ## Summary
 
-One paragraph. What this PR changes and why.
+<!-- What changes and why, one paragraph -->
 
 ## Affected components
 
-<!-- Check all that apply -->
 - [ ] Compiler and tools (kairo, kcc, kld, ksys, kfmt)
 - [ ] Language server (kals)
 - [ ] build.py / build system
@@ -14,21 +13,20 @@ One paragraph. What this PR changes and why.
 
 ## Behavior changes
 
-<!-- Does this change observable behavior of the compiler? -->
 - [ ] No observable behavior change (refactor, internal cleanup)
 - [ ] Adds new behavior (new feature, new diagnostic, new flag)
 - [ ] Changes existing behavior (compatibility note below)
 - [ ] Fixes incorrect behavior (linked issue below)
 
-<!-- If behavior changes, briefly describe the before/after -->
+<!-- Before and after, if behavior changes -->
 
 ## Linked issues
 
-<!-- Use "Fixes #123" or "Refs #123" - leave empty if none -->
+<!-- "Fixes #123" or "Refs #123" -->
 
 ## Testing
 
-<!-- What was tested and how. Compiler PRs without test coverage are unlikely to be merged. -->
+<!-- What was tested and how -->
 
 - [ ] Added or updated tests covering the change
 - [ ] Existing test suite passes locally
@@ -36,7 +34,7 @@ One paragraph. What this PR changes and why.
 
 ## Notes for reviewers
 
-<!-- Anything the reviewer should pay particular attention to: tricky logic, alternatives considered, performance implications, open questions. Leave blank if not applicable. -->
+<!-- Tricky logic, alternatives considered, open questions -->
 
 ## Checklist
 

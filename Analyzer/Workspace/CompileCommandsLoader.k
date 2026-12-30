@@ -43,10 +43,7 @@ import Json::{
     json_none,
 }
 import Support::FileIO::Path::Path
-
-pub fn project_file_name() -> string {
-    return "kairo_compile.json"
-}
+import Support::ProjectFile::project_file_name
 
 pub fn compile_db_name() -> string {
     return "compile_commands.json"

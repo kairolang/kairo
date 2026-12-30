@@ -4,7 +4,7 @@
 // live process as a buffer and the disk keeps the old text, so a refresh
 // that re-read the disk would print the old result. The oracle's clean side
 // applies the edits to the disk and runs a fresh process:
-// Scripts/incr_replay_check.py --overlay, stderr and --dump-interface byte
+// Scripts/fuzz.py replay --overlay, stderr and --dump-interface byte
 // for byte.
 //
 // The full path is in it too (a header edit, a file added and removed): a
@@ -12,7 +12,7 @@
 // file id the disk's text would have and diagnostics come in the same order.
 
 // RUN: rm -rf %t.d && mkdir -p %t.d/p && cp -r %S/inputs/plan %t.d/p/s
-// RUN: python3 %S/../../../Scripts/incr_replay_check.py --kairo %kairo_bin --root %t.d/p --entry s/main.k --flag=-I --flag=s --flag=--threads=2 --flag=--incr-replay-in-place --overlay --script %S/inputs/plan.replay --scratch %t.d/scratch | %FileCheck %s --implicit-check-not=DIFFERS
+// RUN: python3 %S/../../../Scripts/fuzz.py replay --kairo %kairo_bin --root %t.d/p --entry s/main.k --flag=-I --flag=s --flag=--threads=2 --flag=--incr-replay-in-place --overlay --script %S/inputs/plan.replay --scratch %t.d/scratch | %FileCheck %s --implicit-check-not=DIFFERS
 
 // CHECK: step 0 initial: full (the first check) {{.*}} ok
 // CHECK: step 1 body: refresh (3 of 51 files) {{.*}} ok
@@ -25,6 +25,6 @@
 
 // The 44 scenarios of inputs/proj and their reversals the same way.
 // RUN: rm -rf %t.e && mkdir -p %t.e && cp -r %S/inputs/proj %t.e/proj
-// RUN: python3 %S/../../../Scripts/incr_replay_check.py --kairo %kairo_bin --root %t.e/proj --from-scenarios %t.e/proj/scenarios.json --flag=--threads=2 --flag=--incr-replay-in-place --overlay --scratch %t.e/scratch | %FileCheck %s --check-prefix=PROJ --implicit-check-not=DIFFERS
+// RUN: python3 %S/../../../Scripts/fuzz.py replay --kairo %kairo_bin --root %t.e/proj --from-scenarios %t.e/proj/scenarios.json --flag=--threads=2 --flag=--incr-replay-in-place --overlay --scratch %t.e/scratch | %FileCheck %s --check-prefix=PROJ --implicit-check-not=DIFFERS
 // PROJ: step 0 initial: full (the first check) {{.*}} ok
 // PROJ: modes: full {{[0-9]+}}, refresh {{[0-9]+}}; 89 steps

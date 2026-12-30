@@ -281,7 +281,9 @@ extend Speller {
             var n = Speller::memberwise_slots(fs[i])
             for var j: u64 = 0; j < (if (whole[i]) => (1 as u64) else => n); ++j {
                 given += (if (given.size() == 0) => ("") else => ", ") + f"{k + j}"
-                values += ", ::" + LowerTargets::memberwise_slot() + f"<{k + j}, void>(&__kairo_s)"
+                values += ", ::" + LowerTargets::memberwise_slot() + f"<{k + j}, void>(" + LowerTargets::address_of(
+                    "__kairo_s",
+                ) + ")"
             }
 
             var *t? = if (fs[i]->type_ != &null) => (unwrap!(fs[i]->type_)->canonical) else => &null
@@ -340,7 +342,9 @@ extend Speller {
         if a == &null {
             var p = Speller::_part_of(of, *k)
             *k += 1
-            return "static_cast<typename " + p.copy() + "::type>(" + p + "::of(&__kairo_s))"
+            return "static_cast<typename " + p.copy() + "::type>(" + p + "::of(" + LowerTargets::address_of(
+                "__kairo_s",
+            ) + "))"
         }
 
         var s = "{"
@@ -373,7 +377,9 @@ extend Speller {
         if flat || !isa_and_present<FixedArrayType>(inner) {
             var at = if (*from == 0) => (ix.copy()) else => f"{*from} + " + ix
             *from += a->size_bits as u64
-            return "{static_cast<typename " + p + "::type>(" + p + "::of(&__kairo_s, " + at + "))...}"
+            return "{static_cast<typename " + p + "::type>(" + p + "::of(" + LowerTargets::address_of(
+                "__kairo_s",
+            ) + ", " + at + "))...}"
         }
 
         var s = "{"
@@ -496,14 +502,13 @@ extend Speller {
         // An element that is itself an array is viewed as its record
         // (`Slice<__kairo_arr<int, 2>>`), whose pointer a raw `int (*)[2]`
         // does not convert to.
-        var *el? = canon_unqual(fa->element->canonical)
+        var *el?  = canon_unqual(fa->element->canonical)
+        var first = Speller::address_of(fa->element, "(" + storage + ")[0]")
         if isa_and_present<FixedArrayType>(el) {
-            return view.copy() + "(::" + LowerTargets::array_record_ptr() + "(&(" + storage + ")[0]), " + self.array_extent(
-                fa,
-            ) + ")"
+            first = "::" + LowerTargets::array_record_ptr() + "(" + first + ")"
         }
 
-        return view.copy() + "(&(" + storage + ")[0], " + self.array_extent(fa) + ")"
+        return view.copy() + "(" + first + ", " + self.array_extent(fa) + ")"
     }
 
     /// The extent of a complete array `fa`: the number, or for `[T; N]` over
@@ -2098,6 +2103,8 @@ extend Speller {
             s += "static "
         }
 
+        // A constant expression that deduces reaches `f` through this one
+        s += Speller::compile_time_kw(f)
         s += self.declared_return(f, owner)
         s += " "
         if body && qual.size() > 0 {

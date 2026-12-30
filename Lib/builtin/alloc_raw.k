@@ -466,7 +466,7 @@ prot struct ScopeExit {
 // 16-bit code included: Lib/os/include/thread_rt.c sets the thread register
 // of every thread); a target with neither runs one thread.
 //
-// The optimiser reads three facts off scope_top (Compiler/Optimize/
+// The optimizer reads three facts off scope_top (Compiler/Optimize/
 // AllocSplit.k), which every edit here keeps: only the stack's own code stores
 // to it (scope_push, scope_pop, and the retired list going empty with no scope
 // open, which happens only inside an out-of-line call); its address is used

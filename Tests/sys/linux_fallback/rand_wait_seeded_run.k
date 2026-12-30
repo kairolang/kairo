@@ -34,7 +34,7 @@ fn main() -> i32 {
 // --- lit wiring -----------------------------------------------------------
 // REQUIRES: shell, host-linux, strace
 // RUN: rm -rf %t.sys %t.exe %t.trace
-// RUN: python3 %S/../../../Scripts/sys_gen.py gen --out %t.sys
+// RUN: python3 %S/../../../Scripts/gen.py sys gen --out %t.sys
 // RUN: %kairo --sys-dir %t.sys %s -o %t.exe
 // RUN: %strace -f -e trace=getrandom,openat,ppoll,read,close -e inject=getrandom:error=ENOSYS -o %t.trace %t.exe
 // RUN: %FileCheck %s < %t.trace

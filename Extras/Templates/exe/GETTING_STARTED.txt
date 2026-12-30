@@ -11,6 +11,9 @@ A Kairo program with a library beside it, created by `kairo --init`.
                       "3 4 + 2 *" is (3 + 4) * 2
   Makefile            the build, for make (Linux, macOS, the BSDs)
   build.cmd           the same build for Windows, no make needed
+  kairo_compile.json  what the language server (kals) reads: the program and
+                      its -I. `kairo source/main.k -I include --emit-project`
+                      rewrites the entry
   .gitignore          keeps build/ out of git
 
 Build and run

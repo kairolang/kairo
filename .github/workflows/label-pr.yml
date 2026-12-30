@@ -1,7 +1,7 @@
 name: Label pull requests
 
 # area:* labels from the paths a pull request changes (.github/labeler.yml),
-# and one label per area of Tests/areas.toml it touches (Scripts/ci/label_pr.py).
+# and one label per area of Tests/areas.toml it touches (Scripts/ci.py label-pr).
 # pull_request_target, so a fork's pull request is labeled too: safe because
 # nothing from the pull request is checked out or run: actions/labeler reads
 # labeler.yml from the base branch, the checkout below is the base branch, and
@@ -26,7 +26,7 @@ jobs:
         with:
           configuration-path: .github/labeler.yml
           sync-labels: false
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           sparse-checkout: |
             Scripts/
@@ -38,4 +38,4 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
           PR: ${{ github.event.pull_request.number }}
-        run: python3 Scripts/ci/label_pr.py --pr "$PR"
+        run: python3 Scripts/ci.py label-pr --pr "$PR"

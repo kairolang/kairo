@@ -1,0 +1,9 @@
+# Tests/sema/incremental/replay_whole_due.k, over inputs/extension_added in s/:
+# lib.k declares G and does not import ext.k.
+step extension_added_and_its_body
+replace s/ext.k:::pub fn helper(x: i32) -> i32 {\n    return x\n}:::pub fn helper(x: i32) -> i32 {\n    return x\n}\n\nextend G {\n    pub fn half(self) -> i32 { return self.a }\n}
+replace s/ext.k:::return self.a:::return self.a + 0
+step member_body
+replace s/ext.k:::return self.a + 0:::return self.a + 1
+step member_body_fails
+replace s/ext.k:::return self.a + 1:::return self.b

@@ -7,11 +7,7 @@ from pathlib import Path
 
 scripts = Path(sys.argv[1]).resolve()
 sys.path.insert(0, str(scripts))
-import build_mingw_crt_direct  # noqa: E402
-import build_wasi_libc_direct  # noqa: E402
-import mingw_crt_recipe  # noqa: E402
-import ship_sysroot_inputs  # noqa: E402
-import wasi_libc_recipe  # noqa: E402
+from sysroot import inputs, mingw_build, mingw_recipe, wasi_build, wasi_recipe  # noqa: E402
 
 defaults: dict = {}
 
@@ -22,7 +18,7 @@ def stop_at_parse(self, *args, **kw):
 
 
 argparse.ArgumentParser.parse_args = stop_at_parse
-for mod in (ship_sysroot_inputs, mingw_crt_recipe, wasi_libc_recipe, build_mingw_crt_direct, build_wasi_libc_direct):
+for mod in (inputs, mingw_recipe, wasi_recipe, mingw_build, wasi_build):
     defaults.clear()
     try:
         mod.main()

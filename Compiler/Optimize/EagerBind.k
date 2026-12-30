@@ -19,19 +19,24 @@
 ///     entry where a shared library defines the function. A declaration of
 ///     default visibility loses it, since LLVM ignores the mark beside it.
 ///
-///     A function of the builtin library is in every image that calls one: the
-///     library's objects are never a shared object of their own. Its definition
-///     is hidden, so the linker binds each call inside the image, and its
-///     declaration is not marked: a load of the address would be moved out of a
-///     loop, and every call in it would be an indirect one.
+///     A function of the builtin library is in every image that holds Kairo
+///     code: the library's objects are never a shared object of their own. It
+///     is protected, declaration and definition alike: the call is direct, the
+///     linker binds it inside the image, and an image that lacks the function
+///     does not link. The mark would do too, but a load of the address would be
+///     moved out of a loop, and every call in it would be an indirect one.
+///     Protected and not hidden, since a C++ program that has only a shared
+///     library's written header calls the library's copy: the declaration in a
+///     C++ file keeps its visibility and is marked.
 ///
 ///     Mach-O is alike: below macOS 13.0 a stub's first call runs
 ///     dyld_stub_binder, and lld ignores -bind_at_load. There a strong
 ///     definition is known to be in the same image, and on arm64 LLVM
-///     follows the mark only with an option of its own. The option is the
-///     process's, not the bitcode's: PassBridge.hh kairo_macho_got_calls sets
-///     it here, and the link of bitcode gives it to lld (Linker/API/Flavor/
-///     MachO.k).
+///     follows the mark only with an option of its own. It has no protected
+///     symbol: a function of the library is marked as any other. The option is
+///     the process's, not the bitcode's: PassBridge.hh kairo_macho_got_calls
+///     sets it here, and the link of bitcode gives it to lld (Linker/API/
+///     Flavor/MachO.k).
 ///
 ///     Nothing changes where nothing is bound lazily: for musl, whose loader
 ///     resolves every symbol when it loads an image, with no OS, and in x86's
@@ -78,7 +83,8 @@ eval FULL_WORDS: u64 = 12
 /// The pass's run function, the form kairo_register_pass takes: marks every
 /// function of the three conventions that another image may define. True when
 /// the IR changed. ELF and Mach-O: no other format has a lazy entry. Not on
-/// x32, where the backend cannot select a call through the GOT.
+/// x32, where the backend cannot select a call through the GOT. `ctx` is null
+/// for a Kairo file and not null for a C or C++ one
 pub fn eager_bind(m: unsafe *llvm::Module, f: unsafe *llvm::Function, ctx: unsafe *void) -> bool {
     var tt    = llvm::Triple(m->getTargetTriple().str())
     var macho = tt.isOSBinFormatMachO()
@@ -98,6 +104,7 @@ pub fn eager_bind(m: unsafe *llvm::Module, f: unsafe *llvm::Function, ctx: unsaf
         kairo_macho_got_calls()
     }
 
+    var kairo_file = ctx == unsafe &null
     var x86 = tt.getArch() == llvm::Triple::x86_64
     var full:   llvm::SmallVector<unsafe *llvm::Function, 4>
     var fills                                                = false
@@ -117,9 +124,9 @@ pub fn eager_bind(m: unsafe *llvm::Module, f: unsafe *llvm::Function, ctx: unsaf
             changed = true
         }
 
-        if _of_library(fn_) {
-            if !fn_->isDeclarationForLinker() && fn_->hasDefaultVisibility() {
-                fn_->setVisibility(llvm::GlobalValue::HiddenVisibility)
+        if !macho && _of_library(fn_) && (kairo_file || !fn_->isDeclarationForLinker()) {
+            if fn_->hasDefaultVisibility() {
+                fn_->setVisibility(llvm::GlobalValue::ProtectedVisibility)
                 changed = true
             }
 

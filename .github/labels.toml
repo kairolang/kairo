@@ -1,5 +1,5 @@
 # Every label of this repository. labels.yml applies this file on each push
-# that changes it (Scripts/ci/sync_labels.py prints the plan without --apply):
+# that changes it (Scripts/ci.py sync-labels prints the plan without --apply):
 #
 #   - a label here is created, or updated to this name, color and description;
 #   - an alias that still exists is renamed to its label, which keeps it on
@@ -19,7 +19,7 @@
 #
 # [areas] adds one label per area of Tests/areas.toml: named by the area's id,
 # described by its title, all in [areas].color. label-pr.yml puts them on a
-# pull request from the paths it changes (Scripts/ci/label_pr.py), with the
+# pull request from the paths it changes (Scripts/ci.py label-pr), with the
 # same rule CI uses to pick a change's tests.
 
 retired = [

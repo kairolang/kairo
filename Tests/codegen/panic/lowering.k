@@ -123,7 +123,7 @@ fn main() -> i32 {
 // CXX: ::__kairo_raw<{{.*}}Panic<void,{{.*}}>> __kairo_s[[S:[0-9]+]];
 // CXX: = {{.*}}read_file(n);
 // CXX-NEXT: if((!(static_cast<unsigned int>(__kairo_p{{[0-9]+}}.__kairo_tag) == 0))) {
-// CXX-NEXT: new(& __kairo_s[[S]].__kairo_b)::__kairo_rbox<
+// CXX-NEXT: new(__builtin_addressof(__kairo_s[[S]].__kairo_b))::__kairo_rbox<
 // CXX: goto __kairo_catch[[C:[0-9]+]];
 // CXX: __kairo_catch[[C]]:;
 // CXX: __kairo_e[[E:[0-9]+]] = __kairo_s[[S]].__kairo_take();

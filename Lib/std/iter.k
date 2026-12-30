@@ -1692,7 +1692,7 @@ class <I> Drive<Skip<I>> derives SkipDrive<I> { }
 priv class <T, S impl Sink<T>> TakeWhileSink impl Sink<T> {
     var f:       *const (fn(*const T) -> bool)
     var next:    *S
-    var refused: bool = false
+    var refused: bool                          = false
 
     fn TakeWhileSink(self, f: *const (fn(*const T) -> bool), next: *S, refused: bool) {
         self.f       = f
@@ -2027,7 +2027,7 @@ priv class <T> FindSink impl Sink<T> {
 priv class <T> TestSink impl Sink<T> {
     var f:   *const (fn(*const T) -> bool)
     var i:   usize
-    var hit: bool  = false
+    var hit: bool                          = false
 
     fn TestSink(self, f: *const (fn(*const T) -> bool), i: usize, hit: bool) {
         self.f   = f
@@ -2049,7 +2049,7 @@ priv class <T> TestSink impl Sink<T> {
 /// `ok` is cleared by the first item the predicate refuses (`all`).
 priv class <T> AllSink impl Sink<T> {
     var f:  *const (fn(*const T) -> bool)
-    var ok: bool = false
+    var ok: bool                          = false
 
     fn AllSink(self, f: *const (fn(*const T) -> bool), ok: bool) {
         self.f  = f
@@ -2103,7 +2103,7 @@ priv class <T> PartitionSink impl Sink<T> {
 
 priv class <T, K impl Hash> GroupSink impl Sink<T> {
     var key: *const (fn(*const T) -> K)
-    var m: {K: [T]}
+    var m:   {K: [T]}
 
     fn GroupSink(self, key: *const (fn(*const T) -> K), m: {K: [T]}) {
         self.key = key

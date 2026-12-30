@@ -78,11 +78,11 @@ fn main() -> i32 {
 // CXX-LABEL: void then_finally_again() noexcept {
 // CXX: ::__kairo_ul< ::{{.*}}::Res> __k_s_r {
 // CXX: __k_s_r.__end();
-// CXX-NEXT: ( ::new(static_cast<void *>(& __k_s_r.v), ::__kairo_ulp {
+// CXX-NEXT: ( ::new(static_cast<void *>(__builtin_addressof(__k_s_r.v)), ::__kairo_ulp {
 // CXX: ) decltype(__k_s_r.v)( ::{{.*}}::Res(4)), void());
 // CXX-NEXT: __k_s_r.__end();
 // CXX-LABEL: void maybe_ended(bool c) noexcept {
-// CXX: (__k_s_r.__kill(), ::new(static_cast<void *>(& __k_s_r.s.v), ::__kairo_ulp {
+// CXX: (__k_s_r.__kill(), ::new(static_cast<void *>(__builtin_addressof(__k_s_r.s.v)), ::__kairo_ulp {
 
 // REQUIRES: clang
 // RUN: rm -rf %t.d

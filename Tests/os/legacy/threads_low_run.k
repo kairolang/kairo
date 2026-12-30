@@ -9,7 +9,7 @@
 // --- lit wiring -----------------------------------------------------------
 // REQUIRES: qemu-system-x86, shell
 // RUN: rm -rf %t.sys %t.4m %t.64k %t.end %t.stage %t.stage.64k
-// RUN: python3 %S/../../../Scripts/sys_gen.py gen --out %t.sys
+// RUN: python3 %S/../../../Scripts/gen.py sys gen --out %t.sys
 // RUN: sed 's/0x400000/0x10000/' %S/inputs/long_stage.c > %t.stage.c
 // RUN: %kairo %S/inputs/long_stage.c --target=i686-unknown-none-elf --no-builtins --no-oslib --no-syslib --no-stdlib --no-crt --no-default-libs --image=multiboot2 --entry stage_main -o %t.stage
 // RUN: %kairo %t.stage.c --target=i686-unknown-none-elf --no-builtins --no-oslib --no-syslib --no-stdlib --no-crt --no-default-libs --image=multiboot2 --entry stage_main -o %t.stage.64k

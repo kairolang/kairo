@@ -135,11 +135,13 @@ extend MoveCheck {
     /// cannot be the union (disarm_storage_refusal: a fixed-size array,
     /// among others) or whose type is only forward-declared. So does one
     /// WholeAssignScan refuses: assigned in a `finally` body or through
-    /// parentheses.
+    /// parentheses. `= default` asks for the object where it is written, so
+    /// no later assignment can stand in for a default the type lacks
     prot fn _delays_init(self, vd: *VariableDecl) -> bool {
         vd->starts_empty = false
         vd->never_built  = false
         if vd->init != &null
+            || vd->default_init.is_valid()
             || vd->is_poisoned()
             || vd->is_const()
             || vd->type_ == &null

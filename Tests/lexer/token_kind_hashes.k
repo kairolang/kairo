@@ -4,6 +4,6 @@
 // the diagnostic highlighter spell kinds from the table, so a value written
 // wrong is a keyword that lexes as an identifier with nothing else failing.
 //
-// RUN: python3 %S/../../Scripts/check_token_hashes.py %S/../../Compiler/Token/TokenKind.k %S/../../Compiler/Support/EvalHash.k | %FileCheck %s
+// RUN: python3 %S/../../Scripts/check.py token-hashes %S/../../Compiler/Token/TokenKind.k %S/../../Compiler/Support/EvalHash.k | %FileCheck %s
 // CHECK-NOT: error:
 // CHECK: 0 disagreements

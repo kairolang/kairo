@@ -63,10 +63,7 @@ import TextScan::{
     spans,
 }
 import Tuning::*
-import Workspace::CompileCommandsLoader::{
-    Project,
-    project_file_name,
-}
+import Workspace::CompileCommandsLoader::Project
 import std::io
 
 extend Server {
@@ -92,7 +89,7 @@ extend Server {
         var di        = self.docs.index_of_path(path)
         var syn_newer = self.syn_newer(ei, di)
         if (ei != usize::MAX) && self.entries[ei].has_snap {
-            self.quickfixes_(&w, s, path, rs, re, syn_newer)
+            self.quickfixes_(&w, s, path, rs, re, syn_newer, ei)
         }
 
         if syn_newer && self.docs.docs[di].syn.current(self.docs.docs[di].changed_at) {
@@ -100,7 +97,15 @@ extend Server {
             if syn.parse(
                 "{\"" + SK_DIAGNOSTICS + "\":[" + self.docs.docs[di].syn.rows + "]}",
             ) {
-                self.quickfixes_(&w, const &syn, path, rs, re, false)
+                self.quickfixes_(
+                    &w,
+                    const &syn,
+                    path,
+                    rs,
+                    re,
+                    false,
+                    usize::MAX,
+                )
             }
         }
 
@@ -170,52 +175,53 @@ extend Server {
 
     /// The quick fixes of the diagnostic rows of `s` that are of `path` and
     /// touch lines `rs` to `re`, into `w`; `skip_syntax` leaves out the parser's.
+    /// `run` is the entry whose last run `s` is, usize::MAX for a syntax pass of
+    /// this text. The request and the edits are of the buffers' lines, and the
+    /// run's rows of the text it read: a row on a line changed since is left out
     fn quickfixes_(self,
                    w:           *JsonWriter,
                    s:           *const JsonDoc,
                    const path:  string,
                    rs:          i64,
                    re:          i64,
-                   skip_syntax: bool) {
-        var x = s->first(s->get(s->root, SK_DIAGNOSTICS))
+                   skip_syntax: bool,
+                   run:         usize) {
+        var sh = self.run_shift_(run, path)
+        var x  = s->first(s->get(s->root, SK_DIAGNOSTICS))
         while x != json_none() {
             var diag = s->get(x, SK_DIAG)
             var dr   = s->get(diag, K_RANGE)
             var ds   = s->get_int(s->get(dr, K_START), K_LINE)
             var de   = s->get_int(s->get(dr, K_END), K_LINE)
             if (s->get_str(x, SK_PATH) == path)
-                && (ds <= re)
-                && (de >= rs)
+                && sh.kept(ds, de)
+                && (sh.to_new(ds) <= re)
+                && (sh.to_new(de) >= rs)
                 && ((!skip_syntax) || (!is_syntax_code(s->get_str(diag, K_CODE)))) {
                 var fix   = s->first(s->get(x, SK_FIXES))
                 var first = true
                 while fix != json_none() {
+                    var changes = JsonWriter()
+                    if !self.fix_edits_(&changes, s, fix, path, run) {
+                        first = false
+                        fix   = s->next(fix)
+                        continue
+                    }
+
                     w->begin_object()
                     w->field(K_TITLE, s->get_str(fix, K_TITLE))
                     w->field(K_KIND, KIND_QUICKFIX)
-                    w->field_raw(K_DIAGNOSTICS, "[" + s->dump(diag) + "]")
+                    // Optional, and its lines are not the buffer's after a shift
+                    if !sh.active {
+                        w->field_raw(K_DIAGNOSTICS, "[" + s->dump(diag) + "]")
+                    }
+
                     // The compiler lists its preferred fix first.
                     w->field_bool("isPreferred", first)
                     first = false
                     w->key(K_EDIT)
                     w->begin_object()
-                    w->key(K_CHANGES)
-                    w->begin_object()
-                    var e = s->first(s->get(fix, SK_EDITS))
-                    while e != json_none() {
-                        w->key(self.uri_of(s->get_str(e, SK_PATH)))
-                        w->begin_array()
-                        write_lsp_text_edit_raw(
-                            w,
-                            s->dump(s->get(e, K_RANGE)),
-                            s->get_str(e, K_NEW_TEXT),
-                        )
-
-                        w->end_array()
-                        e = s->next(e)
-                    }
-
-                    w->end_object()
+                    w->field_raw(K_CHANGES, changes.out)
                     w->end_object()
                     w->end_object()
                     fix = s->next(fix)
@@ -224,6 +230,70 @@ extend Server {
 
             x = s->next(x)
         }
+    }
+
+    /// The edits of row `fix`, by file, on the buffers' lines, into `w`. False
+    /// when one has no place there, or is in a file other than `path` while
+    /// files wait to be re-checked: their rows have that file's lines from
+    /// before its edit, and the text would go in at the wrong place
+    fn fix_edits_(self,
+                  w:          *JsonWriter,
+                  s:          *const JsonDoc,
+                  fix:        u32,
+                  const path: string,
+                  run:        usize) -> bool {
+        var waits = (run != usize::MAX) && (self.entries[run].live_pending > 0)
+        w->begin_object()
+        var e = s->first(s->get(fix, SK_EDITS))
+        while e != json_none() {
+            var file = s->get_str(e, SK_PATH)
+            var from = s->get(s->get(e, K_RANGE), K_START)
+            var to   = s->get(s->get(e, K_RANGE), K_END)
+            var sl   = s->get_int(from, K_LINE)
+            var el   = s->get_int(to, K_LINE)
+            var sh   = self.run_shift_(run, file)
+            if (waits && (file != path)) || (!sh.kept(sl, el)) {
+                return false
+            }
+
+            var rw = JsonWriter()
+            write_lsp_range(
+                &rw,
+                sh.to_new(sl),
+                s->get_int(from, K_CHARACTER),
+                sh.to_new(el),
+                s->get_int(to, K_CHARACTER),
+            )
+
+            w->key(self.uri_of(file))
+            w->begin_array()
+            write_lsp_text_edit_raw(w, rw.out, s->get_str(e, K_NEW_TEXT))
+            w->end_array()
+            e = s->next(e)
+        }
+
+        w->end_object()
+        return true
+    }
+
+    /// How the lines of `path` in entry `run`'s last run are the buffer's:
+    /// inactive where that run read this text or no buffer is open. When the
+    /// text the run read is not known, which is so when the index, whose text
+    /// line_shift compares, is not of that run, the shift keeps no line
+    fn run_shift_(self, run: usize, const path: string) -> LineShift {
+        var sh = LineShift()
+        var di = self.docs.index_of_path(path)
+        if (run != usize::MAX)
+            && (di != usize::MAX)
+            && (self.entries[run].snap_rev < self.docs.docs[di].changed_at) {
+            if self.entries[run].snap_rev == self.entries[run].idx_rev {
+                sh = self.line_shift(run, di)
+            }
+
+            sh.active = true
+        }
+
+        return sh
     }
 
     /// An empty LSP range at (line, ch): where an insert goes.

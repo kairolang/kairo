@@ -174,6 +174,10 @@ pub class <T> FFILinkage {
     /// a pointer to one, a function pointer over one. EmitIR casts the result
     /// where a Kairo-spelled pointer is wanted.
     pub var cxx_alias_return: bool = false
+    /// The header's type of this variable or field, or of this function's
+    /// result, is a pointer to a `noexcept` function (TypeImport::
+    /// is_noexcept_fn). Its Kairo type is a plain `unsafe fn`
+    pub var cxx_noexcept_value: bool = false
 
     // Records.
     pub var layout:       ForeignLayout

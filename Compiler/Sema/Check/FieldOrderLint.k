@@ -132,6 +132,7 @@ import AST::DeclFacts::{
     dc_of,
     decl_generic_params,
     decl_is_imported,
+    decl_is_instance,
     decl_name,
     decl_name_tok,
     variant_stored_payload,
@@ -333,6 +334,8 @@ pub class FieldOrderLint {
             } else if en != &null {
                 self._check_enum(en)
             }
+
+            self._check_packed(unwrap!(d))
         }
 
         var *dc? = dc_of(d)
@@ -810,6 +813,27 @@ pub class FieldOrderLint {
             if fal > aligns[i] {
                 aligns[i] = fal
             }
+        }
+    }
+
+    /// SC518W for the `@packed` record `d`; a generic one is judged at each
+    /// instance (EnumLayoutQuery::sweep)
+    priv fn _check_packed(self, d: *Decl) {
+        if !AttrFacts::is_packed(d)
+            || d->is_implicit
+            || decl_is_imported(d)
+            || decl_is_instance(d)
+            || decl_generic_params(d).size() > 0
+            || NameLookup::representative(d) != d {
+            return
+        }
+
+        var *t? = self.sc->types->record(d, &null)
+        if t != &null {
+            // a field may be an instance
+            var q = EnumLayoutQuery(self.sc)
+            q.instances = true
+            q.report_unpacked(unwrap!(t), SourceRange())
         }
     }
 

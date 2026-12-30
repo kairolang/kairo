@@ -107,6 +107,7 @@ pub const M_WORKSPACE_SYMBOL:          string = "workspace/symbol"
 pub const M_PUBLISH_DIAGNOSTICS:       string = "textDocument/publishDiagnostics"
 pub const M_SEMANTIC_TOKENS_REFRESH:   string = "workspace/semanticTokens/refresh"
 pub const M_INLAY_HINT_REFRESH:        string = "workspace/inlayHint/refresh"
+pub const M_CODE_LENS_REFRESH:         string = "workspace/codeLens/refresh"
 pub const M_WORK_DONE_PROGRESS_CREATE: string = "window/workDoneProgress/create"
 pub const M_REGISTER_CAPABILITY:       string = "client/registerCapability"
 
@@ -297,6 +298,8 @@ pub const OPT_INDEX_COMPLETION: string = "indexCompletion"
 pub const OPT_MAX_WORKERS:      string = "maxWorkers"
 /// initializationOptions: the most characters of an inlay hint shown; the rest is an ellipsis. 0 shows it whole.
 pub const OPT_INLAY_MAX_LENGTH: string = "inlayHintMaxLength"
+/// initializationOptions: `false` leaves out the `= default` hints
+pub const OPT_INLAY_DEFAULTS: string = "inlayHintDefaultValue"
 
 /// MarkupKind of every hover and documentation string the server writes:
 /// Markdown, or plain text for a client whose format list for that answer

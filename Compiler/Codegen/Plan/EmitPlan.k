@@ -454,6 +454,21 @@ pub class EmitPlan derives RecursiveASTVisitor<EmitPlan> {
     /// What is admitted already, by address: _insts' members, and the
     /// member-template instances, which have no tier-3 line.
     prot var _inst_seen: llvm::DenseSet<u64>
+    /// Without EmitOptions::lists_reached (_tracks_names): the instances a
+    /// declaration or body this unit writes names (names()), member-template
+    /// instances included, by address and in the order they were first named.
+    /// Naming is the default, and only what is admitted while _reaching is
+    /// above 0 is left out: one named by mistake costs a line, one left out
+    /// by mistake a second copy of it
+    prot var _named_seen: llvm::DenseSet<u64>
+    prot var _named:      [*InstanceEntry]
+    /// How many reaches the admission in progress is inside: what the
+    /// instantiated body of an instance reaches, read off the registry
+    /// (_admit_reached, _admit_on_owners). OwnText puts it to 0 for text
+    /// this unit writes itself. Nothing is admitted differently for it
+    prot var _reaching: u32 = 0
+    /// Everything the plan holds is admitted (_require_open)
+    prot var _closed: bool = false
     /// The walk is in an arm that a field takes at some instances only
     /// (IfExpr::field_of).
     prot var _in_form: bool = false
@@ -483,6 +498,11 @@ pub class EmitPlan derives RecursiveASTVisitor<EmitPlan> {
     prot var _pbv_depth: usize   = 0
 
     pub var entries: [PlanEntry]
+    /// The type-id-tagged instances _reached_elsewhere left without an entry,
+    /// in _insts order. clang instantiates the inline bodies that use one
+    /// whether or not it has a line, so InterfaceEmitter writes their
+    /// elements' ids all the same. Filled again by each _order_instances
+    pub var id_only: [*InstanceEntry]
 
     /// Some type the plan admits is a Kairo `fn(A) -> R` value (a
     /// signature, a field, a local, a closure in a body): the preamble
@@ -681,6 +701,8 @@ pub class EmitPlan derives RecursiveASTVisitor<EmitPlan> {
     /// plan, whose answer decides which hidden decls go to an anonymous
     /// namespace (Speller::is_anon reads written visibility only).
     pub var legacy_roots: bool = false
+    /// Held by the one fill the plan is leased to (PlanLease)
+    pub var filling: kairo::std::Mutex
 
     pub fn EmitPlan(self, cg: *CodegenContext, mode: PlanMode = PlanMode::Preamble) {
         self._cg    = cg
@@ -750,18 +772,9 @@ pub class EmitPlan derives RecursiveASTVisitor<EmitPlan> {
             self._collect_size_pins()
         }
 
-        // To a fixed point: closing can make a record Complete whose inline
-        // bodies the walk has not seen (a kcc include's string, reached only
-        // through a signature), and those are emitted, so what they name must
-        // be planned too. Re-walking is idempotent; the set only grows.
         var elsewhere = self.own_bodies_elsewhere()
-        var planned   = usize::MAX
-        while planned != self._set.size() {
-            planned = self._set.size()
-            self._walk_visible(&elsewhere)
-            self._close()
-        }
-
+        self._settle(&elsewhere)
+        self._closed = true
         self._order()
         self._drop_order_memos()
         self._cg->may_alias = self.needs_may_alias
@@ -770,6 +783,45 @@ pub class EmitPlan derives RecursiveASTVisitor<EmitPlan> {
         }
 
         self._note_empty()
+    }
+
+    /// Walks the visible bodies and closes over what they name, to a fixed
+    /// point: closing can make a record Complete whose inline bodies the walk
+    /// has not seen (a kcc include's string, reached only through a
+    /// signature), and those are emitted, so what they name must be planned
+    /// too. Walking again changes nothing already planned; the set only grows.
+    priv fn _settle(self, @inout elsewhere: [*Declarations::FunctionDecl]) {
+        var planned = usize::MAX
+        while planned != self._set.size() {
+            planned = self._set.size()
+            self._walk_visible(&elsewhere)
+            self._close()
+        }
+    }
+
+    /// Whether the plan tells the instances its unit names from those only a
+    /// body it instantiates reaches: an unoptimized object's plan
+    fn _tracks_names(self) -> bool {
+        return self._mode == PlanMode::Preamble && !self._cg->opts.lists_reached
+    }
+
+    /// A declaration or body this unit writes names `ie`, other than through
+    /// the reach of another instance. True for every instance of a plan that
+    /// does not track names. Final once run() returns: homes do not change it
+    pub fn names(self, ie: *InstanceEntry) -> bool {
+        return !self._tracks_names() || self._named_seen.contains(ie as usize as u64)
+    }
+
+    /// Before an instance is admitted: _order has not read which ones there
+    /// are, or one more would have no line and no type ids
+    prot fn _require_open(self) {
+        eval if !defined!(NDEBUG) {
+            if self._closed {
+                kairo::std::ice_fail(
+                    r"EmitPlan: an instance admitted after the plan was closed",
+                )
+            }
+        }
     }
 
     /// Gives back what _order memoized: a plan lives until the build's code
@@ -1925,6 +1977,26 @@ pub class EmitPlan derives RecursiveASTVisitor<EmitPlan> {
     }
 }
 
+/// While it lives, what `plan` admits is named by the unit (EmitPlan::names),
+/// inside a reach too: a witness and an extension scope are written whole by
+/// every unit that needs them, whatever led to them
+pub class OwnText {
+    priv var _plan: *EmitPlan
+    priv var _was:  u32
+
+    fn OwnText(self, plan: *EmitPlan) {
+        self._plan      = plan
+        self._was       = plan->_reaching
+        plan->_reaching = 0
+    }
+
+    @copy fn OwnText(self, const other: Self) = delete
+
+    fn op finally(self) {
+        self._plan->_reaching = self._was
+    }
+}
+
 /// A plan run ahead (CodegenJob::make_plan), bound to one stream's
 /// sink for one fill and given back as it was found.
 ///
@@ -1937,11 +2009,11 @@ pub class EmitPlan derives RecursiveASTVisitor<EmitPlan> {
 /// dropped. op finally restores, so no return between the bind and
 /// the end of the fill can skip it.
 ///
-///          The context stays Planned (CodegenPhase): it fills again. Each
-///          plan is one TU's and its fills run one after another (the
-///          interface PCH's stream before the fan-out, then its own job's),
-///          so the lease is never contended; holding a bound plan's sink is
-///          what the debug check below catches.
+///          The context stays Planned (CodegenPhase): it fills again. A
+///          plan's fills run one after another whatever thread asks: the
+///          interface PCH's stream and the TU's key come side by side, and
+///          the second waits here until the first has put the plan back. A
+///          fill therefore writes the TU's context only under its lease.
 ///
 ///          A null plan leases nothing: the fill planned on its own context,
 ///          which dies with it.
@@ -1955,11 +2027,12 @@ pub class PlanLease {
             return
         }
 
+        plan->filling.lock()
         var *cg = plan->cg()
         eval if !defined!(NDEBUG) {
             if cg->sink != &null {
                 kairo::std::ice_fail(
-                    r"PlanLease: plan already bound to a sink (a lease outlived its fill, or two fills share one plan)",
+                    r"PlanLease: plan already bound to a sink (a fill without a lease)",
                 )
             }
         }
@@ -1982,6 +2055,7 @@ pub class PlanLease {
         self._plan->entries = self._saved.copy()
         // The sink is this stream's, gone before the plan fills again.
         self._plan->cg()->sink = &null
+        self._plan->filling.unlock()
     }
 }
 

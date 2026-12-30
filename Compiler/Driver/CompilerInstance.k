@@ -163,9 +163,11 @@ import API::LinkABI::{
 }
 import AST::Context::GlobalDisambigTable::GlobalDisambigTable
 import AST::DeclFacts::PackSetOrder
+import AST::Printer::UnsafeUses::UnsafeUses
 import Command::Command::Command
 import Command::FlagRegistry::register_kairo_flags
 import Config::Diagnostic::renders_through_basic
+import Config::Frontend::PrintUnsafe
 import Config::Invocation::CompilerInvocation
 import Config::LibraryRoots::library_roots
 import Config::ResourceLayout::ResourceLayout
@@ -212,7 +214,6 @@ import Interop::Clang::HeaderSetCache::HeaderSetCache
 import Lexer::LineMarks::read_line_marks
 import Location::SourceLocation::SourceLocation
 import Location::SourceManager::SourceManager
-import Native::ObjCache::objcache_hash128_bytes
 import Native::TimeReport::TimeReport
 import Optimize::PassRegistry::{
     kairo_pass_known,
@@ -239,6 +240,7 @@ import Support::FileIO::Path::Path
 import Support::FileIO::VirtualFileManager::VirtualFileManager
 import Support::NullAddr::is_null_addr
 import Support::NullAddr::unset_ptr
+import Support::SourceHash::hash_source
 import Support::TimeReport::{
     TimeRegion,
     time_set_pool_size,
@@ -294,6 +296,7 @@ pub class CompilerInstance {
     /// The link echoes lld's stderr as lld wrote it (LinkJob::verbatim_stderr):
     /// kcc's link of linker words alone, which build systems probe.
     prot var _link_verbatim: bool = false
+    prot var _is_kcc:        bool = false ///< built from kcc's words
     /// The command line as given (argv, or kcc's words): incremental
     /// Sema keys the whole of it (Driver/ModuleRecords.k). Empty for an
     /// instance built from an invocation, which then never records.
@@ -305,6 +308,8 @@ pub class CompilerInstance {
     /// lists them when `incr` is on and for a live check, whose re-checks in
     /// place never change a header set.
     pub var header_inputs: [string]
+    /// --print-unsafe's list, gathered TU by TU and printed by execute()
+    pub var unsafe_uses: UnsafeUses
     /// Contexts taken out of the table and kept: those a live check
     /// replaced when it re-checked their files (detach_for_refresh), and
     /// those release() could not free because the build-wide stores may
@@ -346,6 +351,9 @@ pub class CompilerInstance {
     /// Every fid an earlier input's FrontendAction took (claim_fid). Widened
     /// to u64: u32(-1) is DenseSet<u32>'s empty key.
     priv var _claimed: llvm::DenseSet<u64>
+    /// The first output of each named Kairo input, by fid: the target of its
+    /// make rule (_write_make_rules)
+    pub var main_outputs: {u32: string}
     /// A C/C++ input includes a .k (_discover_includes).
     prot var _includes_kairo: bool = false
     /// `--emit-headers`: every fid of every input's graph so far, in the
@@ -373,8 +381,6 @@ pub class CompilerInstance {
     prot var _lib_lazy: [string]
     /// The same objects as an archive, for a MinGW link; "" otherwise.
     prot var _lib_archive: string
-    /// The library build's entry file (_build_kairo_lib).
-    prot var _lib_text: string = "pub import std\n"
     /// The bytes of the placeholder that takes fid 0 (_kairo_order).
     prot var _fid0_text:   string   = "\n"
     prot var _native_objs: [string] ///< objects from _compile_sources / _compile_runtime, in order
@@ -456,6 +462,7 @@ pub class CompilerInstance {
         register_kairo_flags(self._cmd)
         // A leading placeholder: setup() skips word 0, argv's program name.
         self.incr_words.push("kcc")
+        self._is_kcc = true
         for *w in words {
             self.incr_words.push(w->copy())
         }
@@ -499,13 +506,15 @@ pub class CompilerInstance {
     /// - `inv`: may be null, in which case `args_ok()` reports false and
     ///   the instance is inert: the same shape as a failed CLI
     ///   parse.
+    /// - `applied`: `inv` comes out of another instance, which has applied
+    ///   it: it is taken as it is.
     ///
     /// **Note:** `print_help()` is a no-op here: there is no flag table and no
     /// argv[0] to name in the USAGE line.
-    pub fn CompilerInstance(self, inv: *CompilerInvocation) {
+    pub fn CompilerInstance(self, inv: *CompilerInvocation, applied: bool = false) {
         self._boot_diagnostics()
         self._cmd = &null
-        self._adopt(inv)
+        self._adopt(inv, applied)
     }
 
     /// Engine, file manager and the two consumers: everything needed before
@@ -526,7 +535,7 @@ pub class CompilerInstance {
     /// Takes ownership of `inv` (by move: `*inv` is left moved-from) and
     /// stands up everything whose construction depends on it. Shared tail of
     /// both constructors.
-    priv fn _adopt(self, inv: *CompilerInvocation?) {
+    priv fn _adopt(self, inv: *CompilerInvocation?, applied: bool = false) {
         if inv != &null {
             *self.invocation() = std::move(*inv)
         } else {
@@ -536,7 +545,9 @@ pub class CompilerInstance {
         // Unusable invocation: leave subsystems at their defaults, exactly as
         // the CLI path has always done for a failed parse. args_ok() is what
         // the caller is expected to check before going further.
-        if self.invocation()->ok {
+        if self.invocation()->ok && applied {
+            self._apply_diag_options()
+        } else if self.invocation()->ok {
             self._apply_invocation()
             if !self.kairo_pass_names_ok(
                 self.invocation()->codegen.kairo_pass_off,
@@ -836,6 +847,17 @@ pub class CompilerInstance {
         return self._includes_kairo
     }
 
+    /// true when a clang word asks for a make rule (-M, -MM, -MD, -MMD)
+    fn asks_make_rule(self) -> bool {
+        for *w in self.invocation()->codegen.cxx_flags {
+            if w->starts_with("-M") {
+                return true
+            }
+        }
+
+        return false
+    }
+
     /// true the first time `fid` is asked for: the asking action
     /// parses, checks and emits it. Inputs share their imports (every
     /// one reaches builtin), and the PP hands each action its whole
@@ -921,9 +943,18 @@ pub class CompilerInstance {
             || self.invocation()->args.get_bool("check-target-levels")
     }
 
+    /// An ICE aborts past every flush of a run; from here on the hook prints
+    /// what this instance has buffered first (Native/Types.hh, ice_abort)
+    prot fn _take_ice_hook(self) {
+        kairo::std::set_ice_flush_hook(
+            CompilerInstance::_flush_for_ice,
+            unsafe ((&self) as unsafe *void),
+        )
+    }
+
     /// The ICE hook: drain every TU's buffered sink into the engine, then
     /// render the engine's console consumer, as the end of a run would.
-    /// `ci` is the CompilerInstance execute() registered.
+    /// `ci` is the CompilerInstance _take_ice_hook() registered
     priv static fn _flush_for_ice(ci: unsafe *void) {
         var unsafe *self_ = unsafe (ci as unsafe *CompilerInstance)
         if self_ == &null || is_null_addr(self_->_diag) {
@@ -1144,9 +1175,18 @@ pub class CompilerInstance {
 
             if self._stdin_dir.is_empty() {
                 var text: string
-                self._stdin_dir = Path::make_temp_dir("kairo-stdin")
-                if self._stdin_dir.is_empty()
-                    || !Path::read_stdin(&text)
+                var out          = self._link_output()
+                self._stdin_dir = Path::make_temp_dir("kairo-stdin", out)
+                if self._stdin_dir.is_empty() {
+                    var tried = Path::temp_dirs_text(out)
+                    self._diag->report(
+                        DiagID::U001E,
+                        f"cannot create a temporary directory for standard input (tried {tried})",
+                    ).emit()
+                    return false
+                }
+
+                if !Path::read_stdin(&text)
                     || !Path::write_file(
                         Path::join_str(self._stdin_dir, "stdin.k"),
                         text,
@@ -1393,6 +1433,10 @@ pub class CompilerInstance {
 
         if fe->stops_at_preprocess() || fe->stops_at_parse() {
             return "the run stops before Sema"
+        }
+
+        if self.asks_make_rule() {
+            return "a make rule lists the import graph"
         }
 
         for *w in self.incr_words {
@@ -1668,13 +1712,9 @@ pub class CompilerInstance {
                 continue
             }
 
-            var h    = ""
-            var buf? = self._sm->get_buffer(fid as u32)
-            if buf != null && buf.is_valid() {
-                h = objcache_hash128_bytes(buf.data(), buf.size())
-            }
-
-            out.sources.push(SourceRead { path: name.copy(), hash: h.copy() })
+            out.sources.push(
+                SourceRead { path: name.copy(), hash: hash_source(self._sm, fid as u32) },
+            )
         }
 
         out.roots     = unwrap!(self._imp)->root_dirs()
@@ -1789,13 +1829,7 @@ pub class CompilerInstance {
             }
         }
 
-        // An ICE aborts past every flush below; the hook prints what this
-        // run has buffered first (Native/Types.hh, ice_abort).
-        kairo::std::set_ice_flush_hook(
-            CompilerInstance::_flush_for_ice,
-            unsafe ((&self) as unsafe *void),
-        )
-
+        self._take_ice_hook()
         finally {
             kairo::std::clear_ice_flush_hook()
         }
@@ -1893,6 +1927,26 @@ pub class CompilerInstance {
             kairo::Logger::Stage::Driver,
             f"CompilerInstance::execute: {self.invocation()->input_files.size()} file(s)",
         )
+
+        // Last, whatever the inputs reported: what is known of a program with
+        // errors is printed too
+        finally {
+            if self.invocation()->frontend.print_unsafe != PrintUnsafe::Off {
+                self.unsafe_uses.print(
+                    self._sm,
+                    self._g_scope,
+                    self._tcm,
+                    self.invocation()->frontend.print_unsafe,
+                )
+
+                if self._diag->error_count() > 0 {
+                    self._diag->report(
+                        DiagID::U001N,
+                        "the program has errors, so the --print-unsafe list may be incomplete: code the checks did not reach is listed by syntax alone",
+                    ).emit()
+                }
+            }
+        }
 
         result.tu_results.reserve(self.invocation()->input_files.size())
 
@@ -2000,7 +2054,7 @@ pub class CompilerInstance {
         // the link or, under the bare flags, the objects name.
         if !result.aborted && self._diag->error_count() == 0 {
             var _t = TimeRegion("NativeCompile")
-            if !self._compile_sources(natives) {
+            if !self._compile_sources(natives) || !self._write_make_rules() {
                 result.aborted = true
             }
 
@@ -2050,10 +2104,6 @@ pub class CompilerInstance {
                 self._keep_all(&self._native_objs)
                 self._keep_all(&self._lib_lazy)
                 self._link(&result)
-            }
-
-            if self._obj_tmp && !self.invocation()->linker.save_temps {
-                LinkFS::remove_tree(self._obj_dir)
             }
         } else if !self._link_inputs.is_empty() {
             for *p in self._link_inputs {

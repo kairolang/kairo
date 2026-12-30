@@ -63,7 +63,7 @@ GNU C Library start files and libc_nonshared.a (*-linux-gnu targets)
   compiled form into any program and distributing it without restriction
   from the LGPL), or Kairo's own replacement under Kairo's license
   (Apache-2.0 WITH AdditionRef-Kairo-Runtime-exception), kept in
-  Scripts/glibc-own/ and shipped in place of the glibc file of the same path.
+  Scripts/sysroot/glibc-own/ and shipped in place of the glibc file of the same path.
   The files glibc ships without its exception are replaced:
     csu/init.c          crt1.o, Scrt1.o; every target and glibc release
     csu/static-reloc.c  crt1.o; every target and glibc release
@@ -80,7 +80,7 @@ GNU C Library start files and libc_nonshared.a (*-linux-gnu targets)
                         dropped, not replaced: libc_nonshared.a on powerpc
                         (32-bit) has no_mcount, so -pg profiling does not
                         link there
-  Scripts/audit_glibc_exception.py checks every .c and .S source the shipped
+  Scripts/check.py glibc-exception checks every .c and .S source the shipped
   compile tables name (headers such as sysdep.h are read by those compiles
   but are not audited). glibc's COPYING.LIB and LICENSES, Kairo's license and
   the exception text ship in the sysroot's LICENSES/glibc/.
@@ -114,7 +114,7 @@ glibc 2.17 .. 2.42, the files taken from glibc's own release tags)
 FreeBSD 14.4 and NetBSD 10.1 base headers and libraries (BSD sysroots)
   BSD-2-Clause and BSD-3-Clause, per file
 
-The sysroot generator (Linker/Sysroot/, Scripts/ship_sysroot_inputs.py and
+The sysroot generator (Linker/Sysroot/, Scripts/sysroot.py inputs and
 related maintainer scripts) follows designs from the Zig project
 (<https://ziglang.org>, <https://codeberg.org/ziglang/zig>): glibc stub shared
 objects generated from abilist data with version gating, the

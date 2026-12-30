@@ -2353,7 +2353,9 @@ extend EmitIR {
     /// `const` of a part that has one, which a placement's operand may
     /// not carry.
     priv fn _raw_addr(self, const p: string) -> string {
-        return "const_cast<void*>(static_cast<const volatile void*>(" + LowerTargets::clang_addressof() + "(" + p + ")))"
+        return "const_cast<void*>(static_cast<const volatile void*>(" + LowerTargets::address_of(
+            p,
+        ) + "))"
     }
 
     /// The field `fd` of the record at `obj`, at `p`, built from its
@@ -2528,7 +2530,7 @@ extend EmitIR {
             e->range,
             "void(), ::" + LowerTargets::raw_hold() + "<" + self._spell._type(
                 e->type_,
-            ) + ">{" + LowerTargets::clang_addressof() + "(" + obj + ")}).get()",
+            ) + ">{" + LowerTargets::address_of(obj) + "}).get()",
         )
     }
 

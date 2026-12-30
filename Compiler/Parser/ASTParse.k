@@ -118,6 +118,7 @@ import AST::Node::Statements::{
 }
 import AST::ParamMode::ParamMode
 import AST::VisibilityFacts::is_library_tu
+import Config::Frontend::PrintUnsafe
 import Diagnostic::BufferedDiagSink::BufferedDiagSink
 import Diagnostic::Code::{
     DiagCode,
@@ -297,6 +298,7 @@ pub class ASTParse
     pub var max_depth:      u32  = 256 ///< limit to prevent stack overflow on malicious input (--cmax-scope-depth).
     pub var expr_depth:     u32  = 0 ///< current expression recursion depth.
     pub var max_expr_depth: u32  = 512 ///< expression nesting cap (--cmax-expr-depth); separate from max_depth so each flag governs what it names.
+    pub var lists_unsafe:   bool = false ///< --print-unsafe is given: note_unsafe records
     pub var _depth_aborted: bool = false ///< a depth cap fired; is_eof() now reports true and later checks stay silent.
     /// The closer a failed operand reported and left in place (ExprParse's
     /// no-match path). A statement loop that then stands on it skips it
@@ -522,6 +524,7 @@ pub class ASTParse
         self.max_depth = if (lib) => (ctx->ci->frontend.library_scope_depth() as u32)
                          else => (ctx->ci->frontend.max_scope_depth as u32)
         self.max_expr_depth   = ((ctx->ci->frontend.max_expr_depth) as u32)
+        self.lists_unsafe     = ctx->ci->frontend.print_unsafe != PrintUnsafe::Off
         self.error_count_base = self.diag->error_count()
     }
 
@@ -2622,6 +2625,16 @@ pub class ASTParse
         return info->def_range
     }
 
+    /// Records that the token which makes `node` a use --print-unsafe lists,
+    /// its `unsafe` or an unnamed call's `(`, is spelled at `at`
+    /// (spelled_range of its token), unless that is `shown`, the place the
+    /// node itself gives. Nothing without the flag
+    pub fn note_unsafe(self, node: usize, shown: SourceRange, at: SourceRange) {
+        if self.lists_unsafe && at.is_valid() && at.start != shown.start {
+            self.tu->unsafe_at[node as u64] = at
+        }
+    }
+
     /// shorthand for `resolve_deep(tok).kind`.
     pub inline fn resolve_kind_deep(self, tok: *Token) -> TokenKind {
         return self.resolve_deep(tok).kind
@@ -4532,6 +4545,8 @@ pub class ASTParse
                     Self::PendingQuals::TypeQualifier::Flags::IsUnsafe,
                     tok->range,
                 )
+
+                out->unsafe_at = self.spelled_range(tok)
             } else if rk == TokenKind::KwEval {
                 out->add(
                     Self::PendingQuals::TypeQualifier::Flags::IsEval,
@@ -4569,6 +4584,16 @@ pub class ASTParse
         ty->flags.add_all(quals->flags)
         for var i: usize = 0; i < quals->spans.size(); ++i {
             ty->spans.push(*&quals->spans[i])
+        }
+
+        if quals->unsafe_at.is_valid() {
+            self.note_unsafe(
+                unsafe (ty as usize),
+                ty->qual_range(
+                    Self::PendingQuals::TypeQualifier::Flags::IsUnsafe,
+                ),
+                quals->unsafe_at,
+            )
         }
     }
 

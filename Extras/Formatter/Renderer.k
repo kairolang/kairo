@@ -599,7 +599,7 @@ pub class Renderer {
 
     /// Rule 4.1's grid: row-major, each column padded to its widest `item,`,
     /// as many columns (at most grid_max_cols) as fit at the list's indent;
-    /// the last cell of a row is not padded. Scripts/import_lint.py's
+    /// the last cell of a row is not padded. Scripts/check.py imports'
     /// grid_rows is the same layout.
     priv static fn _grid(stack: *[Cmd], d: *Doc, c: Cmd, pen: *Pen, width: i32, n: usize) {
         var cw: [i32]

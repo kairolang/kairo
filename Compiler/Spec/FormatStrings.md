@@ -37,19 +37,50 @@ TABLE 1. Formatter of each kind of value
 | a string | as its text |
 | a pointer | as the spelling of its pointee type and address, as in `i32 @ 0x1234` |
 | a lane vector or a mask | as a list of its lanes, as FSTR-7 states |
-| a value of a plain enum | as its underlying integer |
-| a record with a `repr` method | through `repr` |
-| a record with an `op as` that returns `string` | through that `op as`, as FSTR-3 states |
+| a record or an enum that conforms to `Repr` | through its `repr` |
+| a record or an enum that conforms to `ToString` | through its `op as`, as FSTR-3 states |
+| a plain enum with neither | as the name of its variant, as FSTR-48 states |
+| an enum with payloads and with neither | as the name of its variant and its address, as FSTR-49 states |
+| a list, a slice, a set or a map of the library | as its elements, as FSTR-50 states |
 | a struct with neither, whose stored fields all have a formatter | as `Name { f: v, ... }`, as FSTR-11 states |
 | any other record with neither | as the name of its type and its address |
 
-FSTR-3 A record with a `repr` method and an `op as` formats through `repr`. A `?` spec skips the `op as` of a record, also when the record has no `repr`.
+FSTR-47 The builtin library declares the interfaces `Repr` and `ToString`. `Repr` requires `fn repr(const self) -> string`. `ToString` requires `fn op as (const self) -> string`.
 
-FSTR-4 A `repr` counts when it is a method with no parameters that returns `string`.
+FSTR-3 A value that conforms to `Repr` and to `ToString` formats through `repr`. A `?` spec skips `ToString`, also when the value does not conform to `Repr`.
 
-FSTR-5 A tuple and the list, set and map types of the library are records with neither conversion of table 1.
+FSTR-4 A value has a conversion when its type conforms to the interface. A type that does not conform and has a member of the name the interface requires is `SC162E` at the hole. A mutable `self`, a member that is not `pub`, a parameter and another result are such misfits.
 
-The f-string `f"{v}"` for a `[i32]` therefore prints `[i32] @` and an address.
+FSTR-56 A member of that name that may panic is `SC208E` at the hole.
+
+An `op as` that returns another type than `string` is not a member of that name. A member that an imported C++ record declares is not one either.
+
+FSTR-5 A tuple is a record with neither conversion of table 1.
+
+FSTR-57 A hole on a tuple prints its elements in parentheses, as `(3, "x")`. An element prints as an element of a container does (FSTR-51), a fixed array prints its elements, and an element with no text prints its type and address. A width, a fill and an alignment pad the whole text.
+
+FSTR-48 A plain enum prints the name of the enum and of the variant, as in `Color::Green`. A value that no variant has prints as in `Color(7)`. An enum that is imported from C++ prints its number.
+
+FSTR-49 An enum with payloads prints the name of the enum and of the variant, and the address of the value, as in `Shape::Round @ 0x1234`.
+
+FSTR-50 A list and a slice print their elements in `[` and `]`. A set prints its elements in `{` and `}`, and a map prints each entry as `key: value` in `{` and `}`. Two elements are separated by `, `.
+
+The f-string `f"{v}"` for the `[i32]` value `[1, 2, 3]` therefore prints `[1, 2, 3]`.
+
+FSTR-51 An element, a key and a value of a container print the text of a hole of their own, with these exceptions:
+
+a. A string or a `char` prints quoted and escaped.
+
+b. A nullable prints its value or `null`.
+
+c. A fixed array prints the name of its type and its address.
+
+
+FSTR-52 A `repr` that a program declares for a container is what a hole prints in place of the elements.
+
+FSTR-53 A list, a slice, a set and a map conform to `ToString` with the text of FSTR-50. A list or a slice of `u8` does not conform, and `as string` gives the text that its bytes spell.
+
+FSTR-54 A hole on a container prints the elements and does not call the conversion of the library. An element that is a misfit by FSTR-4 is therefore `SC162E` at the hole.
 
 FSTR-6 A fixed array that is the value of a hole has no formatter, and the hole is `SC081E`.
 
@@ -86,18 +117,18 @@ a. A class.
 
 b. A union.
 
-c. A tuple.
+c. An `ffi` struct.
 
-d. An `ffi` struct.
-
-e. A struct with a field that has no formatter.
+d. A struct with a field that has no formatter.
 
 
 FSTR-17 A deferred hole whose instance is a struct prints the same text as a hole of that struct type.
 
 #### 3.1.2 Conversions on a const value
 
-FSTR-18 On a const value `x`, a hole calls `repr` or `op as` as `x.repr()` does. A conversion whose `self` is not `const` is `SC063E` on that value.
+FSTR-18 Both interfaces require `const self`, so a conversion takes a const value. A `repr` or an `op as` to `string` whose `self` is not `const` is `SC162E` on every value.
+
+FSTR-60 A `repr` or an `op as` to `string` that an f-string prints through is `pub` and has `const self`. Any other shape is `SC162E`. One that can panic is `SC208E`. The cast `x as string` accepts any form of `op as`.
 
 KS-MEM-0002 1.0-w01 specifies the rules on `const`.
 
@@ -120,7 +151,13 @@ FSTR-22 A deferred hole whose instance is a lane vector or a mask prints the sam
 
 FSTR-23 A pointer takes a width, a fill, an alignment and `?`, and no other part of a spec.
 
-FSTR-24 The format type `f` applies to the builtin floats except `f256` and `f512`.
+FSTR-24 The format type `f` writes a float in fixed notation, as in `{v:.3f}` and `{v:f}`. It applies to every builtin float, `f256` and `f512` included.
+
+FSTR-58 The format types `x` and `X` apply to a `byte`. The mark `?` can follow a fill, an alignment and a width.
+
+FSTR-59 On an integer, `#` with no base letter is `SC036E`, and so is `0` beside an alignment.
+
+FSTR-55 On a plain enum with neither conversion, a width, a fill, an alignment and a precision apply to the name of the variant. A base, `+`, `#` and `0` format the number of the value.
 
 #### 3.1.4 Nullable values and generic parameters
 
@@ -130,7 +167,7 @@ KS-TYP-0002 1.0-w01 3.3.9 specifies the reads of a place that is proven non-null
 
 FSTR-26 A nullable place that is not proven non-null stays a `T?` in a hole. A `T?` has no formatter as the value of a hole, and the hole is `SC081E`.
 
-FSTR-27 A checked generic parameter formats through a `repr` or `op as` requirement of its bounds. The hole is deferred when no bound has such a requirement.
+FSTR-27 A checked generic parameter formats through a requirement of its bounds. The requirement has the name and signature of the one `Repr` declares, else of the one `ToString` declares. The hole is deferred when no bound has such a requirement.
 
 KS-GEN-0002 1.0-w01 3.1.2 defines a checked generic parameter.
 
@@ -144,7 +181,7 @@ FSTR-29 The compiler checks a deferred hole in each live instance at the type of
 
 FSTR-30 An instance whose value has no formatter is `SC081E` at the use that makes the instance.
 
-FSTR-31 An instance whose value is const and whose `repr` or `op as` takes a mutable `self` is `SC063E` at the use that makes the instance.
+FSTR-31 An instance whose value is an error by FSTR-4 or FSTR-56 is reported at the use that makes the instance.
 
 FSTR-32 A deferred hole that prints an address names the type of the instance, as a hole of a concrete type does.
 

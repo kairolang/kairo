@@ -37,7 +37,7 @@ fn main() -> i32 {
 //
 // The file starts with the magic and format version 1.
 // RUN: head -c 8 %t.a | od -An -c | %FileCheck %s --check-prefix=MAGIC
-// MAGIC: K   A   S   T 026  \0  \0  \0
+// MAGIC: K   A   S   T 027  \0  \0  \0
 //
 // Nothing of where it was written from is in it.
 // RUN: not grep -a -c -e "%/S" -e "%/t.d" %t.a
@@ -47,7 +47,7 @@ fn main() -> i32 {
 //
 // Without a flag there is no such line and no ASTSerialize time region.
 // (`env -u`: this suite can itself be run with the variable set, through
-// Scripts/lit_ast_roundtrip.py, and these two runs are the ones that must
+// Scripts/fuzz.py roundtrip-lit, and these two runs are the ones that must
 // not round-trip.)
 // RUN: env -u KAIRO_AST_ROUNDTRIP %kairo %s --type-check-only --print-stats --time-passes | %FileCheck %s --check-prefix=OFF --allow-empty
 // OFF-NOT: ast-serialize

@@ -93,7 +93,12 @@ fn compare(const argv0: string, words: [string]) -> i32? {
 
 pub fn main(argc: i32, argv: unsafe *(unsafe *c_char)) -> i32 {
     LinkFS::use_sibling_symbolizer()
-    static init = llvm::InitLLVM(&argc, &argv)
+    // Destroyed before main returns, never as a static: Driver::Runtime::init_runtime has the reason
+    var unsafe *llvm_init = @cxx::new llvm::InitLLVM(&argc, &argv)
+    finally {
+        @cxx::delete llvm_init
+    }
+
     llvm::sys::Process::UseANSIEscapeCodes(true)
 
     // no -flavor and a generic argv[0]: lld would only print its "generic driver" text

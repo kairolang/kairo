@@ -11,7 +11,7 @@ fn main() -> i32 {
 // --- lit wiring -----------------------------------------------------------
 // REQUIRES: shell, sysroot-wasm32-wasip2, sysroot-wasm32-wasi
 // RUN: rm -rf %t.sys
-// RUN: python3 %S/../../Scripts/sys_gen.py gen --out %t.sys
+// RUN: python3 %S/../../Scripts/gen.py sys gen --out %t.sys
 // RUN: { %kairo --type-check-only --sys-dir %t.sys --target wasm32-wasip2 %S/wasip2_lib/use_lost.k || true; } 2>&1 | %FileCheck --check-prefix=LOST %s
 // RUN: { %kairo --type-check-only --sys-dir %t.sys --target wasm32-wasip2 %S/wasip2_lib/use_unavailable.k || true; } 2>&1 | %FileCheck --check-prefix=UNAVAIL %s
 // RUN: { %kairo --type-check-only --sys-dir %t.sys --target wasm32-wasip2 %S/wasip2_lib/use_unix_family.k || true; } 2>&1 | %FileCheck --check-prefix=FAMILY %s

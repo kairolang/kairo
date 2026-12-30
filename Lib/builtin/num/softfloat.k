@@ -2,7 +2,7 @@
 ///
 /// The software binary-float engine behind `f256` and `f512`: one
 /// implementation for every IEEE-754-shaped binary format up to
-/// 512 bits, parameterised by width at run time (SfFmt).
+/// 512 bits, parameterized by width at run time (SfFmt).
 ///
 ///   \detail
 ///     LLVM has no type wider than fp128, so f256 and f512 are classes
@@ -396,7 +396,7 @@ pub fn sfw_divmod(q: *SfW, r: *SfW, u: *const SfW, nu: i32, v: *const SfW, nv: i
         return
     }
 
-    // D1: normalise so the divisor's top limb has its high bit set.
+    // D1: normalize so the divisor's top limb has its high bit set
     var s       = sf_clz32(v->w[n - 1])
     var vn: SfW
     var un: SfW
@@ -452,7 +452,7 @@ pub fn sfw_divmod(q: *SfW, r: *SfW, u: *const SfW, nu: i32, v: *const SfW, nv: i
         j -= 1
     }
 
-    // D8: the remainder, unnormalised.
+    // D8: the remainder, unnormalized
     sfw_copy(r, &un, n)
     sfw_shr(r, n, s)
 }

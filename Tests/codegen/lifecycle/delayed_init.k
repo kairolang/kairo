@@ -153,7 +153,7 @@ fn main() -> i32 {
 // RUN: { %kairo %s --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
 // CXX-LABEL: void both(bool c) noexcept {
 // CXX: ::__kairo_ulf<{{.*}}Res> __k_s_r
-// CXX: ::new(static_cast<void *>(& __k_s_r.s.v), ::__kairo_ulp {
+// CXX: ::new(static_cast<void *>(__builtin_addressof(__k_s_r.s.v)), ::__kairo_ulp {
 // CXX-LABEL: void plain() noexcept {
 // CXX-NOT: __kairo_ul
 // CXX-LABEL: void tail() noexcept {

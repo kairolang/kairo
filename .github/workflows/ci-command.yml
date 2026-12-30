@@ -53,15 +53,15 @@ jobs:
           reply() { gh pr comment "$PR" --repo "$GITHUB_REPOSITORY" --body "$1" > /dev/null; }
           read -r head state < <(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq '"\(.head.sha) \(.state)"')
           if [ "$state" != open ]; then
-            reply "This pull request is $state; CI was not started."
+            reply "CI not started: this pull request is $state"
             exit 0
           fi
           # a word that looks like a commit pins it; any other word but `full` is ignored
           if [ -n "$want" ] && [[ $head != "$want"* ]]; then
-            reply "The head of this pull request is ${head::12}, not ${want::12}; CI was not started. Comment \`/ci\` to run it on the head."
+            reply "CI not started: the head is ${head::12}, not ${want::12}"
             exit 0
           fi
           gh workflow run ci.yml --repo "$GITHUB_REPOSITORY" --ref "$REF" -f pr="$PR" -f sha="$head" -f full="$full"
-          what="the tests its changes select (\`/ci full\` runs the whole suite)"
-          [ "$full" = false ] || what="the whole suite"
-          reply "CI started on ${head::12}: $what. Its checks (Build and Test / <target>, / Results) show on this pull request, and a failure is reported here ([runs]($RUNS_URL))."
+          what="\`/ci full\` runs the whole suite"
+          [ "$full" = false ] || what="whole suite"
+          reply "[CI]($RUNS_URL) started on ${head::12} ($what)"

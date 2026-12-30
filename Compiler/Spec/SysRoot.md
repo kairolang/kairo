@@ -373,6 +373,8 @@ KS-TLC-0002 1.0-w01 3.1.6 states the cache root of the toolchain.
 
 SYSROOT-65 A finished sysroot is found in the cache by its name, also under `--freestanding`.
 
+SYSROOT-87 A cached sysroot that `ksys` built and that carries no stamp of its share is a miss, and it is built again. A sysroot made by hand, or one that `ksys` built elsewhere and that is linked into the cache, is served as it is.
+
 SYSROOT-66 Concurrent runs of `ksys ensure` for one sysroot wait for one another.
 
 SYSROOT-67 The command `ksys gc` also drops the results of stages that are older than 30 days.

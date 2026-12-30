@@ -502,11 +502,11 @@ fn main() -> i32 {
 // --- lit wiring -----------------------------------------------------------
 // REQUIRES: shell, host-linux
 // RUN: rm -rf %t.sys %t.dir %t.exe && mkdir %t.dir
-// RUN: python3 %S/../../Scripts/sys_gen.py gen --out %t.sys
+// RUN: python3 %S/../../Scripts/gen.py sys gen --out %t.sys
 // RUN: %kairo --sys-dir %t.sys -DKAIRO_SYS_TEST %s -o %t.exe
 // RUN: env SYS_TEST_DIR=%t.dir %t.exe
 // RUN: for c in file search poll tty net send copy-from-folder copy-to-search; do { env SYS_TEST_DIR=%t.dir SYS_TEST_CLOSED=$c %t.exe 2>&1; echo "exit $?"; } | %FileCheck %s || exit 1; done
-// RUN: %if sysroot-x86_64-linux-gnu %{ rm -rf %t.dir %t.exe && mkdir %t.dir && %kairo --sys-dir %t.sys -DKAIRO_SYS_TEST --target=x86_64-linux-gnu %s -o %t.exe && env SYS_TEST_DIR=%t.dir %t.exe %}
+// RUN: %if sysroot-x86_64-linux-gnu && run-x86_64-linux-gnu %{ rm -rf %t.dir %t.exe && mkdir %t.dir && %kairo --sys-dir %t.sys -DKAIRO_SYS_TEST --target=x86_64-linux-gnu %s -o %t.exe && env SYS_TEST_DIR=%t.dir %t.exe %}
 // CHECK: sys: a call was given a handle that is not open
 // CHECK-NOT: exit 0
 // CHECK-NOT: exit 40

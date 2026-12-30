@@ -19,7 +19,7 @@
 // REQUIRES: sysroot-x86_64-uefi, uefi-run-x86_64, shell
 // RUN: rm -rf %t.sys %t.os %t.*.efi && cp -r %S/../../../Lib/os %t.os
 // RUN: { echo "#define OS_LATE_CORES_MS 5000"; cat %S/../../../Lib/os/include/thread_rt.c; } > %t.os/include/thread_rt.c
-// RUN: python3 %S/../../../Scripts/sys_gen.py gen --out %t.sys
+// RUN: python3 %S/../../../Scripts/gen.py sys gen --out %t.sys
 // RUN: %kairo --os-dir %t.os --sys-dir %t.sys %S/inputs/threads_late_program.k %S/inputs/threads_cores.c -DJOIN --target=x86_64-unknown-uefi -o %t.join.efi
 // RUN: %uefi_run x86_64 %t.join.efi '--qemu=-smp 4' --until "late: done" --timeout 60 | %FileCheck %s --check-prefix=JOIN
 // RUN: %kairo --os-dir %t.os --sys-dir %t.sys %S/inputs/threads_late_program.k %S/inputs/threads_cores.c -DCRASH --target=x86_64-unknown-uefi -o %t.crash.efi

@@ -18,7 +18,7 @@ class D {
 
     fn op finally(self) {
         self.s.clear()
-        self.s.push_str("no longer here, in as many bytes as the message had")
+        self.s.push_string("no longer here, in as many bytes as the message had")
         say("ended")
     }
 

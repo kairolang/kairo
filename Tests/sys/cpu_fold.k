@@ -22,7 +22,7 @@ fn main() -> i32 {
 // --- lit wiring -----------------------------------------------------------
 // REQUIRES: shell, sysroot-x86_64-linux-musl
 // RUN: rm -rf %t.sys
-// RUN: python3 %S/../../Scripts/sys_gen.py gen --out %t.sys
+// RUN: python3 %S/../../Scripts/gen.py sys gen --out %t.sys
 // RUN: %kairo --sys-dir %t.sys --target x86_64-linux-musl --mcpu=x86-64-v4 -O2 %s --emit llvm-ir --emit-scope inputs -o %t.v4.ll
 // RUN: %FileCheck --check-prefix=TOP --input-file %t.v4.ll %s
 // RUN: %kairo --sys-dir %t.sys --target x86_64-linux-musl --mcpu=x86-64-v3 -O2 %s --emit llvm-ir --emit-scope inputs -o %t.v3.ll

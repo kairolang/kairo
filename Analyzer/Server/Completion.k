@@ -78,10 +78,7 @@ import TextScan::{
     spans,
 }
 import Tuning::*
-import Workspace::CompileCommandsLoader::{
-    Project,
-    project_file_name,
-}
+import Workspace::CompileCommandsLoader::Project
 import std::io
 
 /// The items a member list longer than `cap` keeps, as indices into

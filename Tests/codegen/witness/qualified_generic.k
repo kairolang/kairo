@@ -67,17 +67,17 @@ fn main() -> i32 {
 // CXX: template<> struct Cloner_witness<{{ ?}}::{{.*}}::Flag, signed int> {
 // CXX-NEXT: static{{ ?}}::{{.*}}::Flag clone(const{{ ?}}::{{.*}}::Flag * self)
 // CXX: Container_witness<{{ ?}}::{{.*}}::Box, signed int>::get(self, 1)) * static_cast<unsigned int>(2)
-// CXX: Cloner_witness<C, signed int>::clone((& c))
-// CXX: signed int __kairo_ord0 = {{ ?}}::{{.*}}::Sub_witness<C, signed int>::get((& c), 0);
-// CXX-NEXT: static_cast<signed int>(static_cast<unsigned int>(__kairo_ord0) + static_cast<unsigned int>({{ ?}}::{{.*}}::Sub_witness<C, signed int>::size((& c))));
-// CXX: Sink_witness<C, signed int>::take((& c), 1);
-// CXX-NEXT: static_cast<signed int>(static_cast<unsigned int>(__kairo_ord{{[0-9]+}}) + static_cast<unsigned int>({{ ?}}::{{.*}}::Sink_witness<C, bool>::take((& c), true)))
-// CXX: signed int a = {{ ?}}::{{.*}}::Container_witness<{{ ?}}::{{.*}}::Box, signed int>::get((& b), 3);
-// CXX: Container_witness<{{ ?}}::{{.*}}::Box, signed int>::put((& b), 4);
-// CXX: Container_witness<{{ ?}}::{{.*}}::Box, signed int>::get((& b), 0);
-// CXX-NEXT: static_cast<signed int>(static_cast<unsigned int>(__kairo_ord{{[0-9]+}}) + static_cast<unsigned int>({{ ?}}::{{.*}}::Sub_witness<{{ ?}}::{{.*}}::Box, signed int>::size((& b))))
-// CXX: Container_witness<{{ ?}}::{{.*}}::Flag, bool>::get((& f), 0)
-// CXX: Flag f3 = {{ ?}}::{{.*}}::Cloner_witness<{{ ?}}::{{.*}}::Flag, signed int>::clone((& f2));
+// CXX: Cloner_witness<C, signed int>::clone((__builtin_addressof(c)))
+// CXX: signed int __kairo_ord0 = {{ ?}}::{{.*}}::Sub_witness<C, signed int>::get((__builtin_addressof(c)), 0);
+// CXX-NEXT: static_cast<signed int>(static_cast<unsigned int>(__kairo_ord0) + static_cast<unsigned int>({{ ?}}::{{.*}}::Sub_witness<C, signed int>::size((__builtin_addressof(c)))));
+// CXX: Sink_witness<C, signed int>::take((__builtin_addressof(c)), 1);
+// CXX-NEXT: static_cast<signed int>(static_cast<unsigned int>(__kairo_ord{{[0-9]+}}) + static_cast<unsigned int>({{ ?}}::{{.*}}::Sink_witness<C, bool>::take((__builtin_addressof(c)), true)))
+// CXX: signed int a = {{ ?}}::{{.*}}::Container_witness<{{ ?}}::{{.*}}::Box, signed int>::get((__builtin_addressof(b)), 3);
+// CXX: Container_witness<{{ ?}}::{{.*}}::Box, signed int>::put((__builtin_addressof(b)), 4);
+// CXX: Container_witness<{{ ?}}::{{.*}}::Box, signed int>::get((__builtin_addressof(b)), 0);
+// CXX-NEXT: static_cast<signed int>(static_cast<unsigned int>(__kairo_ord{{[0-9]+}}) + static_cast<unsigned int>({{ ?}}::{{.*}}::Sub_witness<{{ ?}}::{{.*}}::Box, signed int>::size((__builtin_addressof(b)))))
+// CXX: Container_witness<{{ ?}}::{{.*}}::Flag, bool>::get((__builtin_addressof(f)), 0)
+// CXX: Flag f3 = {{ ?}}::{{.*}}::Cloner_witness<{{ ?}}::{{.*}}::Flag, signed int>::clone((__builtin_addressof(f2)));
 
 // REQUIRES: clang
 // RUN: rm -rf %t.d

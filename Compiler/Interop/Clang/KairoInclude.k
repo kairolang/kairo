@@ -666,6 +666,19 @@ pub class KairoHostPreprocess derives kairo::Float128Action<clang::PrintPreproce
     }
 }
 
+/// -M and -MM: the hook hands the dependency collector what a .k imports
+pub class KairoHostDependencies derives kairo::Float128Action<clang::PreprocessOnlyAction> {
+    pub var hook: KairoIncludeHook
+    override fn BeginSourceFileAction(self, @inout ci: clang::CompilerInstance) -> bool {
+        if !clang::PreprocessOnlyAction::BeginSourceFileAction(self, &ci) {
+            return false
+        }
+
+        self.hook.install(&ci)
+        return true
+    }
+}
+
 pub class KairoHostPCH derives kairo::Float128Action<clang::GeneratePCHAction> {
     pub var hook: KairoIncludeHook
     override fn BeginSourceFileAction(self, @inout ci: clang::CompilerInstance) -> bool {
@@ -722,6 +735,7 @@ pub fn execute_with_kairo_includes(ci:             unsafe *clang::CompilerInstan
         || pa == clang::frontend::EmitBC
         || pa == clang::frontend::ParseSyntaxOnly
         || pa == clang::frontend::PrintPreprocessedInput
+        || pa == clang::frontend::RunPreprocessorOnly
         || pa == clang::frontend::GeneratePCH
     if wrapped || !hooked {
         return clang::ExecuteCompilerInvocation(ci)
@@ -785,7 +799,7 @@ pub fn execute_with_kairo_includes(ci:             unsafe *clang::CompilerInstan
             &ci->getCodeGenOpts(),
             PassPoint::PipelineStart as u8,
             eager_bind,
-            &null,
+            unsafe (ci as unsafe *void), // not a Kairo file
         )
     }
 
@@ -825,6 +839,11 @@ pub fn execute_with_kairo_includes(ci:             unsafe *clang::CompilerInstan
         ok              = ci->ExecuteAction(&act)
     } else if pa == clang::frontend::PrintPreprocessedInput {
         var act = KairoHostPreprocess()
+        act.hook.source = source
+        act.hook.host   = host
+        ok              = ci->ExecuteAction(&act)
+    } else if pa == clang::frontend::RunPreprocessorOnly {
+        var act = KairoHostDependencies()
         act.hook.source = source
         act.hook.host   = host
         ok              = ci->ExecuteAction(&act)

@@ -56,7 +56,7 @@ fn main() -> i32 {
 // --- lit wiring -----------------------------------------------------------
 // REQUIRES: shell, host-linux
 // RUN: rm -rf %t.sys %t.exe
-// RUN: python3 %S/../../Scripts/sys_gen.py gen --out %t.sys
+// RUN: python3 %S/../../Scripts/gen.py sys gen --out %t.sys
 // RUN: %kairo --sys-dir %t.sys %s -o %t.exe
 // RUN: env HOME=/sys-info/home TMPDIR=/sys-info/tmp %t.exe | %FileCheck --check-prefix=SET -DUSER="$(id -un)" %s
 // RUN: env -u HOME -u TMPDIR %t.exe | %FileCheck --check-prefix=DB -DUSER="$(id -un)" -DHOME="$(getent passwd $(id -u) | cut -d: -f6)" %s

@@ -3,10 +3,10 @@
 // first use. A re-check of the file that holds that use reports it again,
 // at the use's new line; a re-check of another file keeps it; and it goes
 // and comes with the layout of the argument or of the pattern. Every step
-// equals a fresh run (Scripts/incr_replay_check.py).
+// equals a fresh run (Scripts/fuzz.py replay)
 
 // RUN: rm -rf %t.d && mkdir -p %t.d/p && cp -r %S/inputs/layout/s %t.d/p/s
-// RUN: python3 %S/../../../Scripts/incr_replay_check.py --kairo %kairo_bin --root %t.d/p --entry s/main.k --flag=-I --flag=s --flag=--threads=2 --flag=--incr-replay-in-place --script %S/inputs/layout.replay --scratch %t.d/scratch | %FileCheck %s --implicit-check-not=DIFFERS
+// RUN: python3 %S/../../../Scripts/fuzz.py replay --kairo %kairo_bin --root %t.d/p --entry s/main.k --flag=-I --flag=s --flag=--threads=2 --flag=--incr-replay-in-place --script %S/inputs/layout.replay --scratch %t.d/scratch | %FileCheck %s --implicit-check-not=DIFFERS
 
 // The error the steps are about is there to lose.
 // RUN: rm -rf %t.one && cp -r %S/inputs/layout/s %t.one

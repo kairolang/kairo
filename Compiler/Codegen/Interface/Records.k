@@ -240,6 +240,10 @@ extend InterfaceEmitter {
 
     prot fn _type_def(self, d: *Decl) {
         self._spell->each_form(&null, d, fn () { self._type_form(d) })
+        var *sd? = dyn_cast_if_present<Declarations::StructDecl>(d)
+        if sd != &null && sd->tuple_arity > 0 {
+            self._fmt_tuple(unwrap!(sd), self._at(d))
+        }
     }
 
     priv fn _type_form(self, d: *Decl) {
@@ -771,7 +775,7 @@ extend InterfaceEmitter {
         }
 
         // f"{v}" on a struct with no conversion prints its fields
-        // (_fmt_fields); a tuple's record is no struct the user wrote.
+        // (_fmt_fields); a tuple's text stands beside it (_fmt_tuple)
         if isa<Declarations::StructDecl>(d)
             && !payload
             && !d->is_implicit

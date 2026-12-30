@@ -1,16 +1,16 @@
 # Ownership
 
 Document identifier: KS-MEM-0002  
-Issue: 1.0-w01  
-Date: 2026-12-23  
+Issue: 1.0-w02  
+Date: 2026-12-28  
 Quality state: draft  
 Visibility: public  
-Applicability: kairo 0.3.4 to 0.3.4, all targets  
+Applicability: kairo 0.3.5 to 0.3.5, all targets  
 Supersedes: none  
 Author: D. Kartik,  
 Kind: language  
 Page code: OWN  
-Status: partly implemented (kairo 0.3.4).
+Status: partly implemented (kairo 0.3.5).
 
 ## 2 Scope
 
@@ -18,7 +18,7 @@ Status: partly implemented (kairo 0.3.4).
 
 This page specifies how the compiler decides lifecycle categories, moves and copies, and how it checks a use after a move. It also specifies which pointer and `const` guarantees the compiler enforces.
 
-The language reference gives the language rules: ownership, class lifecycle, parameter modes, pointers and `unsafe`. Tether, the static memory-safety analysis of the language, is not implemented. The checks on this page are those of semantic analysis, except where the text names the backend.
+The language reference gives the language rules: ownership, class lifecycle, parameter modes, pointers and `unsafe`. Tether is all safety that the language itself gives. The proof engine of Tether, which proves each pointer access, is not implemented. The checks on this page are those of semantic analysis, except where the text names the backend.
 
 ## 3 Requirements
 
@@ -469,6 +469,8 @@ A match owns a scrutinee that is a temporary, a local that is not const, or a by
 OWN-93 When the match owns its scrutinee, such a binder takes the payload by move, and the scrutinee is moved-from from that point. A later read of it is `SC052E` with a note at the match.
 
 OWN-94 Over any other scrutinee that transfer is `SC182E`.
+
+OWN-281 A read of a `match` binder after the matched value may have changed or moved is `SC001E`. The change can come through a call, another name, another member of the same union, or a guard. A `const` binder of a number, `bool`, `char`, pointer or slice keeps the value that it matched.
 
 OWN-95 Elements of a vector, set or map literal that can be copied are copied in.
 

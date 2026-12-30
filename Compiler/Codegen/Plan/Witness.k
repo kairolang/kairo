@@ -58,6 +58,7 @@ import Codegen::Plan::Admit
 import Codegen::Plan::Early
 import Codegen::Plan::EmitPlan::{
     EmitPlan,
+    OwnText,
     PlanMode,
     PlanNeed,
 }
@@ -74,6 +75,7 @@ extend EmitPlan {
     /// lays them out); a concept conjoins its bases' concepts, so their
     /// primaries come first.
     fn _witness_primary(self, iface_in: *Decl?) -> usize {
+        var own = OwnText(&self)
         var *iface? = Speller::rep(
             DeclFacts::decl_pattern(Speller::rep(iface_in)),
         )
@@ -116,6 +118,7 @@ extend EmitPlan {
             return
         }
 
+        var own = OwnText(&self)
         // The rows its associated types' bounds rest on come with it, whether
         // or not this row needs a specialization of its own: a body reaching
         // `T::Item::Inner` spells `Holder_witness<Purse>` (ConformanceRow::
@@ -147,7 +150,9 @@ extend EmitPlan {
         // and the call rejected. A specialization's _witness_dep below makes it
         // complete too, but a row the primary serves never reaches that. A
         // generic row's conformer is dependent: its template is handled there.
-        if !EmitWitness::is_generic_row(row) {
+        // A refused row may be its own conformer's (InstanceEntry::rows), which
+        // is then being admitted
+        if !EmitWitness::is_generic_row(row) && !(seen && row->refused) {
             self._admit_type(row->conformer, PlanNeed::Complete)
         }
 
@@ -394,6 +399,7 @@ extend EmitPlan {
             return
         }
 
+        var own = OwnText(&self)
         self._witness_row(row)
         // Keyed with usize / isize folded, as a row's specialization is: one
         // C++ class per C++ type.
@@ -478,10 +484,10 @@ extend EmitPlan {
         var cs: [*ConstraintExpr]
         var *x?                   = DeclFacts::decl_extension_of(f)
         if x != &null {
-            Speller::impl_bounds(DeclFacts::decl_requires_clause(x), &cs)
+            Speller::impl_tests(DeclFacts::decl_requires_clause(x), &cs)
         }
 
-        Speller::impl_bounds(DeclFacts::decl_requires_clause(f), &cs)
+        Speller::impl_tests(DeclFacts::decl_requires_clause(f), &cs)
         for var i: usize = 0; i < cs.size(); ++i {
             var *c = cs[i]
             if is_null_addr(c->rhs)

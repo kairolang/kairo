@@ -18,10 +18,15 @@ ffi "c++" import "clang/AST/Decl.h"
 ffi "c++" import "clang/AST/DeclCXX.h"
 ffi "c++" import "clang/AST/DeclTemplate.h"
 ffi "c++" import "clang/Basic/Diagnostic.h"
+ffi "c++" import "clang/Basic/DiagnosticIDs.h"
+ffi "c++" import "clang/Basic/DiagnosticOptions.h"
 ffi "c++" import "clang/Basic/DiagnosticSema.h" // warn_return_value_udt
+ffi "c++" import "llvm/ADT/STLExtras.h" // is_contained
+ffi "c++" import "llvm/ADT/SmallVector.h"
 ffi "c++" import "Native/Types.hh"
 
 import Support::Ascii::find
+import std
 import std::c_char
 
 /// Why a record can be copied only from a non-const lvalue: `rec` is the
@@ -601,6 +606,72 @@ pub fn clang_diag_names_namespace(const info: clang::Diagnostic) -> bool {
     }
 
     return false
+}
+
+/// True for a warning clang shows only under a flag
+pub fn clang_diag_off_by_default(const info: clang::Diagnostic) -> bool {
+    var unsafe *de = info.getDiags()
+    return de != &null
+        && de->getDiagnosticIDs()->getDefaultMapping(
+            info.getID(),
+        ).getSeverity() == clang::diag::Severity::Ignored
+}
+
+/// True for a warning clang leaves out by default that no code of the command
+/// line names (`-W C1120`, its group or one that holds it). -Wall, -Wextra and
+/// -Wpedantic, by their codes too (C20, C354, C794), are about the C++ of the
+/// build
+pub fn clang_diag_not_asked(const info: clang::Diagnostic) -> bool {
+    if !clang_diag_off_by_default(info) {
+        return false
+    }
+
+    var unsafe *de    = info.getDiags()
+    var        ids    = de->getDiagnosticIDs()
+    var        *words = &de->getDiagnosticOptions().Warnings
+    for var i: usize = 0; i < words->size(); ++i {
+        var w = kairo::std::from_std_string<string>((*words)[i])
+        if w == "all" || w == "extra" || w == "pedantic" || w.starts_with("no-") {
+            continue
+        }
+
+        var group = llvm::SmallVector<clang::diag::kind, 8>()
+        if !ids->getDiagnosticsInGroup(
+            clang::diag::Flavor::WarningOrError,
+            llvm::StringRef((*words)[i]),
+            &group,
+        )
+            && llvm::is_contained(group, info.getID()) {
+            return false
+        }
+    }
+
+    return true
+}
+
+/// The warning options of the diagnostics in clang's group `group` and the
+/// groups it holds: `unused` has `unused-variable` among them
+pub fn clang_group_options(const group: string) -> [string] {
+    var ids           = clang::DiagnosticIDs()
+    var kind          = llvm::SmallVector<clang::diag::kind, 8>()
+    var out: [string]
+    if ids.getDiagnosticsInGroup(
+        clang::diag::Flavor::WarningOrError,
+        kairo::sref(group),
+        &kind,
+    ) {
+        return out // no such group
+    }
+
+    for var i: usize = 0; i < kind.size(); ++i {
+        out.push(
+            kairo::std::from_std_string<string>(
+                ids.getWarningOptionForDiag(kind[i]).str(),
+            ),
+        )
+    }
+
+    return out
 }
 
 /// True for -Wreturn-type-c-linkage about a record C receives as written: its

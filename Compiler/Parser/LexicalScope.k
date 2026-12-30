@@ -355,6 +355,8 @@ pub class PendingQuals {
 
     pub var flags: FlagSet<TypeQualFlags, u16>
     pub var spans: [QualSpan]
+    /// Where `unsafe` is spelled (ASTParse::spelled_range); invalid without one
+    pub var unsafe_at: SourceRange = SourceRange::invalid()
 
     fn PendingQuals(self) {
         self.spans.reserve(4)
@@ -379,5 +381,6 @@ pub class PendingQuals {
     fn clear(self) {
         self.flags = FlagSet<TypeQualFlags, u16>()
         self.spans.clear()
+        self.unsafe_at = SourceRange::invalid()
     }
 }

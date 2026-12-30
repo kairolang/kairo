@@ -1,7 +1,6 @@
-#!/usr/bin/env python3
 """Add the cross-target sysroots the lit suite compiles for to a tree.
 
-    lit_sysroots.py --repo OWNER/NAME --tag TAG --archive NAME --sums FILE --into DIR
+    ci.py lit-sysroots --repo OWNER/NAME --tag TAG --archive NAME --sums FILE --into DIR
 
 A tree's own sysroot/ holds only its target's roots (the seed archive's, or
 Darwin's from ci-deps), but the suite also compiles for Linux (gnu and musl),
@@ -12,15 +11,16 @@ the same on every runner. A root DIR already has is kept: it is the one the
 tree was built and staged with.
 
 The same script unpacks the release share (kairo-share-llvm<major>, made by
-pack_sysroots.py --share) into a tree's share/kairo: its top-level dirs are
+ci.py pack-sysroots --share) into a tree's share/kairo: its top-level dirs are
 added the same way, one the tree already has is kept.
 
 Portable on purpose: it needs neither gh nor the zstd tool (the REST API with
 GH_TOKEN; zstd if on PATH, else the zstandard module).
 """
-import argparse, hashlib, io, json, os, shutil, subprocess, sys, tarfile
+import argparse, contextlib, json, os, shutil, subprocess, sys, tarfile
 
-from gh_api import api
+from ci.gh_api import api
+from common import sha256
 
 
 def download(repo, tag, name, token, dest):
@@ -32,16 +32,26 @@ def download(repo, tag, name, token, dest):
         shutil.copyfileobj(r, f, 1 << 20)
 
 
+@contextlib.contextmanager
 def tar_stream(path):
-    """A readable stream of the tar inside the .tar.zst."""
+    """A readable stream of the tar inside the .tar.zst. Nothing holds `path` open after the with block:
+    zstd outlives its last byte, and Windows deletes no open file."""
     if shutil.which("zstd"):
-        return subprocess.Popen(["zstd", "-dc", path], stdout=subprocess.PIPE).stdout
+        with subprocess.Popen(["zstd", "-dc", path], stdout=subprocess.PIPE) as z:
+            yield z.stdout
+            # tarfile stops at the end mark; zstd still writes the padding behind it
+            while z.stdout.read(1 << 20):
+                pass
+        if z.returncode != 0:
+            sys.exit(f"::error::zstd failed on {os.path.basename(path)}")
+        return
     try:
         import zstandard
     except ImportError:
         subprocess.run([sys.executable, "-m", "pip", "install", "--quiet", "zstandard"], check=True)
         import zstandard
-    return zstandard.ZstdDecompressor(max_window_size=1 << 27).stream_reader(open(path, "rb"))
+    with open(path, "rb") as f:
+        yield zstandard.ZstdDecompressor(max_window_size=1 << 27).stream_reader(f)
 
 
 def main():
@@ -58,17 +68,14 @@ def main():
         sys.exit(f"::error::{a.sums} has no line for {a.archive}")
     tmp = os.path.join(os.environ.get("RUNNER_TEMP", "."), a.archive)
     download(a.repo, a.tag, a.archive, os.environ["GH_TOKEN"], tmp)
-    h = hashlib.sha256()
-    with open(tmp, "rb") as f:
-        for chunk in iter(lambda: f.read(1 << 20), b""):
-            h.update(chunk)
-    if h.hexdigest() != want:
-        sys.exit(f"::error::{a.archive}: sha256 {h.hexdigest()}, {a.sums} says {want}")
+    got = sha256(tmp)
+    if got != want:
+        sys.exit(f"::error::{a.archive}: sha256 {got}, {a.sums} says {want}")
 
     os.makedirs(a.into, exist_ok=True)
     have = {n for n in os.listdir(a.into) if os.path.isdir(os.path.join(a.into, n))}
     added, kept = set(), set()
-    with tarfile.open(fileobj=tar_stream(tmp), mode="r|") as tar:
+    with tar_stream(tmp) as stream, tarfile.open(fileobj=stream, mode="r|") as tar:
         for m in tar:
             top = m.name.split("/", 1)[0]
             if top in have:
@@ -82,6 +89,3 @@ def main():
     print(f"added {len(added)} roots: {' '.join(sorted(added))}")
     if kept:
         print(f"kept the tree's own: {' '.join(sorted(kept))}")
-
-
-main()

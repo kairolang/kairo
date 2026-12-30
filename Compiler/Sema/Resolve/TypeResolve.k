@@ -306,6 +306,7 @@ import Sema::Type::LaneRules::{
     report_form_written,
     report_lane_fault,
 }
+import Sema::Type::MixinPart::MixinParts
 import Sema::Type::PanicSets::PanicSets
 import Sema::Type::Substitution::Substitution
 import Sema::Type::TargetFeatures::has_float_format
@@ -8734,6 +8735,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
         )
 
         self._leave_record(n, n->generic_params, n->spec_args, saved)
+        MixinParts::note_class(self.sc, n)
         return out
     }
 

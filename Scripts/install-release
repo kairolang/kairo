@@ -16,7 +16,10 @@ set "x\" <# " "$@"
 # as ANSI).
 #
 # Both halves download kairo-<ver>-<triple>.{tar.xz,zip} and SHA256SUMS, verify the archive
-# BEFORE unpacking, never need root, and install per user:
+# BEFORE unpacking, never need root, and install per user. When minisign is installed they first
+# verify SHA256SUMS against SHA256SUMS.minisig with the release key in this file, and refuse a
+# release with no valid signature unless KAIRO_VERSION pins one below 0.3.5; without minisign they
+# say that the signature was not checked. An archive given by hand (KAIRO_ARCHIVE) is checked against KAIRO_SHA256 only.
 #
 #   KAIRO_VERSION    version to install            (default: the latest release)
 #   KAIRO_PREFIX     sh: install prefix            (default: $HOME/.local; tree in
@@ -55,6 +58,12 @@ set "x\" <# " "$@"
 # demand by ksys, the first time --target names it, and cached.
 
 BUILD_CMD='python3 build.py --release'
+
+# The public half of the key that signs a release's SHA256SUMS (minisign, Ed25519). The PowerShell
+# half holds the same key; packaging refuses a release unless both are one real key
+KAIRO_PUBKEY='RWQ6AMXEX/bGhUb0hRZ1SqRykNa30HysUSixE/E9pV08quvzTxNOWU/1'
+# The verifier. KAIRO_TEST_MINISIGN is a test hook, deliberately undocumented
+MINISIGN=${KAIRO_TEST_MINISIGN:-minisign}
 
 say() { printf 'kairo-install: %s\n' "$*"; }
 die() { printf 'kairo-install: error: %s\n' "$*" >&2; exit 1; }
@@ -231,6 +240,21 @@ fetch_sums() { # dest
     # GitHub sends the JSON on one line: one key per line first.
     tr ',{' '\n\n' < "$1.json" | awk -F'"' '$2 == "name" { n = $4 } $2 == "digest" && $4 ~ /^sha256:/ { print substr($4, 8) "  " n }' > "$1"
     [ -s "$1" ]
+}
+
+# Verifies SHA256SUMS as downloaded, before anything reads it, and sets SIGNED on a good
+# signature. A release with no SHA256SUMS.minisig, or a machine with no minisign, leaves it empty
+check_signature() { # sums
+    SIGNED=
+    have "$MINISIGN" || return 0
+    fetch "$BASE/SHA256SUMS.minisig" "$1.minisig" 2>/dev/null || return 0
+    "$MINISIGN" -V -q -P "$KAIRO_PUBKEY" -m "$1" -x "$1.minisig" || die "the signature of SHA256SUMS is not valid; nothing was installed"
+    SIGNED=1
+}
+
+# 0.3.5 is the first release published with a signature
+signed_release() { # version
+    awk -v v="$1" 'BEGIN { split(v, a, "[^0-9]+"); exit !(a[1] > 0 || a[2] > 3 || (a[2] == 3 && a[3] >= 5)) }'
 }
 
 # The newest v<version>-patch.<N> tag of the releases list (the newest 100), highest N, or nothing.
@@ -417,6 +441,7 @@ main() {
             BASE="$REL/download/$ptag"
             fetch_sums "$TMP/SHA256SUMS" || die "could not get the checksums for $ptag ($BASE/SHA256SUMS)"
         fi
+        check_signature "$TMP/SHA256SUMS"
         # "<hash> *<name>" (sha256sum's binary mode, its default on Windows) reads as "<hash>  <name>"
         sed 's/^\([0-9a-fA-F]*\) \*/\1  /' "$TMP/SHA256SUMS" > "$TMP/sums" && mv "$TMP/sums" "$TMP/SHA256SUMS"
         want=
@@ -441,6 +466,15 @@ main() {
       to build it yourself:  $BUILD_CMD
       (KAIRO_TRIPLE=<triple> overrides detection)"
         fi
+        if [ -n "$SIGNED" ]; then say "signature of SHA256SUMS ok"
+        elif ! have "$MINISIGN"; then say "signature not checked: minisign is not installed"
+        # only a pin turns the check off: an archive's name is whatever the release says it is
+        elif [ -n "${KAIRO_VERSION:-}" ] && ! signed_release "$KAIRO_VERSION" && ! signed_release "$VERSION"; then
+            say "signature not checked: releases before 0.3.5 are not signed"
+        else
+            die "Kairo $VERSION has no signature ($BASE/SHA256SUMS.minisig could not be downloaded); nothing was installed.
+      Releases before 0.3.5 are not signed: to install one, set KAIRO_VERSION to its version"
+        fi
         say "downloading $ARCHIVE"
         fetch_progress "$BASE/$ARCHIVE" "$TMP/$ARCHIVE" "Downloading Kairo $VERSION" || die "could not download $BASE/$ARCHIVE"
         got=$(sha256_of "$TMP/$ARCHIVE")
@@ -458,8 +492,10 @@ main() {
     if [ "$EXT" = zip ]; then
         have unzip || die "need unzip to unpack $ARCHIVE"
         unzip -q "$ARCHIVE_PATH" -d "$STAGE" || die "could not unpack $ARCHIVE"
-        # Release binaries are not notarized; clear Gatekeeper's quarantine flag.
-        if have xattr; then xattr -dr com.apple.quarantine "$STAGE" 2>/dev/null || true; fi
+        if have xattr; then
+            say "clearing the macOS quarantine mark: these programs are not notarized by Apple, so macOS would refuse to run them"
+            xattr -dr com.apple.quarantine "$STAGE" 2>/dev/null || true
+        fi
     else
         have xz || die "need xz to unpack $ARCHIVE"
         tar -xJf "$ARCHIVE_PATH" -C "$STAGE" || die "could not unpack $ARCHIVE"
@@ -495,6 +531,9 @@ exit $?
 # ---------------------------------------------------------------------------------------
 # PowerShell half (Windows PowerShell 5.1 and pwsh 7). Everything above is a comment here.
 # ---------------------------------------------------------------------------------------
+# The same key as KAIRO_PUBKEY in the sh half
+$KairoPublicKey = 'RWQ6AMXEX/bGhUb0hRZ1SqRykNa30HysUSixE/E9pV08quvzTxNOWU/1'
+
 function Get-Remote([string]$Url, [string]$Dest) {
     # file:// is for testing a local dist/ directory; Invoke-WebRequest only does it on 5.1.
     if ($Url -like 'file://*') { Copy-Item -LiteralPath ([Uri]$Url).LocalPath -Destination $Dest -Force }
@@ -645,6 +684,25 @@ function Get-ReleaseSums([string]$Base, [string]$Sums) {
     }
 }
 
+# Whether this machine has minisign. KAIRO_TEST_MINISIGN is a test hook, deliberately undocumented
+function Get-Minisign {
+    $name = if ($env:KAIRO_TEST_MINISIGN) { $env:KAIRO_TEST_MINISIGN } else { 'minisign' }
+    Get-Command $name -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+}
+
+# Verifies SHA256SUMS as downloaded; $true on a good signature, $false when there is none
+function Test-Signature([string]$Minisign, [string]$Base, [string]$Sums) {
+    try { Get-Remote "$Base/SHA256SUMS.minisig" "$Sums.minisig" } catch { return $false }
+    & $Minisign -V -q -P $KairoPublicKey -m $Sums -x "$Sums.minisig" | Out-Host
+    if ($LASTEXITCODE -ne 0) { throw 'the signature of SHA256SUMS is not valid; nothing was installed' }
+    $true
+}
+
+# 0.3.5 is the first release published with a signature
+function Test-SignedRelease([string]$Ver) {
+    ($Ver -match '^\d+\.\d+\.\d+') -and ([version]$Matches[0] -ge [version]'0.3.5')
+}
+
 # The newest v<version>-patch.<N> tag of the releases list (the newest 100), highest N, or $null.
 # KAIRO_TEST_API_URL is a test hook, deliberately undocumented.
 function Get-PatchTag([string]$Ver) {
@@ -752,6 +810,8 @@ function Install-Kairo {
                 $base = "$relUrl/download/$ptag"
                 Get-ReleaseSums $base $sums
             }
+            $minisign = Get-Minisign
+            $signed = $minisign -and (Test-Signature $minisign.Source $base $sums)
             $want = $null
             $avail = @()
             $found = $null; $foundHash = $null; $foundVer = $null
@@ -775,6 +835,14 @@ function Install-Kairo {
             if (-not $want) {
                 $list = if ($avail.Count) { $avail -join ' ' } else { 'none' }
                 throw "no archive for $triple in this release (kairo-<version>-$triple.$ext is not listed in SHA256SUMS).`n  available: $list`n  to build it yourself:  $buildCmd`n  (set KAIRO_TRIPLE=<triple> to override detection)"
+            }
+            if ($signed) { Write-Host 'kairo-install: signature of SHA256SUMS ok' }
+            elseif (-not $minisign) { Write-Host 'kairo-install: signature not checked: minisign is not installed' }
+            # only a pin turns the check off: an archive's name is whatever the release says it is
+            elseif ($env:KAIRO_VERSION -and -not (Test-SignedRelease $env:KAIRO_VERSION) -and -not (Test-SignedRelease $ver)) {
+                Write-Host 'kairo-install: signature not checked: releases before 0.3.5 are not signed'
+            } else {
+                throw "Kairo $ver has no signature ($base/SHA256SUMS.minisig could not be downloaded); nothing was installed.`n  Releases before 0.3.5 are not signed: to install one, set KAIRO_VERSION to its version"
             }
             Write-Host "kairo-install: downloading $archive"
             try { Get-RemoteProgress "$base/$archive" $zip "Downloading Kairo $ver" } catch { throw "could not download $base/$archive : $($_.Exception.Message)" }

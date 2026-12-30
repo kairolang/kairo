@@ -291,6 +291,15 @@ extend EmitPlan {
     /// where the primary stores it by value, else Fwd; the instance itself
     /// recorded for tier 3.
     priv fn _admit_instance(self, e: *InstanceEntry, need: PlanNeed) {
+        self._require_open()
+        // ahead of every return below: an instance met first inside a reach
+        // may be named later, when nothing is left to admit for it
+        if self._reaching == 0
+            && self._tracks_names()
+            && self._named_seen.insert(e as usize as u64).second {
+            self._named.push(e)
+        }
+
         var *prim? = Speller::rep(e->primary)
         // clang instantiates it from the PCH, but its arguments are spelled in
         // THIS TU's text: `std::vector<Loc::File::File *>` in a foreign class's
@@ -1252,7 +1261,9 @@ extend EmitPlan {
     priv fn _admit_reached(self, e: *InstanceEntry) {
         var rs: [*InstanceEntry]
         unwrap!(self._cg->instances)->reached_of(e, &rs)
+        self._reaching += 1
         self._admit_all(rs)
+        self._reaching -= 1
     }
 
     /// What member templates' bodies reach on the receivers the plan holds
@@ -1265,17 +1276,10 @@ extend EmitPlan {
         var kept_at: [usize]
         // Admitting may append to the list: it grows under this loop.
         for var i: usize = 0; i < self._on_owner.size(); ++i {
-            var *e                       = self._on_owner[i]
-            var at                       = self._on_owner_at[i]
-            var owners: [*InstanceEntry]
-            var rs:     [*InstanceEntry]
-            unwrap!(self._cg->instances)->owner_reach_of(e, at, &owners, &rs)
-            var held = true
-            for var k: usize = 0; held && k < owners.size(); ++k {
-                held = self._holds_instance(owners[k])
-            }
-
-            if !held {
+            var *e                   = self._on_owner[i]
+            var at                   = self._on_owner_at[i]
+            var rs: [*InstanceEntry]
+            if !self._held_owner_reach(e, at, &rs) {
                 kept.push(e)
                 kept_at.push(at)
                 continue
@@ -1285,13 +1289,35 @@ extend EmitPlan {
             // Only the body of `e` reaches them.
             var outer = self._in_body
             self._in_body = true
+            self._reaching += 1
             self._admit_all(rs)
+            self._reaching -= 1
             self._in_body = outer
         }
 
         self._on_owner    = kept
         self._on_owner_at = kept_at
         return took
+    }
+
+    /// What the body of member template `e` reaches on the receiver of its
+    /// on_owners[at], appended to `out`; false when the plan does not hold
+    /// every owner that receiver is
+    fn _held_owner_reach(self, e: *InstanceEntry, at: usize, out: *[*InstanceEntry]) -> bool {
+        var owners: [*InstanceEntry]
+        var rs:     [*InstanceEntry]
+        unwrap!(self._cg->instances)->owner_reach_of(e, at, &owners, &rs)
+        for *o in owners {
+            if !self._holds_instance(*o) {
+                return false
+            }
+        }
+
+        for *r in rs {
+            out->push(*r)
+        }
+
+        return true
     }
 
     priv fn _holds_instance(self, e: *InstanceEntry) -> bool {

@@ -81,6 +81,7 @@ import AST::DeclFacts::{
     peel_ref,
 }
 import AST::ExprFacts::{
+    arg_place,
     called_generic_closure,
     const_lvalue,
     explicit_canon_args,
@@ -2383,12 +2384,8 @@ pub class <T: type> CallTyping {
 
     /// The type of the parameter argument `i` reaches at every candidate of a
     /// call only the instance resolves, or null when the candidates differ or
-    /// where it lands is the instance's to say. A pack expansion's length is
-    /// unknown here: an argument before every expansion counts from the
-    /// front, one after every expansion from the back, which a candidate
-    /// with a pack or a defaulted parameter leaves unknown. A named argument
-    /// is placed by its name; one before `i` stops the count from the front,
-    /// one after it the count from the back.
+    /// where it lands is the instance's to say (arg_place). A named argument
+    /// is placed by its name.
     ///
     /// With `recv` the parameter is read at the receiver's own arguments
     /// first (`push(v: T)` on a `[Box<i64>]` takes a `Box<i64>`), and with
@@ -2438,28 +2435,6 @@ pub class <T: type> CallTyping {
                         recv:         *Type? = &null,
                         seed:         *Type? = &null,
                         expect:       *Type? = &null) -> bool {
-        var front = true
-        var back  = true
-        for var k: usize = 0; k < list.size(); ++k {
-            var *ek = list[k]
-            if is_null_addr(ek) {
-                continue
-            }
-
-            var open = named_call_arg_value(ek) != &null
-                || isa_and_present<PackExpansionExpr>(
-                    self.dyn()->tu.strip_parens(ek),
-                )
-
-            if open && k <= i {
-                front = false
-            }
-
-            if open && k >= i {
-                back = false
-            }
-        }
-
         // a named argument reaches the parameter of its name, wherever it is
         var name = ""
         var *ei  = list[i]
@@ -2467,10 +2442,6 @@ pub class <T: type> CallTyping {
             name = self.dyn()->sc->ctx->get_spelling(
                 cast<NamedArgExpr>(ei)->name,
             )
-        }
-
-        if name == "" && !front && !back {
-            return false
         }
 
         for var d: usize = 0; d < all.size(); ++d {
@@ -2497,26 +2468,8 @@ pub class <T: type> CallTyping {
                         at = j
                     }
                 }
-            } else if front {
-                for var j: usize = 0; j <= i && j < view.size(); ++j {
-                    if view[j]->is_pack {
-                        return false
-                    }
-                }
-
-                at = i
             } else {
-                for var j: usize = 0; j < view.size(); ++j {
-                    if view[j]->is_pack || view[j]->default_val != &null || view[j]->has_default {
-                        return false
-                    }
-                }
-
-                if list.size() - i > view.size() {
-                    return false
-                }
-
-                at = view.size() - (list.size() - i)
+                at = arg_place(list, i, unwrap!(f), view)
             }
 
             if at >= view.size() || view[at]->type_ == &null {

@@ -35,7 +35,7 @@ fn mk(n: i32) -> string {
 
 fn grown(const x: string) -> string {
     var out = string()
-    out.push_str(x)
+    out.push_string(x)
     return out
 }
 

@@ -74,7 +74,7 @@ fn main() -> i32 {
 }
 
 // RUN: rm -rf %t && mkdir -p %t
-// RUN: python3 %S/../../Scripts/sys_gen.py gen --out %t/sys
+// RUN: python3 %S/../../Scripts/gen.py sys gen --out %t/sys
 // RUN: %kairo --sys-dir %t/sys %s -o %t/unmount.exe
 // RUN: cd %t && unshare -rm sh -c 'mkdir m && mount -t tmpfs t m && { ./unmount.exe & p=$!; until [ -e ready ]; do sleep 0.05; done; umount m && echo unmounted; wait $p; }' | %FileCheck %s
 // REQUIRES: shell, host-linux

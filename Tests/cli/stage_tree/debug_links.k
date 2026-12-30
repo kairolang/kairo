@@ -1,4 +1,4 @@
-// Scripts/stage_tree.py bundles the shared libraries a Linux tree's binaries
+// Scripts/llvm.py stage bundles the shared libraries a Linux tree's binaries
 // load. A debug tree links the ones that come from the LLVM build (libLLVM,
 // libclang-cpp: hundreds of MB per tree) instead of copying them; a release
 // tree copies them, so it stays relocatable. Restaging converts either way,

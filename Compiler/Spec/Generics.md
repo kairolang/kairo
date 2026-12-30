@@ -111,7 +111,7 @@ GENERIC-24 The error for an operator or a conversion names what grants it.
 
 GENERIC-25 The rule that `===` compares pointees never applies through `T`.
 
-GENERIC-26 An f-string hole uses the `repr` of the bounds, and then an `op as` of the bounds that returns `string`. With neither, the hole is deferred, and each instance selects its formatter (see KS-TLC-0017 1.0-w01 3.2).
+GENERIC-26 An f-string hole uses the requirement of the bounds that has the name and signature `Repr` declares, and then the one `ToString` declares. With neither, the hole is deferred, and each instance selects its formatter (see KS-TLC-0017 1.0-w01 3.2).
 
 GENERIC-27 An instance with no formatter for a deferred hole is `SC081E` at the use that makes the instance (see 3.3.3).
 
@@ -143,6 +143,8 @@ a. A literal that is written into a value of that type.
 
 b. A literal that is passed where the parameter of the callee is bound to that type.
 
+
+GENERIC-252 In braces with an inferred head, a value is `SC028E` when the type of its field depends on arguments inferred from a later value, that type can give another number, and a nullable is known there. In a generic body, a number in braces that the field of the specialization does not take without `as` is `SC028E`, also in a method that is never called.
 
 In item b of GENERIC-38, the parameter is bound by deduction from another argument, by an explicit argument or by a recursive call.
 
@@ -198,6 +200,10 @@ GENERIC-55 In an expression, the bare name is the generic type itself, and `Seq<
 GENERIC-56 Substitution of an empty pack into `Seq<T...>` gives the instance `Seq<>`.
 
 GENERIC-57 The type pack of a primary type, of a generic function or of a partial specialization shall be its last generic parameter. Another position is `SC116E`.
+
+GENERIC-250 A method parameter typed over the type pack of its class accepts the matching argument.
+
+GENERIC-251 In a loop over a type pack, `T` is the type of the current argument, also in `f<T>()` and `Seq<T>`. The form `T...` is the whole list.
 
 GENERIC-58 The result of a call through an interface bound is an ordinary value. Members bind on it, and initializers and returns are checked. Arguments are ranked against the types of the bound.
 
@@ -388,6 +394,8 @@ GENERIC-111 Where a form A and a form B both apply to one instance and argument 
 
 GENERIC-112 Two specializations that fix the same arguments are `SC333E` too.
 
+GENERIC-248 Two member specializations whose arguments are two Kairo types and one type for the target, as `usize` and `u64` on x86_64 Linux, are `R052E`. This holds for the arguments of the method and for those of the class. On macOS `usize` and `u64` are two types, and both specializations stand.
+
 GENERIC-113 The compiler reports GENERIC-111 after the last import group, when every file that can specialize the method has its types. Therefore `--type-check-only` and the language server report it.
 
 GENERIC-114 While a file of GENERIC-113 has errors that stop it earlier, the overlap is not reported.
@@ -561,6 +569,16 @@ GENERIC-161 The error of GENERIC-160 has a note at the use in the deepest body a
 
 GENERIC-162 Polymorphic recursion through a pointer, such as `*L<Wrap<T>>` inside `L<T>`, gives the error of GENERIC-160.
 
+GENERIC-244 The conformance of an instance can depend on the conformance of another instance of its declaration. More than twice `--cmax-generic-depth` such questions inside each other are `SC160E`, "conformance depth exceeds N", at the declaration. It is reported once per file.
+
+GENERIC-245 A conformance that depends on itself through a `requires` clause holds unless another part of the clause is false.
+
+GENERIC-249 The instances of one declaration that ask for one interface inside each other are limited to twice `--cmax-generic-depth`. More than that is `SC160E` at the declaration.
+
+GENERIC-246 A clause under which a type conforms to an interface only if it does not is an error at the test that contradicts itself.
+
+GENERIC-247 An extension whose `requires` clause is false for a type gives that type no member. A `T impl I` test and a bound then do not count its members.
+
 #### 3.3.2 Panic set of a generic body
 
 GENERIC-163 The compiler computes the panic set of a generic body once, at its definition. The set names the parameters of the body.
@@ -589,7 +607,7 @@ GENERIC-172 A deferred f-string hole is checked at each live instance, also unde
 
 GENERIC-173 An instance whose hole of GENERIC-172 has no formatter is `SC081E` at the use that makes the instance.
 
-GENERIC-174 An instance whose `const` value has a `repr` or an `op as` with a mutable `self` is `SC063E` at the use that makes the instance.
+GENERIC-174 A `repr` or an `op as` to `string` that does not fit its interface is `SC162E` at the use that makes the instance.
 
 GENERIC-175 A failing instance is reported once. A second use of it, or a second chain that reaches it, reports nothing.
 
@@ -661,6 +679,10 @@ GENERIC-189 The `impl` bounds of a generic constructor, as in `pub fn <S impl By
 
 GENERIC-190 The `impl` bounds of an extension, in its parameter list or in its `requires` clause, are checked at every instance of one of its members. A receiver that does not meet one is `SC162E` at the use, with a note on the bound.
 
+GENERIC-242 The value conditions in the `requires` clause of an extension belong to each of its members. A member whose condition is false for the receiver is not viable for that receiver. No conformance, copy or implicit conversion comes from such a member.
+
+GENERIC-243 A use that finds only a member that is not viable by GENERIC-242 is an error. It is `SC153E` for a call by name and for an `op as` cast, and `SC300E` for an operator and for a static use.
+
 GENERIC-191 An instance of a generic operator is an instantiation site, as the instance of a call is.
 
 GENERIC-192 A translation unit that uses an instance that another translation unit made live checks its bounds again, against its own imports (see KS-GEN-0003 1.0-w01 3.1).
@@ -678,6 +700,8 @@ By GENERIC-193, `requires T impl I` beside `requires !(T impl I)` never tie. Nei
 GENERIC-194 An inline bound counts as a conjunct of the clause, so a failed `<T impl I>` counts the same.
 
 GENERIC-195 An undecided clause leaves the candidate viable.
+
+Sema decides the `sizeof` of a builtin type, a pointer, an array, a plain struct, a class and an enum without payloads. It leaves open the `sizeof` of a class with a base and of a generic instance that is not zero-sized. It also leaves open the `sizeof` of an enum with payloads and of a C++ type.
 
 GENERIC-196 When the clause is the only thing against the one viable candidate, the candidate stays selected. The check of the instance reports it, as `SC162E` or `SC300E`.
 

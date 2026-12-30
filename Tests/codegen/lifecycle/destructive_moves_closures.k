@@ -120,10 +120,10 @@ fn main() -> i32 {
 // CXX: [a = static_cast< ::{{.*}}::Res &&>(__k_s_a.v)]
 // CXX-LABEL: void one_path(bool c) noexcept {
 // CXX: ::__kairo_ulf< ::{{.*}}::Res> __k_s_a {
-// CXX: [a =(__k_s_a.live = false, static_cast< ::{{.*}}::Res &&>(__k_s_a.s.v))]
+// CXX: [a =(__k_s_a.live = false, void(), static_cast< ::{{.*}}::Res &&>(__k_s_a.s.v))]
 // CXX-LABEL: void by_pointer() noexcept {
 // CXX-NOT: __kairo_ul
-// CXX: [a = & a]
+// CXX: [a = __builtin_addressof(a)]
 
 // REQUIRES: clang
 // RUN: rm -rf %t.d %t.o2.d

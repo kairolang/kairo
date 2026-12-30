@@ -14,9 +14,10 @@
 ///   worker again when it is next run.
 ///
 ///   A process per run (Workers.k start_index) stays the fallback and the
-///   crash boundary: for an entry that finds no worker to take or one no
-///   project lists, for the revision a worker died or timed out on, and while a
-///   worker that keeps dying has its restarts spent (RestartBudget).
+///   crash boundary: for an entry that finds no worker to take, for a file no
+///   project lists until a run of it was slow, for the revision a worker died
+///   or timed out on, and while a worker that keeps dying has its restarts
+///   spent (RestartBudget).
 ///
 ///   A BUFFER THAT DOES NOT PARSE is not a run of any kind. Its text is sent
 ///   to the worker to be TRIED AND NOT KEPT (`aside`, Index/LiveWorker.k): a
@@ -125,15 +126,22 @@ extend Server {
         return n
     }
 
-    /// Is entry `ei` analysed by a live worker? A project's entries only:
-    /// a file checked on its own is small, and a process for it costs
-    /// nothing to keep correct. An entry that has no slot takes one here.
+    /// Is entry `ei` analysed by a live worker? A file checked on its own is
+    /// from its first slow run until its buffer is closed: before that a
+    /// process answers as fast and keeps no graph in memory. An entry that
+    /// has no slot takes one here
     fn live_takes(self, ei: usize) -> bool {
-        if (!self.live_on) || self.entries[ei].adhoc || self.entries[ei].entry.is_empty() {
+        if (!self.live_on) || self.entries[ei].entry.is_empty() {
             return false
         }
 
         var k = self.live_of(ei)
+        if self.entries[ei].adhoc
+            && ((self.docs.index_of_path(self.entries[ei].entry) == usize::MAX)
+                || ((k == usize::MAX) && (!self.entries[ei].slow))) {
+            return false
+        }
+
         if k == usize::MAX {
             var c = LiveChild()
             c.entry = self.entries[ei].entry.copy()
@@ -353,7 +361,7 @@ extend Server {
                       const mpath: string,
                       key:         u64,
                       t0_us:       i64) -> bool {
-        if (!self.live_on) || self.entries[ei].adhoc {
+        if !self.live_on {
             return false
         }
 
@@ -667,9 +675,8 @@ extend Server {
 
         for var i: usize = 0; i < self.entries.size(); ++i {
             if self.entries[i].entry == entry {
-                self.entries[i].running      = false
-                self.entries[i].dirty        = true
-                self.entries[i].live_pending = 0
+                self.entries[i].running = false
+                self.entries[i].dirty   = true
             }
         }
     }
@@ -1110,7 +1117,8 @@ extend Server {
 
     /// Buffer `di`'s text is to be kept, not tried, from the next request on:
     /// of every live worker that holds the file, since the others' answers to
-    /// the change may still be out, and none of them asks for a request.
+    /// the change may still be out, and none of them asks for a request. Which
+    /// files an entry holds is not known before its first run lands
     fn keep_next_(self, di: usize) {
         self.docs.docs[di].probe_ok_at = self.docs.docs[di].changed_at
         for var i: usize = 0; i < self.entries.size(); ++i {
@@ -1118,7 +1126,7 @@ extend Server {
             // The record outlives a worker another entry took.
             if (k != usize::MAX)
                 && self.lives[k].held
-                && self.entries[i].holds(self.docs.docs[di].path) {
+                && ((!self.entries[i].ran) || self.entries[i].holds(self.docs.docs[di].path)) {
                 self.entries[i].dirty      = true
                 self.entries[i].change_rev = self.rev
             }
@@ -1244,6 +1252,24 @@ extend Server {
         self.entries[ei].ran  = ran
     }
 
+    /// Whether child `k` has nothing in flight and nobody reads its graph: the
+    /// file was checked on its own, and its buffer is closed or a project's
+    /// entry holds it
+    fn live_unread_(const self, k: usize) -> bool {
+        if (self.lives[k].pid < 0) || (!self.lives[k].sent.is_empty()) {
+            return false
+        }
+
+        for var i: usize = 0; i < self.entries.size(); ++i {
+            if self.entries[i].entry == self.lives[k].entry {
+                return self.entries[i].adhoc
+                    && (self.docs.index_of_path(self.lives[k].entry) == usize::MAX)
+            }
+        }
+
+        return true
+    }
+
     /// Once a loop turn: answers, a request past its time, and an entry
     /// whose live check has outlasted a request's patience (slow, as a
     /// run's is: what is parked on it is answered from what there is).
@@ -1251,6 +1277,16 @@ extend Server {
         self.live_read()
         var now = now_ms()
         for var k: usize = 0; k < self.lives.size(); ++k {
+            if self.live_unread_(k) {
+                self.trace(
+                    "live worker stopped, nobody reads it: entry=" + self.lives[k].entry,
+                )
+
+                self.live_stop_(k)
+                self.lives[k].held = false
+                continue
+            }
+
             // Grown, and the editor quiet: restart it now, while nobody
             // waits for it (Tuning.k, LIVE_RSS_IDLE_GROWTH_PCT).
             if (self.lives[k].pid >= 0)
@@ -1322,11 +1358,18 @@ extend Server {
                 )
             }
 
-            var waited = now - self.lives[k].sent[0].ms
-            if self.lives[k].sent[0].draining {
-                continue // answered; its slices are not waited for
+            // One that is draining is answered, and its slices are not waited
+            // for. A request behind it is: a slice can be a whole check
+            var first: usize = 0
+            while (first < self.lives[k].sent.size()) && self.lives[k].sent[first].draining {
+                first += 1
             }
 
+            if first == self.lives[k].sent.size() {
+                continue
+            }
+
+            var waited = now - self.lives[k].sent[first].ms
             if waited > LIVE_TIMEOUT_MS {
                 self.say(
                     MSG_WARNING,

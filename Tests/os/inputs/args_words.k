@@ -13,17 +13,17 @@ eval if defined!(__UEFI__) {
 
 priv fn word(out: *string, s: OsStr) {
     const bytes = s.bytes()
-    out->push_str(" <")
+    out->push_string(" <")
     for var i: usize = 0; i < bytes.size(); ++i {
         const b = bytes[i]
         if b >= 0x20 && b < 0x7F {
             out->push(b as char)
         } else {
-            out->push_str(f"\\x{b:02x}")
+            out->push_string(f"\\x{b:02x}")
         }
     }
 
-    out->push_str(">")
+    out->push_string(">")
 }
 
 fn main(argc: i32, argv: unsafe *(unsafe *c_char)) -> i32 {

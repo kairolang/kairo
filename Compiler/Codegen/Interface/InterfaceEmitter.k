@@ -481,7 +481,8 @@ pub class InterfaceEmitter {
     /// member or an extension's), a container's elements
     /// (LowerTargets::fmt_elements), a plain enum's variant name (_enum_names),
     /// or `E(number)` when no variant has the value, a struct's fields
-    /// (_fmt_fields, each field in its `?` form), its address, led by the
+    /// (_fmt_fields, each field in its `?` form), a tuple's elements
+    /// (_fmt_tuple, a string or char quoted), its address, led by the
     /// variant's name for an ADT, and a static_assert for anything
     /// else, which is that instance's error. A conversion that answers only
     /// on a mutable value is that error too on a const one: the concrete
@@ -533,19 +534,21 @@ pub class InterfaceEmitter {
         // A record's repr / op as from an extension, keyed by its result
         // (LowerTargets::fmt_conv_trait), ranked as a concrete hole ranks
         // them (OperatorFacts::fmt_conv): repr from either place, then op as.
-        var fc  = "::" + LowerTargets::fmt_conv_trait()
-        var get = LowerTargets::fmt_conv_get()
-        var tag = LowerTargets::fmt_name_tag()
-        var nst = LowerTargets::fmt_name_str()
-        var nam = LowerTargets::fmt_name()
-        var adr = "::" + LowerTargets::fmt_addr() + "<U>"
-        var out = "template <class C, class R, class P, class Q> P " + arg + "(R (C::*)(P, Q));"
+        var fc      = "::" + LowerTargets::fmt_conv_trait()
+        var get     = LowerTargets::fmt_conv_get()
+        var tag     = LowerTargets::fmt_name_tag()
+        var own_tag = LowerTargets::fmt_name_tag(true)
+        var nst     = LowerTargets::fmt_name_str()
+        var nam     = LowerTargets::fmt_name()
+        var adr     = "::" + LowerTargets::fmt_addr() + "<U>"
+        var out     = "template <class C, class R, class P, class Q> P " + arg + "(R (C::*)(P, Q));"
         out += " template <class T, class R, int K> struct " + LowerTargets::fmt_conv_trait() + ";"
         // the instance's name for an address print (_fmt_name_decls): an
         // unqualified call, so ADL at the instance finds the declarations
         // written after this; none or two leave the body's name
-        var ask = nam + "(static_cast<" + tag + "<U>*>(nullptr), nullptr)"
+        var ask = nam.copy() + "(static_cast<" + tag + "<U>*>(nullptr), nullptr)"
         out += " template <class T> struct " + tag + " {};"
+        out += " template <class T> struct " + own_tag + " {};"
         out += " template <" + byt + "... C> struct " + nst + " { static constexpr " + byt + " s[sizeof...(C) + 1] = {C..., 0}; };"
         // an enum's text as its fmt_enum hands it over
         var enm = LowerTargets::fmt_enum_name()
@@ -554,7 +557,9 @@ pub class InterfaceEmitter {
         out += " template <class B> static void text(B& b, const " + byt + "* p, " + sz + " n) { " + sz + " c = 0; for (" + sz + " i = 0; i < n; ++i) c += (p[i] & 0xC0) != 0x80; b.text(p, n, c); }"
         out += " template <class B> void put(B& b) const { text(b, t, k); text(b, t + o, n); } };"
         out += " template <class U, class B> inline void " + LowerTargets::fmt_addr() + "(B& b, " + sz + " a, const " + byt + "* n, " + sz + " nl, unsigned long long s, const " + enm + "* r = nullptr) {"
-        out += " if constexpr (requires { " + ask + "; }) { using N = decltype(" + ask + "); n = N::s; nl = sizeof(N::s) - 1; }"
+        // a final name (LowerTargets::fmt_dyn): counted here, never replaced
+        out += " if (nl == 0) { while (n[nl]) ++nl; }"
+        out += " else if constexpr (requires { " + ask + "; }) { using N = decltype(" + ask + "); n = N::s; nl = sizeof(N::s) - 1; }"
         out += " if (!r) return b.put_ptr(a, n, nl, s);"
         // padded, the address counts in the width: the name goes with it
         out += " auto w = [&](B& o) { " + enm + "::text(o, n, nl); o.text(reinterpret_cast<const " + byt + "*>(\"::\"), 2, 2); r->put(o); };"
@@ -579,13 +584,42 @@ pub class InterfaceEmitter {
         // this: declared first, so the member template that calls it
         // through `fp` needs no declaration of its own.
         var fp = LowerTargets::fmt_field_put()
+        // a fixed array held as a record (LowerTargets::array_record), told by
+        // its `__kairo_raw`, which reads the same where the record is not
+        // defined
+        var arr_rec = "requires { typename U::__kairo_raw; }"
         // each field in its `?` form, a string or char quoted and escaped:
         // unquoted, a field's text could pass for the struct's own syntax
         var dbg = f"{(FMT_DEBUG as u64) << FMT_SHIFT_FLAGS}ULL"
         var put = "class B, class T> inline void " + LowerTargets::fmt_dyn() + "(B& b, T&& v, const " + byt + "* n, " + sz + " nl, unsigned long long s"
         out += " template <bool A = true, " + put + ");"
+        out += " template <class Z, " + sz + " N> struct " + LowerTargets::zst_array_class() + ";"
         out += " struct " + fp + " { template <class B> static void text(B& b, const char* t, " + sz + " n, " + sz + " cp) { b.text(reinterpret_cast<const " + byt + "*>(t), n, cp); }"
-        out += " template <class B, class T> static void value(B& b, const T& v, const char* t, " + sz + " n) { ::" + LowerTargets::fmt_dyn() + "(b, v, reinterpret_cast<const " + byt + "*>(t), n, " + dbg + "); } };"
+        out += " template <class B, class T> static void value(B& b, const T& v, const char* t, " + sz + " n) { ::" + LowerTargets::fmt_dyn() + "(b, v, reinterpret_cast<const " + byt + "*>(t), n, " + dbg + "); }"
+        // A tuple's elements, as a container's: a string or char is quoted,
+        // in a `T?` and a fixed array too, and the text of a `repr()` or an
+        // `op as` is not. `leaf` is the type that text is of, as a key of its
+        // name (LowerTargets::fmt_name_tag); `value` shows where it has none.
+        // Either is final: a list's name for that C++ type can be another's.
+        // `len` and `elem` read an array of zero-sized elements
+        out += " template <class Z, " + sz + " N> static constexpr " + sz + " len(const ::" + LowerTargets::zst_array_class() + "<Z, N>&) { return N; }"
+        out += " template <class Z, " + sz + " N> static Z* elem(const ::" + LowerTargets::zst_array_class() + "<Z, N>&);"
+        out += " template <class T> static constexpr auto leaf() { using U = __remove_cvref(__remove_all_extents(__remove_cvref(T)));"
+        out += " if constexpr (requires (const U& u) { " + LowerTargets::nullable_calls(
+            "u",
+            ".",
+        ) + " }) return leaf<decltype(static_cast<const U*>(nullptr)->" + LowerTargets::nullable_value() + "())>();"
+        out += " else if constexpr (" + arr_rec + ") return leaf<typename U::__kairo_raw>();"
+        out += " else if constexpr (requires (const U& u) { elem(u); }) return leaf<decltype(*elem(*static_cast<const U*>(nullptr)))>();"
+        out += " else return static_cast<" + own_tag + "<U>*>(nullptr); }"
+        out += " template <class B, class T> static void item(B& b, const T& v) { using L = decltype(leaf<T>());"
+        out += " constexpr unsigned long long s = __is_same(L, " + own_tag + "<__remove_cvref(decltype(b.finish()))>*) || __is_same(L, " + own_tag + "<" + builtin_info(
+            BuiltinKind::Char,
+        )->cxx + ">*) ? " + dbg + " : 0;"
+        out += " if constexpr (requires { " + nam + "(L(nullptr), nullptr); }) { using N = decltype(" + nam + "(L(nullptr), nullptr)); ::" + LowerTargets::fmt_dyn() + "(b, v, N::s, 0, s); }"
+        out += " else ::" + LowerTargets::fmt_dyn() + "(b, v, reinterpret_cast<const " + byt + "*>(\"value\"), 0, s); }"
+        out += " template <class B, class... T> static void tuple(B& b, const T&... v) { bool next = false; text(b, \"(\", 1, 1);"
+        out += " ((next ? text(b, \", \", 2, 2) : void(), next = true, item(b, v)), ...); text(b, \")\", 1, 1); } };"
         out += " template <bool A, " + put + ") { using U = __remove_cvref(T); using S = __remove_cvref(decltype(b.finish()));"
         out += " if constexpr (__is_same(U, char)) b.put_u8(static_cast<" + byt + ">(v), s);"
         for var i: usize = 0; i < kinds.size(); ++i {
@@ -607,7 +641,9 @@ pub class InterfaceEmitter {
         // classes carry, never on a record that happens to declare the put
         var self_mark = " else if constexpr (requires { requires __is_same(U, typename U::" + LowerTargets::fmt_self_mark() + "); })"
         out += self_mark
-        out += " v." + LangMembers::fmt_put_self() + "(" + LowerTargets::clang_addressof() + "(b), s);"
+        out += " v." + LangMembers::fmt_put_self() + "(" + LowerTargets::address_of(
+            "b",
+        ) + ", s);"
         // a lane vector or mask: `[l0, l1, ...]`, each lane put as its own
         // hole; a mask is known by its tag (LowerTargets::lane_mask_tag)
         var lb = "{ const " + byt + "* p = reinterpret_cast<const " + byt + "*>(\"[, ]\"); b.text(p, 1, 1); for (int i = 0; i < "
@@ -623,7 +659,11 @@ pub class InterfaceEmitter {
             "v",
             ".",
         ) + " }) { if (v." + LowerTargets::nullable_is_null() + "()) b.text(" + lit + "\"null\"), 4, 4); else ::" + LowerTargets::fmt_dyn() + "(b, v." + LowerTargets::nullable_value() + "(), n, nl, s); }"
-        out += " else if constexpr (__is_array(U)) { b.text(" + lit + "\"[\"), 1, 1); for (" + sz + " i = 0; i < __array_extent(U, 0); ++i) { if (i != 0) b.text(" + lit + "\", \"), 2, 2); ::" + LowerTargets::fmt_dyn() + "(b, v[i], n, nl, s); } b.text(" + lit + "\"]\"), 1, 1); }"
+        var each = " { b.text(" + lit + "\"[\"), 1, 1); for (" + sz + " i = 0; i < "
+        var every = "; ++i) { if (i != 0) b.text(" + lit + "\", \"), 2, 2); ::" + LowerTargets::fmt_dyn() + "(b, v[i], n, nl, s); } b.text(" + lit + "\"]\"), 1, 1); }"
+        out += " else if constexpr (__is_array(U))" + each + "__array_extent(U, 0)" + every
+        out += " else if constexpr (" + arr_rec + ")" + each + "__array_extent(decltype(v.v), 0)" + every
+        out += " else if constexpr (requires { " + fp + "::len(v); })" + each + fp + "::len(v)" + every
         if rn != "" {
             out += " else if constexpr (" + own + ") b.put_str(v." + rn + "(), s);"
             out += mut.copy() + "w." + rn + "()" + bad
@@ -650,11 +690,24 @@ pub class InterfaceEmitter {
         out += " auto w = [&](B& b) { if (" + fe + "(v, r)) return r.put(b); if constexpr (__is_enum(U)) { unsigned long long s = 0; " + enm + "::text(b, r.t, r.k - 2); b.text" + chr + "\"(\"), 1, 1);" + num + " b.text" + chr + "\")\"), 1, 1); } };"
         out += " if (p == 0) w(b); else { B t; w(t); b.put_str(t.view(), p); } }"
         out += " else if constexpr (__is_enum(U))" + num
-        // a struct with no conversion: its fields, padded as one text
-        var ff = "." + LowerTargets::fmt_fields() + "("
-        out += " else if constexpr (requires { v" + ff + "b, " + fp + "{}); }) { unsigned long long p = s & ~" + dbg + "; if (p == 0) v" + ff + "b, " + fp + "{}); else { B t; v" + ff + "t, " + fp + "{}); b.put_str(t.finish(), p); } }"
-        var obj = "reinterpret_cast<" + sz + ">(" + LowerTargets::clang_addressof() + "(v))"
-        out += " else if constexpr (requires (" + enm + "& r) { v." + fe + "(r); }) { " + enm + " r; " + adr + "(b, " + obj + ", n, nl, s & ~" + dbg + ", v." + fe + "(r) ? &r : nullptr); }"
+        // a struct with no conversion: its fields, padded as one text; a
+        // tuple: its elements, the same way
+        var ffs: [string] = [
+            "v." + LowerTargets::fmt_fields() + "(",
+            LowerTargets::fmt_fields() + "(v, ",
+        ]
+
+        for var i: usize = 0; i < ffs.size(); ++i {
+            var *ff = &ffs[i]
+            out += " else if constexpr (requires { " + *ff + "b, " + fp + "{}); }) { unsigned long long p = s & ~" + dbg + "; if (p == 0) " + *ff + "b, " + fp + "{}); else { B t; " + *ff + "t, " + fp + "{}); b.put_str(t.finish(), p); } }"
+        }
+
+        var obj = "reinterpret_cast<" + sz + ">(" + LowerTargets::address_of(
+            "v",
+        ) + ")"
+        out += " else if constexpr (requires (" + enm + "& r) { v." + fe + "(r); }) { " + enm + " r; " + adr + "(b, " + obj + ", n, nl, s & ~" + dbg + ", v." + fe + "(r) ? " + LowerTargets::address_of(
+            "r",
+        ) + " : nullptr); }"
         out += " else if constexpr (" + rec + ") " + adr + "(b, " + obj + ", n, nl, s);"
         out += " else static_assert(sizeof(U) == 0, \"an f-string hole in a generic body has no formatter for this instance's type\"); }"
         out += " template <" + put + ", int) { ::" + LowerTargets::fmt_dyn() + "<false>(b, static_cast<T&&>(v), n, nl, s); }"
@@ -776,7 +829,9 @@ pub class InterfaceEmitter {
             // (`Pt(1).m()`) is materialized inside the constant evaluation
             self._cg->out()->spell(
                 self._tu_at(),
-                "template <class T> constexpr auto " + LowerTargets::tmp_addr() + "(T&& t) { return " + LowerTargets::clang_addressof() + "(t); }",
+                "template <class T> constexpr auto " + LowerTargets::tmp_addr() + "(T&& t) { return " + LowerTargets::address_of(
+                    "t",
+                ) + "; }",
             )
 
             self._cg->out()->brk()
@@ -1743,6 +1798,12 @@ pub class InterfaceEmitter {
             if te->tier == PlanTier::Instantiations {
                 self._type_id_specs(te->decl, te->inst)
             }
+        }
+
+        // Those that have no line but may still be formed here
+        // (EmitPlan::id_only), in the interface PCH's stream too
+        for *oe in self._plan->id_only {
+            self._type_id_specs((*oe)->primary, *oe)
         }
 
         // A kcc include writes no instantiation, but its host instantiates

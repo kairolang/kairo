@@ -30,6 +30,7 @@ ffi "c++" import "llvm/ADT/SmallVector.h"
 
 import Native::Shims::write_file_exact
 import Support::FileIO::AtomicFile::rename_path
+import Support::FileIO::Path::Path
 import std
 import std::env
 
@@ -200,40 +201,29 @@ pub class LinkFS {
         )
     }
 
-    /// Creates an empty temp file and returns its path; "" on failure.
-    pub static fn temp_file(const prefix: string, const suffix: string) -> string {
-        var out: llvm::SmallString<256>
-        var ec = llvm::sys::fs::createTemporaryFile(
-            llvm::Twine(kairo::sref(prefix)),
-            kairo::sref(suffix),
-            &out,
-        )
+    /// Creates an empty temp file, readable by the owner alone, in the first
+    /// of Path::temp_dirs(output) that takes one; returns its path, or ""
+    pub static fn temp_file(const prefix: string,
+                            const suffix: string,
+                            const output: string = "") -> string {
+        for *dir in Path::temp_dirs(output) {
+            var model = Path::join_str(dir->copy(), f"{prefix}-%%%%%%.{suffix}")
+            var out: llvm::SmallString<256>
+            var ec = llvm::sys::fs::createUniqueFile(
+                llvm::Twine(kairo::sref(model)),
+                &out,
+                0o600,
+            )
 
-        if ec.value() != 0 {
-            return ""
+            if ec.value() == 0 {
+                return string::from_bytes_unchecked(
+                    unsafe ((out.data() as unsafe *const u8) as *const u8),
+                    out.size(),
+                )
+            }
         }
 
-        return string::from_bytes_unchecked(
-            unsafe ((out.data() as unsafe *const u8) as *const u8),
-            out.size(),
-        )
-    }
-
-    /// Creates a unique directory under the system temp dir; "" on failure.
-    pub static fn temp_dir(const prefix: string) -> string {
-        var base: llvm::SmallString<256>
-        llvm::sys::path::system_temp_directory(true, &base)
-        llvm::sys::path::append(&base, llvm::Twine(kairo::sref(prefix)))
-        var out: llvm::SmallString<256>
-        var ec = llvm::sys::fs::createUniqueDirectory(llvm::Twine(base), &out)
-        if ec.value() != 0 {
-            return ""
-        }
-
-        return string::from_bytes_unchecked(
-            unsafe ((out.data() as unsafe *const u8) as *const u8),
-            out.size(),
-        )
+        return ""
     }
 
     /// Last modification, in the filesystem clock's ticks; 0 if `p` cannot

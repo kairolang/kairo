@@ -1,6 +1,6 @@
 /// --- The Kairo Project ----------------------- Analyzer/Index/Inlays.k --- ///
 ///
-///   Parameter-name inlay hints.
+///   Parameter-name and default-value inlay hints.
 ///
 ///   Part of the Kairo Project, under the Apache License v2.0 with the
 ///   Kairo Runtime Library Exception.
@@ -84,6 +84,7 @@ import Sema::SemaContext::{
     SemaPhase,
 }
 import Sema::SemaDump::sema_dump_decl_name
+import Sema::Type::Substitution::Substitution
 import Sema::Type::TypeUtil::TypeUtil
 import Support::NullAddr::is_null_addr
 import Token::Token::Token
@@ -151,6 +152,95 @@ extend IndexWalker {
         }
 
         return at as u32
+    }
+
+    /// ` = default` after the written type of a variable or field that has no
+    /// initializer, where Sema gives its type a default value. Display only:
+    /// the hint carries no edit
+    fn default_hint_(self, d: *Decl) {
+        if d->is_implicit || decl_is_ffi(d) || d->is_poisoned() {
+            return
+        }
+
+        var t:    *Type? = null
+        var name         = Token()
+        var noun: string = "variable"
+        if isa<Declarations::VariableDecl>(d) {
+            var *v = cast<Declarations::VariableDecl>(d)
+            if v->init != &null || v->default_init.is_valid() {
+                return
+            }
+
+            t    = v->type_
+            name = v->name
+        } else if isa<Declarations::FieldDecl>(d) {
+            // A union member and an enum payload's are not built with the record
+            var *odc?   = d->semantic_dc
+            var *owner? = if (odc != &null) => (odc->owner_decl()) else => &null
+            if owner == &null
+                || !(isa<Declarations::ClassDecl>(owner)
+                    || (isa<Declarations::StructDecl>(owner)
+                        && !cast<Declarations::StructDecl>(owner)->is_adt_payload)) {
+                return
+            }
+
+            var *f = cast<Declarations::FieldDecl>(d)
+            if f->init != &null || f->default_init.is_valid() {
+                return
+            }
+
+            t    = f->type_
+            name = f->name
+            noun = "field"
+        } else {
+            return
+        }
+
+        // An inferred type has no source range
+        if t == &null || !unwrap!(t)->range.is_valid() || unwrap!(t)->canonical == &null {
+            return
+        }
+
+        // Sema's answer. A record with an unset part (a `bool` field) gets no hint,
+        // though `= default` compiles on it: part of its value is not there
+        var *c? = unwrap!(t)->canonical
+        var s   = Substitution(unwrap!(self.sc))
+        if !s.why_param_default_refused(c).is_empty()
+            || !s.why_no_default(c).is_empty()
+            || !s.collect_unset(c, "")
+            || s.unset.paths.size() > 0 {
+            return
+        }
+
+        var off = self.own_off_(unwrap!(t)->range.end)
+        if (off == u32::MAX)
+            || (self.own_off_(self.ast_()->unwrap_token(name).range.start) == u32::MAX) {
+            return
+        }
+
+        var value: string = ""
+        if self.tu_.is_integer(c) {
+            value = "0"
+        } else if self.tu_.is_float(c) {
+            value = "0.0"
+        } else if self.tu_.is_string(c) {
+            value = "\"\""
+        } else if (self.tu_.nullable_inner(c) != &null) || self.tu_.is_unsafe_ptr(c) {
+            value = "null"
+        }
+
+        var row = InlayRow{}
+        row.off      = off
+        row.label    = "= default"
+        row.kind     = 0
+        row.pad_left = true
+        row.tooltip  = "The " + noun + " starts with the default value of its type"
+        if !value.is_empty() {
+            row.tooltip = row.tooltip.copy() + ": `" + value + "`"
+        }
+
+        row.tooltip = row.tooltip.copy() + "."
+        self.inlays.push(row)
     }
 
     /// `name:` before each argument of a call to `d`, as an editor shows a

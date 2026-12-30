@@ -71,6 +71,7 @@ import AST::Node::Declarations::{
     LocalDtor,
     ParamDecl,
     ParamOwner,
+    SlotType,
     StorageClass,
     StructDecl,
     TypeAliasDecl,
@@ -399,7 +400,8 @@ extend EmitIR {
         var bare = raw || held
         var ul = "::" + (if (bare) => (LowerTargets::union_local_raw())
                          else => LowerTargets::union_local()) + "<" + ty + ">"
-        var fl = if (bare) => (LowerTargets::union_local_raw_flagged())
+        var fl =      if (n->slot_type == SlotType::Instance) => (LowerTargets::union_local_instance())
+                 else if (bare) => (LowerTargets::union_local_raw_flagged())
                  else => LowerTargets::union_local_flagged()
         var st = if (m == LocalDtor::Flagged) => ("::" + fl + "<" + ty + ">") else => ul
         var at = n->name.range
@@ -479,7 +481,7 @@ extend EmitIR {
                 at,
                 "; __attribute__((cleanup(" + LowerTargets::union_local_run() + "))) ::" + LowerTargets::union_local_hook() + " " + LowerTargets::union_local_hook_var(
                     nm,
-                ) + "{&" + store + ", " + drop + "}",
+                ) + "{" + LowerTargets::address_of(store) + ", " + drop + "}",
             )
         }
 
@@ -534,10 +536,12 @@ extend EmitIR {
         for var i: usize = 0; i < lead; ++i {
             var *v = cast<VariableDecl>(cast<DeclStmt>(b->body[i])->decl)
             var nm = LowerTargets::union_local_store(self._local_name(v))
-            args += (if (i > 0) => (", ") else => "") + self._spell._type(
-                v->type_,
-            )
+            var ty = self._spell._type(v->type_)
+            if v->slot_type == SlotType::Instance {
+                ty = "::" + LowerTargets::union_local_instance() + "<" + ty + ">"
+            }
 
+            args += (if (i > 0) => (", ") else => "") + ty
             binds += "auto& " + nm + " = " + store + ".s; "
             store += ".r"
             self._ul_add(
@@ -548,13 +552,28 @@ extend EmitIR {
         }
 
         var given = "::" + LowerTargets::union_local_outer() + "<" + args + ">"
+        var ret   = self._spell.value_decl(se->type_, "")
+        if se->value_type == SlotType::Instance {
+            ret = "auto"
+        } else if se->value_type == SlotType::Same {
+            var was = self._cg->out()->is_unanchored()
+            self._cg->out()->unanchored(true)
+            self._cg->out()->spell(
+                se->range,
+                "::" + LowerTargets::same_result() + "<" + ret + ">(",
+            )
+
+            self._cg->out()->unanchored(was)
+            ret = "auto"
+        }
+
         self._cg->out()->spell(
             se->range,
             LowerTargets::closure_head(
                 if (self._ns_init) => ("[]") else => "[&]",
                 given.copy() + "&& " + LowerTargets::union_local_outer_param(),
                 self._cg->opts.unwind,
-                self._spell.value_decl(se->type_, ""),
+                ret,
             ) + binds,
         )
 
@@ -707,9 +726,11 @@ extend EmitIR {
             )
         }
 
+        var end = if (self._ul_decl[r]->slot_type == SlotType::Instance) => (LowerTargets::union_local_kill())
+                  else => LowerTargets::union_local_end()
         self._cg->out()->spell(
             n->range,
-            self._ul_store[r].copy() + "." + LowerTargets::union_local_end() + "()",
+            self._ul_store[r].copy() + "." + end + "()",
         )
 
         self._ul_ends[r] += 1
@@ -733,9 +754,11 @@ extend EmitIR {
 
             self._cg->out()->spell(
                 n->range,
-                "(" + LowerTargets::value_param_guard_var(
-                    self._spell.param_name(unwrap!(pd), self._owning_fid()),
-                ) + ".live = false, ",
+                "(" + LowerTargets::before(
+                    LowerTargets::value_param_guard_var(
+                        self._spell.param_name(unwrap!(pd), self._owning_fid()),
+                    ) + ".live = false",
+                ),
             )
 
             self._cast(n)
@@ -759,7 +782,9 @@ extend EmitIR {
 
         self._cg->out()->spell(
             n->range,
-            "(" + self._ul_store[r] + ".live = false, ",
+            "(" + LowerTargets::before(
+                self._ul_store[r].copy() + ".live = false",
+            ),
         )
 
         self._cast(n)
@@ -881,9 +906,9 @@ extend EmitIR {
                 at,
                 "::" + LowerTargets::value_param_guard() + "<" + self._spell._type(
                     p->type_,
-                ) + "> " + LowerTargets::value_param_guard_var(
+                ) + "> " + LowerTargets::value_param_guard_var(nm) + "{" + LowerTargets::address_of(
                     nm,
-                ) + "{" + LowerTargets::clang_addressof() + "(" + nm + "), true};",
+                ) + ", true};",
             )
         }
     }
@@ -908,8 +933,9 @@ extend EmitIR {
     /// `T x = e` would build it, and `live` set when flagged. Maybe dead,
     /// the object a flagged `live` says is there is destroyed first. A value
     /// read (`(x = e).f`, an operand) is the rebuilt object, as an ordinary
-    /// assignment's is; void only as a statement.
-    prot fn _remake(self, n: *AssignOperatorExpr) {
+    /// assignment's is; void only as a statement. Storage that an instance
+    /// types takes `e` in the type it has there, read as an rvalue if `taken`
+    prot fn _remake(self, n: *AssignOperatorExpr, taken: bool = false) {
         var *ni? = dyn_cast<NamedIdentExpr>(n->lhs)
         var r = if (ni != &null) => (self._ul_use(ni->resolved_decl)) else => usize::MAX
         var b     = n->remake
@@ -933,7 +959,28 @@ extend EmitIR {
         var *raw? = strip_parens(n->rhs)
         var *il?  = dyn_cast<InitListExpr>(n->rhs)
         var t     = ")"
-        var place = "::new (static_cast<void*>(&" + obj + "), ::" + LowerTargets::union_local_place() + "{}) "
+        var place = "::new (static_cast<void*>(" + LowerTargets::address_of(
+            obj,
+        ) + "), ::" + LowerTargets::union_local_place() + "{}) "
+        // Clang names the place of a check that fails by the tokens of its call,
+        // and one that claims a byte of the file can walk to a later line
+        var was = self._cg->out()->is_unanchored()
+        if self._ul_decl[r]->slot_type == SlotType::Instance {
+            var into = if (taken) => (LowerTargets::union_local_taken())
+                       else => LowerTargets::union_local_kept()
+            self._cg->out()->unanchored(true)
+            self._cg->out()->spell(
+                n->range,
+                s + st + "." + into + "(" + place + "auto(",
+            )
+
+            self._cg->out()->unanchored(was)
+
+            self._value(n->rhs, n->lhs->type_)
+            self._cg->out()->spell(n->range, ")))")
+            return
+        }
+
         if raw != &null && il == &null && raw_ordered(raw) {
             // no prvalue has its fields run in the order written: each is
             // built in the storage, under the flags _raw_temps declared
@@ -964,10 +1011,17 @@ extend EmitIR {
             self._init_list(unwrap!(il), true)
             t = "}"
         } else {
-            self._cg->out()->spell(
-                n->range,
-                s + place + "decltype(" + obj + ")(",
-            )
+            var ty   = "decltype(" + obj + ")"
+            var same = self._ul_decl[r]->slot_type == SlotType::Same
+            if same {
+                s += "::" + LowerTargets::same_type() + "<" + ty + ">("
+                ty = "auto"
+                t  = "))"
+            }
+
+            self._cg->out()->unanchored(was || same)
+            self._cg->out()->spell(n->range, s + place + ty + "(")
+            self._cg->out()->unanchored(was)
 
             self._value(n->rhs, n->lhs->type_)
         }
@@ -979,10 +1033,24 @@ extend EmitIR {
         if self._stmt_node == n {
             t += ", void())"
         } else {
-            t += ", " + obj + ")"
+            t = LowerTargets::before(t) + obj + ")"
         }
 
         self._cg->out()->spell(n->range, t)
+    }
+
+    /// `e as T&&` where `e` fills storage that an instance types: the object
+    /// as an rvalue of its own type. False for any other `e`
+    prot fn _taken_fill(self, e: *Expr?) -> bool {
+        var *a? = dyn_cast_if_present<AssignOperatorExpr>(strip_parens(e))
+        var *ni? = if (a != &null) => (dyn_cast<NamedIdentExpr>(a->lhs)) else => &null
+        var r = if (ni != &null) => (self._ul_use(ni->resolved_decl)) else => usize::MAX
+        if r == usize::MAX || self._ul_decl[r]->slot_type != SlotType::Instance {
+            return false
+        }
+
+        self._remake(unwrap!(a), true)
+        return true
     }
 
     prot fn _decl(self, n: *DeclStmt) {
@@ -1207,6 +1275,11 @@ extend EmitIR {
             } else if n->type_ == &null && n->init != &null && self._duck_rooted_expr(n->init) {
                 self._cg->out()->kw_auto(n->name)
             } else if n->type_ == &null {
+                // A refused initializer is why there is no type
+                if n->init != &null && unwrap!(n->init)->is_poisoned() {
+                    self._refused(unwrap!(n->init))
+                }
+
                 var nm = self._cg->ctx->get_spelling(n->name)
                 self._cg->ctx->diag_sink.report(
                     DiagCode(DiagID::I011W),
@@ -1369,8 +1442,9 @@ extend EmitIR {
         // `inline` (Compiler/Spec/Eval.md#eval-bindings): every TU that reads an eval binding
         // writes this same definition (EmitPlan::visible_eval_vars), since
         // an `extern const` is no constant expression to an importer.
-        var head        = if (n->is_eval()) => ("inline constexpr ") else => ""
-        var c:   *Type? = null
+        var head = if (n->is_eval()) => ("inline constexpr ")
+                   else => (if (self._spell.header_copy(n)) => ("inline ") else => "")
+        var c: *Type? = null
         if unwrap!(n->type_)->canonical != &null {
             c = canon_unqual(unwrap!(n->type_)->canonical)
         }
@@ -1426,7 +1500,15 @@ extend EmitIR {
             self._cg->out()->spell(at, self._spell.ginit_decl(n) + " { return")
             var ev = n->is_eval() as u32
             self._eval_ctx += ev
-            self._value(n->init, n->type_)
+            if n->init != &null {
+                self._value(n->init, n->type_)
+            } else {
+                self._cg->out()->spell(
+                    at,
+                    " " + self._spell.value_init(n->type_),
+                )
+            }
+
             self._eval_ctx -= ev
             self._cg->out()->spell(at, "; }")
             self._cg->out()->brk()

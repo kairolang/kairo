@@ -12,7 +12,7 @@
 /// ------------------------------------------------------------------------ ///
 
 eval if (defined!(__i386__) || defined!(__x86_64__)) && !defined!(__unix__) && !defined!(_WIN32) && !defined!(__APPLE__) && !defined!(__UEFI__) {
-    import os::arch::x86 as arch_x86
+    ffi "c++" import "../include/legacy.hh" as c
 
     pub eval INDEX_PORT: u16 = 0x70
     pub eval DATA_PORT:  u16 = 0x71
@@ -33,6 +33,7 @@ eval if (defined!(__i386__) || defined!(__x86_64__)) && !defined!(__unix__) && !
     pub eval REG_CENTURY:  u8 = 0x32
     pub eval REG_STATUS_A: u8 = 0x0A
     pub eval REG_STATUS_B: u8 = 0x0B
+    pub eval REG_STATUS_D: u8 = 0x0D
 
     /// Status A bit 7: an update is under way and the time registers may be
     /// half-written.
@@ -41,17 +42,25 @@ eval if (defined!(__i386__) || defined!(__x86_64__)) && !defined!(__unix__) && !
     pub eval STATUS_B_24HOUR: u8 = 0x02
     /// Status B bit 2: the values are binary; else BCD.
     pub eval STATUS_B_BINARY: u8 = 0x04
-    pub eval HOUR_PM:         u8 = 0x80
+    /// Bit 7 of the hour in 12-hour form
+    pub eval HOUR_PM: u8 = 0x80
+    /// Status D bit 7 (VRT, "valid RAM and time", MC146818A data sheet): 0
+    /// when the battery ran down, and the time and the RAM are not kept
+    pub eval STATUS_D_VALID: u8 = 0x80
 
-    /// CMOS register `reg`.
+    // taken for each access: the two ports are one pair for every core
+    priv static port_word: u32 = 0
+
+    /// CMOS register `reg`. Any thread may call it: nothing selects
+    /// another register between the two port accesses. In 32-bit and 16-bit
+    /// code it is not for an interrupt handler: it waits for the BIOS
     pub fn read(reg: u8) -> u8 {
-        arch_x86::port_out8(INDEX_PORT, NMI_DISABLE | reg)
-        return arch_x86::port_in8(DATA_PORT)
+        return unsafe c::os::cmos_access(unsafe &port_word, reg, &null)
     }
 
-    /// Writes `value` to CMOS register `reg`.
+    /// Writes `value` to CMOS register `reg`, from any thread
     pub fn write(reg: u8, value: u8) {
-        arch_x86::port_out8(INDEX_PORT, NMI_DISABLE | reg)
-        arch_x86::port_out8(DATA_PORT, value)
+        var v = value
+        unsafe c::os::cmos_access(unsafe &port_word, reg, unsafe &v)
     }
 }

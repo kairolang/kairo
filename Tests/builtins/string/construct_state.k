@@ -72,7 +72,8 @@ fn main() -> i32 {
     var v = h.view()
     ck(v.is_view() && !v.is_owned() && !v.is_static(), 60)
     ck(v.data() == h.data() && v.size() == 6 && v.codepoints() == 5, 61)
-    ck(v.try_c_str() == null, 62)
+    const vc = v.c_str()
+    ck(unsafe (vc.c_ptr() as unsafe *const c_char as unsafe *const u8 != v.data() as unsafe *const u8), 62)
     var vv = v.view()
     ck(vv.is_view() && vv.data() == h.data(), 63)
     var va = ascii.view()
@@ -97,7 +98,13 @@ fn main() -> i32 {
     ck(o4.is_owned() && o4.is_ascii(), 83)
 
     // c_str(): borrows a literal and a heap string; a view is copied and stays a view.
-    ck(lit.try_c_str() != null && h.try_c_str() != null, 90)
+    const hc = h.c_str()
+    const tc = lit.c_str()
+    ck(
+        unsafe (tc.c_ptr() as unsafe *const c_char as unsafe *const u8 == lit.data() as unsafe *const u8
+            && hc.c_ptr() as unsafe *const c_char as unsafe *const u8 == h.data() as unsafe *const u8),
+        90,
+    )
     var pv = h.view()
     var *before = pv.data()
 

@@ -9,7 +9,7 @@ import std::io::println
 var trace: string = ""
 
 fn say(const s: string) {
-    trace.push_str(s)
+    trace.push_string(s)
 }
 
 interface Numbered {

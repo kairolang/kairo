@@ -3,7 +3,7 @@ and the glibc floor the runtimes are built against.
 Usage: glibc_thread_atexit_def.py <Scripts dir>."""
 import sys
 sys.path.insert(0, sys.argv[1])
-import ship_sysroot_inputs as ship
+from sysroot import inputs as ship
 
 DEF = "LIBCXXABI_HAS_CXA_THREAD_ATEXIT_IMPL=OFF"
 for fam in ("musl", "glibc"):

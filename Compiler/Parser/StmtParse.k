@@ -1020,7 +1020,7 @@ pub class <T: type> StmtParse {
         // xs` body that mentions `x` reported unresolved-ident. Built last so
         // the range and the `: T` ascription are final.
         var storage = if (result.is_const) => (StorageClass::Const) else => StorageClass::Var
-        var bvd = VariableDecl::create(
+        var bvd: *VariableDecl = VariableDecl::create(
             self.dyn()->ctx,
             result.range,
             *id_ptr,
@@ -1029,6 +1029,11 @@ pub class <T: type> StmtParse {
 
         bvd->type_  = result.type_
         result.decl = bvd
+        self.dyn()->note_unsafe(
+            unsafe (bvd as usize),
+            SourceRange::invalid(),
+            ptr.unsafe_at,
+        )
 
         return result
     }
@@ -2538,14 +2543,17 @@ pub class <T: type> StmtParse {
     /// node kind.
     priv fn _parse_unsafe_block(self) -> *Stmt {
         var start_range = self.dyn()->current_ptr()->range
+        var at          = self.dyn()->spelled_range(self.dyn()->current_ptr())
         self.dyn()->advance(T::SkipNL::After) // consume `unsafe`
 
         var *body = self.parse_compound()
-        var node = Statements::UnsafeBlockStmt::create(
+        var node: *Statements::UnsafeBlockStmt = Statements::UnsafeBlockStmt::create(
             self.dyn()->ctx,
             start_range | body->range,
             body,
         )
+
+        self.dyn()->note_unsafe(unsafe (node as usize), start_range, at)
 
         return node
     }

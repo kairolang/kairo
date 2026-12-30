@@ -25,7 +25,7 @@ fn main() -> i32 {
 // CXX-LABEL: CODEGEN C++: {{.*}}witness/own_member.k
 // CXX: template<class __kairo_Self> struct Scalable_witness {
 // CXX-NOT: template<> struct Scalable_witness
-// CXX: Scalable_witness<T>::scale((& a), 2);
+// CXX: Scalable_witness<T>::scale((__builtin_addressof(a)), 2);
 
 // REQUIRES: clang
 // RUN: rm -rf %t.d

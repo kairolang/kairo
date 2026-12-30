@@ -3,7 +3,7 @@
  *   The aarch64 instructions os::arch::arm binds, each a function in
  *   namespace os::arch::arm: the compiler's intrinsic headers spell them as
  *   macros or always_inline functions, which an import cannot call.
- *   Scripts/os_gen.py writes os::arch::arm from this file: a function
+ *   Scripts/gen.py os writes os::arch::arm from this file: a function
  *   added here is a Kairo function after the next generation.
  *
  *   Part of the Kairo Project, under the Apache License v2.0 with the

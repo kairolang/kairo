@@ -56,7 +56,7 @@
 // --- lit wiring -----------------------------------------------------------
 // REQUIRES: shell, qemu-system-x86
 // RUN: rm -rf %t.sys %t.elf
-// RUN: python3 %S/../../../Scripts/sys_gen.py gen --out %t.sys
+// RUN: python3 %S/../../../Scripts/gen.py sys gen --out %t.sys
 // RUN: %kairo --sys-dir %t.sys %S/inputs/fs_ops.k --target=i686-unknown-none-elf --image=multiboot2 -o %t.elf
 //
 // FAT12, the boot partition of two

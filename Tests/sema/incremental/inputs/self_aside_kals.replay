@@ -1,7 +1,7 @@
 # Not a lit test: texts tried aside on this repository's own graph (entry
 # analyzer/driver/kals.k), run by hand with a release compiler, as
 # self_tier_kals.replay is:
-#   python3 Scripts/incr_replay_check.py --kairo <release kairo> --root <a copy of the tree> --entry analyzer/driver/kals.k \
+#   python3 Scripts/fuzz.py replay --kairo <release kairo> --root <a copy of the tree> --entry analyzer/driver/kals.k \
 #     --flags-file <the entry's args from kairo_compile.json, one a line> --flag=--incr-replay-in-place \
 #     --two-tier --overlay --script <this file> --scratch <dir>
 # A leaf's body broken three ways, as a line is typed.

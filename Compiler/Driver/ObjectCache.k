@@ -112,6 +112,7 @@ import Support::FileIO::AtomicFile::{
     publish_bytes,
     touch_now,
 }
+import Support::FileIO::RecordedPaths::RecordedPaths
 import Support::Tuning::{
     CACHE_ENTRY_MAX_AGE_NS,
     CACHE_OBJECTS_MAX_BYTES,
@@ -181,8 +182,10 @@ pub class ObjectCache {
     /// The run-wide part of every key: the clang diagnostic words (set by
     /// begin_run). The headers are per TU (tu_headers).
     pub var run_part: string = ""
-    /// Debug info is on: line tables put token positions in objects
-    /// (HashSink's with_locs), and the cc1 words keep their paths.
+    /// Objects hold token positions, as with debug info, coverage or a
+    /// sanitizer whose checks report their place: so do the keys (HashSink's
+    /// with_locs), and the cc1 words keep their paths. One TU's stream can
+    /// ask for them on its own (CodegenJob::place_keyed)
     pub var with_locs: bool  = false
     pub var reused:    usize = 0
     pub var compiled:  usize = 0
@@ -214,7 +217,11 @@ pub class ObjectCache {
     /// The store is the per-user default, shared by every checkout the user
     /// builds: a user header's key line holds its whole path (setup says why).
     priv var _paths: bool = false
-    priv var _sde:   bool = false ///< -source-date-epoch fixes the time macros (it is in F)
+    /// The form a path has in every key: what the object records
+    pub var  paths: RecordedPaths
+    priv var _sde:  bool          = false ///< -source-date-epoch fixes the time macros (it is in F)
+    /// setup made the store: no TU has an object in it
+    priv var _fresh: bool = false
     /// The TU tu_headers was last asked for reaches a header a time macro
     /// expanded in, and no -source-date-epoch fixes it: its object is
     /// neither fetched nor stored (CodegenJob::time_macro).
@@ -224,6 +231,8 @@ pub class ObjectCache {
     /// evicts one, so the generation in use survives a size sweep of a
     /// store parallel runs fill.
     priv var _used: llvm::StringSet<llvm::MallocAllocator>
+    /// _used's and `stored`'s, while objects are stored side by side
+    priv var _mu: kairo::std::Mutex
 
     fn ObjectCache(self) = default
 
@@ -239,7 +248,15 @@ pub class ObjectCache {
     /// by its whole path there; a --cache-dir store keys it by file name
     /// and stays relocatable (Incremental.md#keys-in-the-object). System
     /// headers stay keyed by content in both.
-    pub fn setup(self, be: *ClangBackend?, const cache_dir: string, default_store: bool) -> bool {
+    ///
+    /// `user_lines`: any object can hold a token's line without -g, by a
+    /// clang word of the user's (FlagTranslator::tu_words_hold_lines) or
+    /// because nothing would say which one does
+    pub fn setup(self,
+                 be:              *ClangBackend?,
+                 const cache_dir: string,
+                 default_store:   bool,
+                 user_lines:      bool) -> bool {
         self.on = false
         if cache_dir.is_empty() || be == &null || !be->ready() {
             return false
@@ -250,8 +267,8 @@ pub class ObjectCache {
             return false
         }
 
-        self._paths = default_store
-
+        self._paths    = default_store
+        self.with_locs = user_lines
         var args = be->invocation_args()
         for *a in args {
             if a->starts_with("-debug-info-kind=") || *a == "-fcoverage-mapping" {
@@ -277,7 +294,9 @@ pub class ObjectCache {
         self.f_hash   = ObjectCache::hash(self._f_lines)
         self._root    = cache_dir.copy() + "/" + cache_dir_name()
         self.dir      = self._root.copy() + "/" + self.f_hash
-        if !LinkFS::make_dirs(self.dir.copy() + "/objects") {
+        var objects = self.dir.copy() + "/objects"
+        self._fresh = !LinkFS::is_dir(objects)
+        if !LinkFS::make_dirs(objects) {
             return false
         }
 
@@ -433,7 +452,7 @@ pub class ObjectCache {
                     placed[h]        = (1 as u8)
                     self._hdr_pos[h] = (self._prefix.size() as u32)
                     run = ObjectCache::hash(
-                        run + "\n" + self._hdr_path[h] + " " + self._content_of(
+                        run + "\n" + self.paths.of(self._hdr_path[h]) + " " + self._content_of(
                             h,
                         ),
                     )
@@ -461,7 +480,9 @@ pub class ObjectCache {
         // An -include file is lexed by the TU's own preprocessor, whose
         // expansions the TU's compile reports itself (KairoInject::saw_time).
         for *p in self._includes {
-            g += "include " + (if (self.with_locs || self._paths) => (p->copy())
+            g += "include " + (if (self.with_locs
+                                   || self._paths
+                                   || self.paths.maps()) => (self.paths.of(*p))
                                else => LinkFS::filename(*p)) + " " + objcache_file_hash(
                 kairo::sref(*p),
             ) + "\n"
@@ -543,8 +564,12 @@ pub class ObjectCache {
                 continue
             }
 
-            var whole = self.with_locs || (self._paths && self._hdr_sys[i] == (0 as u8))
-            var name = if (whole) => (self._hdr_path[i].copy())
+            // With a map, whether it covers a header decides what `__FILE__`
+            // in it expands to, so the mapped path is in the key
+            var whole = self.with_locs
+                || self.paths.maps()
+                || (self._paths && self._hdr_sys[i] == (0 as u8))
+            var name = if (whole) => (self.paths.of(self._hdr_path[i]))
                        else => LinkFS::filename(self._hdr_path[i])
             var line = name + " " + self._content_of(i)
             if self._hdr_time[i] != (0 as u8) {
@@ -622,7 +647,7 @@ pub class ObjectCache {
     /// O(m) for a TU whose stream hashed to `stream` and whose reachable
     /// headers to `headers` (tu_headers); `iface` is whether it compiles
     /// under an interface PCH (what clang loads differs), and `writer`
-    /// the module of the PCH's first TU, which writes the stream helpers
+    /// the module and the recorded path of the PCH's first TU, which writes the stream helpers
     /// every TU of the PCH shares: anchored at that TU's file, they put its
     /// name in a -g object's debug info, so with -g it is in the key (and
     /// ignored without: nothing else of the writer reaches an object).
@@ -737,6 +762,19 @@ pub class ObjectCache {
         return "\x22" + c_escape(text, CEscapeStyle::Readable) + "\x22"
     }
 
+    /// Whether a TU most likely compiles, asked before its key is known, of
+    /// the object an earlier run left at `kept` and the hash of its source.
+    /// With no such object only a store with nothing in it says so. A wrong
+    /// yes costs a processor work nobody reads, a wrong no only time
+    pub fn likely_compiles(self, const kept: string, const src: string) -> bool {
+        var have = ObjectCache::_record_of(kept)
+        if have.is_empty() {
+            return self._fresh
+        }
+
+        return !(f"\nF {self.f_hash}\n" in have && f"\nsrc {src}\n" in have)
+    }
+
     /// makes `out` hold `key`'s object: true when it already does
     /// (its own record says so) or when the store has one, copied in.
     /// False is a miss: compile it.
@@ -833,7 +871,7 @@ pub class ObjectCache {
     /// said by clang) as the store's entry for `key`; true when
     /// stored. Only an object whose own record names `key` is
     /// stored, so a compile that wrote something else can never be
-    /// served.
+    /// served. Any thread, each with a key of its own.
     ///
     /// ### Parameters
     /// - `found`: the Sema agreement findings of that compile as text
@@ -861,7 +899,7 @@ pub class ObjectCache {
                 return false
             }
 
-            self._used.insert(kairo::sref(self._found_path(key)))
+            self._note_used(self._found_path(key))
             entry = self._entry_found(key)
         }
 
@@ -870,7 +908,7 @@ pub class ObjectCache {
         // is replaced, or it would be a miss on every run.
         var old = ""
         if ObjectCache::_entry_holds(entry, key, &old) {
-            self._used.insert(kairo::sref(entry))
+            self._note_used(entry)
             touch_now(entry)
             return true
         }
@@ -882,9 +920,14 @@ pub class ObjectCache {
             return false
         }
 
-        self._used.insert(kairo::sref(entry))
-        self.stored += 1
+        self._note_used(entry, true)
         return true
+    }
+
+    priv fn _note_used(self, const entry: string, stored: bool = false) {
+        var lock = kairo::std::LockGuard(self._mu)
+        self._used.insert(kairo::sref(entry))
+        self.stored += if (stored) => (1 as usize) else => 0
     }
 
     /// removes what no run has used or stored for 30 days, and
@@ -1092,9 +1135,10 @@ pub class ObjectCache {
         out += "f.clang " + ObjectCache::_clean(objcache_clang_version()) + "\n"
         out += "f.triple " + ObjectCache::_clean(be->triple()) + "\n"
 
-        var opts      = ""
-        var skip_next = false
-        var n         = args->size()
+        var opts               = ""
+        var dirs:     [string] // with debug info, each word that names a folder, then the folder
+        var skip_next          = false
+        var n                  = args->size()
         for var i: usize = 0; i < n; ++i {
             var a = (*args)[i].copy()
             if skip_next {
@@ -1115,6 +1159,12 @@ pub class ObjectCache {
 
             if a == "-source-date-epoch" {
                 self._sde = true
+            }
+
+            // A map reaches the object only through the paths it changes, and
+            // each of those is in the key as mapped
+            if self.paths.take(a) {
+                continue
             }
 
             // A word naming an input file (a pass plugin, an ignorelist, a
@@ -1147,19 +1197,34 @@ pub class ObjectCache {
                 continue
             }
 
-            if !self.with_locs {
-                if ObjectCache::_location_word(a) {
-                    skip_next = true
-                    continue
+            if ObjectCache::_location_word(a) {
+                skip_next = true
+                if self.with_locs && i + 1 < n {
+                    dirs.push(a)
+                    dirs.push((*args)[i + 1].copy())
                 }
 
-                if a.starts_with("-fdebug-compilation-dir")
-                    || a.starts_with("-fcoverage-compilation-dir") {
-                    continue
+                continue
+            }
+
+            if a.starts_with("-fdebug-compilation-dir=")
+                || a.starts_with("-fcoverage-compilation-dir=") {
+                if self.with_locs {
+                    var at = find(a, "=", 0) + 1
+                    dirs.push(a[0..at].copy())
+                    dirs.push(a[at..].copy())
                 }
+
+                continue
             }
 
             opts += a + "\n"
+        }
+
+        // Last: a map can follow the word it applies to
+        for var i: usize = 0; i + 1 < dirs.size(); i += 2 {
+            opts += dirs[i]
+            opts += "\n" + self.paths.of(dirs[i + 1]) + "\n"
         }
 
         out += "f.options " + ObjectCache::hash(opts) + "\n"

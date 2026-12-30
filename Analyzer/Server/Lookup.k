@@ -23,6 +23,7 @@ ffi "c++" import "chrono"
 import API::FS::LinkFS
 import DocumentStore::{
     DocumentStore,
+    LineMap,
     fnv1a,
     path_to_uri,
     uri_to_path,
@@ -61,10 +62,7 @@ import TextScan::{
     spans,
 }
 import Tuning::*
-import Workspace::CompileCommandsLoader::{
-    Project,
-    project_file_name,
-}
+import Workspace::CompileCommandsLoader::Project
 import std::io
 
 /// The row a position picks among the rows covering it, offered in position
@@ -185,6 +183,17 @@ pub class LineShift {
         }
 
         return -1
+    }
+
+    /// to_new, and a line of the changed middle at its own place in it when
+    /// the middle has as many lines in both texts: for a row that belongs to
+    /// the line and not to a column of it. -1: none
+    fn to_place(const self, line: i64) -> i64 {
+        if (self.old_n == self.new_n) && (line < self.old_n) {
+            return line
+        }
+
+        return self.to_new(line)
     }
 
     pub fn copy(const self) -> LineShift {
@@ -325,6 +334,9 @@ extend Server {
 
         // A slow entry answers from the index it has while a run for a change
         // goes, and only the requested file's own changes are looked at before.
+        // An index of the last change still has the rows from before it for the
+        // files that wait (live_pending). A use there names the line the
+        // declaration was on, so the edits would leave it out without saying so
         for var i: usize = 0; why.is_empty() && (i < self.entries.size()); ++i {
             var holds = self.entries[i].holds(path)
             // Of an entry that does not hold the declaring file only the last
@@ -332,7 +344,7 @@ extend Server {
             // graph with no buffer open has no rows to install.
             var known = if (holds) => self.entries[i].idx_rev else => self.entries[i].snap_rev
             if self.entries[i].has_idx
-                && (known < self.entries[i].change_rev)
+                && ((known < self.entries[i].change_rev) || (self.entries[i].live_pending > 0))
                 && (holds || self.could_hold(i, path)) {
                 why = "cannot rename yet: files that changed are still being checked, so nothing was changed"
             }
@@ -640,21 +652,38 @@ extend Server {
     /// The shift for a request on buffer `di` answered from entry `ei`'s
     /// index, which is older than the buffer. Inactive when the text that
     /// index read for the buffer is not known (the buffer was not overlaid
-    /// for that run, or another entry's run recorded it since).
+    /// for that run)
     fn line_shift(self, ei: usize, di: usize) -> LineShift {
         var sh = LineShift()
-        if self.docs.docs[di].idx_entry.is_empty()
-            || (self.docs.docs[di].idx_entry != self.entries[ei].entry)
-            || (self.docs.docs[di].idx_rev != self.entries[ei].idx_rev) {
-            return sh
+        self.docs.docs[di].sync()
+        var *doc   = &self.docs.docs[di]
+        var *old   = &doc->idx_text
+        var *lines = &doc->idx_lines
+        var given  = LineMap()
+        if doc->idx_entry.is_empty()
+            || (doc->idx_entry != self.entries[ei].entry)
+            || (doc->idx_rev != self.entries[ei].idx_rev) {
+            // Another entry's run recorded its own text since: the one this
+            // entry's run was given
+            var q: usize = 0
+            while (q < self.entries[ei].idx_paths.size())
+                && (self.entries[ei].idx_paths[q] != doc->path) {
+                q += 1
+            }
+
+            if q == self.entries[ei].idx_paths.size() {
+                return sh
+            }
+
+            old = &self.entries[ei].idx_texts[q]
+            given.build(self.entries[ei].idx_texts[q])
+            lines = &given
         }
 
-        self.docs.docs[di].sync()
-        var *doc       = &self.docs.docs[di]
-        var on         = doc->idx_lines.line_count()
+        var on         = lines->line_count()
         var nn         = doc->lines.line_count()
         var pre: usize = 0
-        while (pre < on) && (pre < nn) && self.same_line_(di, pre, pre) {
+        while (pre < on) && (pre < nn) && self.same_line_(old, lines, di, pre, pre) {
             pre += 1
         }
 
@@ -663,7 +692,7 @@ extend Server {
         var suf: usize = 0
         while ((pre + suf) < on)
             && ((pre + suf) < nn)
-            && self.same_line_(di, on - 1 - suf, nn - 1 - suf) {
+            && self.same_line_(old, lines, di, on - 1 - suf, nn - 1 - suf) {
             suf += 1
         }
 
@@ -691,12 +720,17 @@ extend Server {
         return self.line_shift(ei, di)
     }
 
-    /// Line `a` of buffer `di`'s indexed text and line `b` of its text are
-    /// the same bytes (line terminators aside).
-    priv fn same_line_(self, di: usize, a: usize, b: usize) -> bool {
+    /// Line `a` of `old` (its lines are `lines`) and line `b` of buffer
+    /// `di`'s text are the same bytes (line terminators aside)
+    priv fn same_line_(self,
+                       old:   *const string,
+                       lines: *const LineMap,
+                       di:    usize,
+                       a:     usize,
+                       b:     usize) -> bool {
         var *doc = &self.docs.docs[di]
-        var a0   = doc->idx_lines.starts[a]
-        var ae   = doc->idx_lines.line_end(doc->idx_text, a)
+        var a0   = lines->starts[a]
+        var ae   = lines->line_end(*old, a)
         var bs   = doc->lines.starts[b]
         var be   = doc->lines.line_end(doc->text, b)
         if (ae - a0) != (be - bs) {
@@ -704,7 +738,7 @@ extend Server {
         }
 
         for var k: usize = 0; k < (ae - a0); ++k {
-            if doc->idx_text.data()[a0 + k] != doc->text.data()[bs + k] {
+            if old->data()[a0 + k] != doc->text.data()[bs + k] {
                 return false
             }
         }

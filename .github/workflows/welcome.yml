@@ -37,15 +37,13 @@ jobs:
           <!-- kairo-welcome -->
           Hello @@AUTHOR@, and thank you for your first pull request to Kairo. Before review starts, please read:
 
-          - [CONTRIBUTING.md](https://github.com/kairolang/kairo/blob/main/.github/CONTRIBUTING.md): building, testing, commit messages, review, and how contributions are licensed. There is no agreement to sign: opening this pull request licenses it as described there.
-          - [AI_POLICY.md](https://github.com/kairolang/kairo/blob/main/.github/AI_POLICY.md): AI tools are welcome, but a person stands behind every contribution and writes its description and review replies. Say in the description when a substantial part was produced with AI assistance.
-          - [BUILD.md](https://github.com/kairolang/kairo/blob/main/BUILD.md): building the toolchain and running the test suite.
+          - [CONTRIBUTING.md](https://github.com/kairolang/kairo/blob/main/.github/CONTRIBUTING.md): commit messages, review, and how contributions are licensed. There is no agreement to sign: opening this pull request licenses it as described there
+          - [AI_POLICY.md](https://github.com/kairolang/kairo/blob/main/.github/AI_POLICY.md): AI tools are welcome, but a person stands behind every contribution and writes its description and review replies. Say in the description when a substantial part was produced with AI assistance
+          - [BUILD.md](https://github.com/kairolang/kairo/blob/main/BUILD.md): building the toolchain and running the test suite
 
-          Please reply to this comment to confirm that you have read these, in particular the AI policy, and that any AI assistance is noted in the pull request description.
+          Please reply to confirm that you have read these, in particular the AI policy
 
-          CI runs on a pull request after a maintainer has read the change and started it; its results show as the ci checks on this pull request.
-
-          If nobody has commented after a week, a short reply such as "ping" is welcome, at most once a week. Questions can go in a comment here or in [Discussions](https://github.com/kairolang/kairo/discussions).
+          CI runs once a maintainer has read the change. If nobody has commented after a week, a short "ping" is welcome, at most once a week
           EOF
           )
           printf '%s\n' "${body//@AUTHOR@/$AUTHOR}" | gh pr comment "$PR" --repo "$GITHUB_REPOSITORY" --body-file -

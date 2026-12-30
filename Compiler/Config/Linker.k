@@ -72,6 +72,7 @@ pub class LinkerOptions {
     pub var image_base:     string   = "" ///< --image-base: where a flat image is loaded
     pub var tls_bounds:     bool     = false ///< set by the driver: the ELF link names the TLS template's bounds (ImageScript::tls_bounds)
     pub var tls_block:      bool     = false ///< set by the driver: the ELF link reserves the main thread's TLS block (ImageScript::tls_block)
+    pub var flat16:         bool     = false ///< set by the driver: 16-bit code with the builtin library, in the layout of --image=flat (names_layout)
     pub var version_script: string   = ""
     pub var map_file:       string   = ""
     pub var build_id:       string   = "fast"
@@ -235,6 +236,44 @@ pub class LinkerOptions {
         return "-r" in self.ld_flags
             || "-relocatable" in self.ld_flags
             || "--relocatable" in self.ld_flags
+    }
+
+    /// Whether the command line says how the output is laid out, or asks for
+    /// no program: --image, a linker script, or a linker word that places a
+    /// section or picks the format. A word lld may read as a script, a plain
+    /// file name or a response file, counts as one
+    pub fn names_layout(self) -> bool {
+        if !self.image.is_empty() || !self.linker_script.is_empty() {
+            return true
+        }
+
+        if self.shared || self.no_entry || self.relocatable() {
+            return true
+        }
+
+        for const *f in self.ld_flags {
+            if !f->starts_with("-") {
+                return true
+            }
+
+            for const *w in [
+                "T",
+                "dT",
+                "script",
+                "default-script",
+                "section-start",
+                "image-base",
+                "oformat",
+                "shared",
+                "Bshareable",
+            ] {
+                if f->starts_with("-" + *w) || f->starts_with("--" + *w) {
+                    return true
+                }
+            }
+        }
+
+        return false
     }
 
     /// clang's -nodefaultlibs: the link takes no libc, C++ library, unwinder

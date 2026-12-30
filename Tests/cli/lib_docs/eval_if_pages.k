@@ -3,5 +3,5 @@
 
 // --- lit wiring -----------------------------------------------------------
 // RUN: rm -rf %t.d
-// RUN: python3 %S/../../../Scripts/gen_lib_docs.py --lib %S/inputs/Lib --docs %t.d/docs --allow-undocumented
+// RUN: python3 %S/../../../Scripts/gen.py lib-docs --lib %S/inputs/Lib --docs %t.d/docs --allow-undocumented
 // RUN: diff -r --strip-trailing-cr %S/inputs/want/library %t.d/docs/library

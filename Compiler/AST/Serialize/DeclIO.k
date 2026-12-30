@@ -10,7 +10,7 @@
 ///   archive primitive and is stored. A field a later stage writes (the
 ///   node files say which pass: "One writer: ...") is listed in the
 ///   function's DEBUG block, where the writer checks it is still unset.
-///   Scripts/check_ast_serializer.py holds this file to that: a field
+///   Scripts/check.py ast-serializer holds this file to that: a field
 ///   named in neither place fails it.
 ///
 ///   Part of the Kairo Project, under the Apache License v2.0 with the
@@ -342,6 +342,7 @@ fn <N: type> io_ffi(ar: *ASTArchive, n: *N) {
         )
 
         ar->sema_false(n->cxx_alias_return, "FFILinkage::cxx_alias_return")
+        ar->sema_false(n->cxx_noexcept_value, "FFILinkage::cxx_noexcept_value")
         ar->sema_false(n->ffi_c_variadic, "FFILinkage::ffi_c_variadic")
         ar->sema_false(n->ffi_explicit, "FFILinkage::ffi_explicit")
         ar->sema_false(n->ffi_noexcept, "FFILinkage::ffi_noexcept")
@@ -429,6 +430,7 @@ fn io_param_decl(ar: *ASTArchive, n: *Declarations::ParamDecl) {
         ar->sema_false(n->cxx_int_alias, "ParamDecl::cxx_int_alias")
         ar->sema_false(n->cxx_float_alias, "ParamDecl::cxx_float_alias")
         ar->sema_false(n->cxx_alias_ptr, "ParamDecl::cxx_alias_ptr")
+        ar->sema_false(n->cxx_noexcept_fn, "ParamDecl::cxx_noexcept_fn")
         ar->sema_none<Decl>(n->default_thunk, "ParamDecl::default_thunk")
         ar->sema_none<Decl>(n->length_fn, "ParamDecl::length_fn")
         ar->sema_false(n->default_thunk_home, "ParamDecl::default_thunk_home")
@@ -619,6 +621,10 @@ fn io_function_decl(ar: *ASTArchive, n: *Declarations::FunctionDecl) {
         ar->sema_false(n->dynamic_frame, "FunctionDecl::dynamic_frame")
         ar->sema_zero(n->escape_rows, "FunctionDecl::escape_rows")
         ar->sema_zero(n->escape_state as u64, "FunctionDecl::escape_state")
+        ar->sema_zero(
+            n->hidden_reach as u8 as u64,
+            "FunctionDecl::hidden_reach",
+        )
     }
 }
 
@@ -632,6 +638,7 @@ fn io_variable_decl(ar: *ASTArchive, n: *Declarations::VariableDecl) {
     ar->en<Declarations::StorageClass>(&n->storage)
     ar->type_<Type>(&n->type_)
     ar->expr<Expr>(&n->init)
+    ar->range(&n->default_init)
     ar->num32(&n->pointer_depth)
     ar->range(&n->pointer_range)
     ar->range(&n->storage_kw)
@@ -647,6 +654,11 @@ fn io_variable_decl(ar: *ASTArchive, n: *Declarations::VariableDecl) {
         ar->sema_false(n->header_scope, "VariableDecl::header_scope")
         ar->sema_false(n->gen_iter, "VariableDecl::gen_iter")
         ar->sema_false(n->starts_empty, "VariableDecl::starts_empty")
+        ar->sema_is(
+            n->slot_type == Declarations::SlotType::Body,
+            "VariableDecl::slot_type",
+        )
+
         ar->sema_false(n->never_built, "VariableDecl::never_built")
         ar->sema_false(n->borrows, "VariableDecl::borrows")
         ar->sema_false(n->borrow_inst, "VariableDecl::borrow_inst")
@@ -673,6 +685,7 @@ fn io_field_decl(ar: *ASTArchive, n: *Declarations::FieldDecl) {
     ar->en<Declarations::StorageClass>(&n->storage)
     ar->type_<Type>(&n->type_)
     ar->expr<Expr>(&n->init)
+    ar->range(&n->default_init)
     ar->num32(&n->index)
     eval if !defined!(NDEBUG) {
         ar->sema_zero(n->fold_pin as u64, "FieldDecl::fold_pin")
@@ -684,6 +697,8 @@ fn io_field_decl(ar: *ASTArchive, n: *Declarations::FieldDecl) {
             n->cxx_alias_spellings.size() as u64,
             "FieldDecl::cxx_alias_spellings",
         )
+
+        ar->sema_false(n->cxx_noexcept_value, "FieldDecl::cxx_noexcept_value")
 
         ar->sema_zero(n->cxx_unnamed.size() as u64, "FieldDecl::cxx_unnamed")
         ar->sema_false(n->is_anonymous_union, "FieldDecl::is_anonymous_union")

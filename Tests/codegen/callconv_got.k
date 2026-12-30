@@ -2,8 +2,10 @@
 // (`@preserve_most`, `@preserve_all`), or takes arguments in others
 // (`@preserve_none`), does not go through a lazy entry: another image may
 // define a generic's instance, so its call loads the target from the GOT, at
-// every -O level. A function of this file and one of the library, which is part
-// of every image, keep their direct call, and an ordinary function its PLT entry.
+// every -O level. A function of this file keeps its direct call, an ordinary one
+// its PLT entry. A function of the library is in every image that holds Kairo
+// code: it is protected, so its call is direct and a link without it fails.
+// Mach-O has no such visibility, and there its call loads the target too
 
 @preserve_most
 @no_inline
@@ -82,12 +84,12 @@ ffi "c" fn grown(v: *[i64], x: i64) {
 // IR-DAG:   define {{.*}}preserve_allcc {{.*}}3all{{.*}} #[[MARK]]
 // IR-DAG:   define {{.*}}preserve_nonecc {{.*}}4none{{.*}} #[[MARK]]
 // IR-DAG:   attributes #[[MARK]] = { {{.*}}nonlazybind
-// GROW-DAG: declare preserve_mostcc {{.*}}10grow_bytes
+// GROW-DAG: declare protected preserve_mostcc {{.*}}10grow_bytes
 // RUN: %kairo %s -c --emit=llvm-ir -O2 --target=x86_64-linux-gnu -o %t.d/c2.ll --cache-dir %t.d/c2
 // RUN: %FileCheck %s --check-prefix=GROW < %t.d/c2.ll
 // RUN: %kairo %S/../../Lib/builtin/containers/vector.k -c --emit=llvm-ir -O2 --target=x86_64-linux-gnu -o %t.d/lib.ll --cache-dir %t.d/lib
 // RUN: %FileCheck %s --check-prefix=LIB < %t.d/lib.ll
-// LIB: define hidden preserve_mostcc {{.*}}10grow_bytes
+// LIB: define protected preserve_mostcc {{.*}}10grow_bytes
 
 // COFF has no lazy entry.
 // RUN: %if sysroot-x86_64-windows-gnu %{ %kairo %s -c --emit=llvm-ir -O2 --target=x86_64-windows-gnu -o %t.d/w.ll --cache-dir %t.d/w && %FileCheck %s --check-prefix=NONE < %t.d/w.ll %}
@@ -100,7 +102,7 @@ ffi "c" fn grown(v: *[i64], x: i64) {
 // MAC:       bl {{.*}}5plain
 // MAC:       bl {{.*}}4here
 // MAC:       ret
-// MAC:       bl {{.*}}10grow_bytes
+// MAC:       ldr {{.*}}10grow_bytes{{.*}}@GOTPAGEOFF
 
 // RUN: %kairo %s --shared --emit=asm -O0 --target=x86_64-linux-gnu -o %t.d/x0.s --cache-dir %t.d/x0
 // RUN: %FileCheck %s --check-prefix=X0 < %t.d/x0.s

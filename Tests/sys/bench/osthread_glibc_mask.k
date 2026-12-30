@@ -23,7 +23,7 @@ fn main() -> i32 {
 // --- lit wiring -----------------------------------------------------------
 // REQUIRES: host-linux, host-x86_64, strace
 // RUN: rm -rf %t && mkdir -p %t
-// RUN: python3 %S/../../../Scripts/sys_gen.py gen --out %t/sys
+// RUN: python3 %S/../../../Scripts/gen.py sys gen --out %t/sys
 // RUN: %kairo --sys-dir %t/sys %s --target x86_64-linux-gnu -o %t/old
 // RUN: strace -f -e trace=rt_sigprocmask,clone,clone3 %t/old 2>&1 | %FileCheck --check-prefix=OLD %s
 // OLD: rt_sigprocmask(SIG_SETMASK, ~[RTMIN RT_1], [], 8) = 0

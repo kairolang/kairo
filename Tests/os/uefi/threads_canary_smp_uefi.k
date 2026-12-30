@@ -15,7 +15,7 @@
 // --- lit wiring -----------------------------------------------------------
 // REQUIRES: sysroot-x86_64-uefi, uefi-run-x86_64, shell
 // RUN: rm -rf %t.sys %t.y.efi %t.w.efi %t.t.efi %t.one.efi
-// RUN: python3 %S/../../../Scripts/sys_gen.py gen --out %t.sys
+// RUN: python3 %S/../../../Scripts/gen.py sys gen --out %t.sys
 // RUN: %kairo --sys-dir %t.sys %S/inputs/canary_smp_program.k %S/../legacy/inputs/threads_smp.c %S/inputs/canary_smp.c -DAP -DYIELD --target=x86_64-unknown-uefi -o %t.y.efi
 // RUN: %uefi_run x86_64 %t.y.efi '--qemu=-smp 4' --until "Aborted" --timeout 90 | %FileCheck %s
 // RUN: %kairo --sys-dir %t.sys %S/inputs/canary_smp_program.k %S/../legacy/inputs/threads_smp.c %S/inputs/canary_smp.c -DAP -DWAIT --target=x86_64-unknown-uefi -o %t.w.efi

@@ -74,7 +74,7 @@ def match_arms(body):
 def main(argv):
     token_dir, scripts = argv[1], argv[2]
     sys.path.insert(0, scripts)
-    from check_token_hashes import enum_members, spelling_table  # noqa: E402
+    from check.token_hashes import enum_members, spelling_table  # noqa: E402
 
     src = open(os.path.join(token_dir, "TokenKind.k"), encoding="utf-8").read()
     text = open(os.path.join(token_dir, "TokenText.k"), encoding="utf-8").read()

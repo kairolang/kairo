@@ -139,7 +139,7 @@ pub class MingwProvider derives SysrootProvider {
     }
 
     /// lib/ from mingw-crt/<arch>.toml (FORMAT.md "mingw-crt", steps 1-4;
-    /// Scripts/build_mingw_crt_direct.py is the reference runner).
+    /// Scripts/sysroot.py mingw-build is the reference runner)
     priv static fn _from_source(ctx:          *StageCtx,
                                 const tables: string,
                                 const dst:    string,
@@ -190,7 +190,6 @@ pub class MingwProvider derives SysrootProvider {
                 env.src,
                 tables.copy() + "/gen",
                 env.build.copy() + "/" + f->key,
-                false,
                 &err,
             ) {
                 return out.refuse(f"{tpath}: [files] {f->key}: {err}", "")

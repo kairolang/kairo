@@ -494,10 +494,21 @@ extend Speller {
         return !Speller::signature_nested(f)
     }
 
+    /// AccessCheck walked the whole of `f`, a function no type has, and met no
+    /// member that a record hides: none befriends it. Each friend function costs
+    /// the backend a declaration in every instance of a generic record
+    pub static fn reaches_no_hidden(f: *Declarations::FunctionDecl) -> bool {
+        var *r? = dyn_cast_if_present<Declarations::FunctionDecl>(
+            Speller::rep(f),
+        )
+
+        return r != &null && r->hidden_reach == Declarations::HiddenReach::None
+    }
+
     /// The body of `f` reaches what record `d` keeps private, by `d`'s
     /// friend lines (EmitPlan::file_friends): in `d`'s own file, a member of
     /// any type, one of an extension scope `d` befriends (befriends_scope),
-    /// and a function declared_ahead.
+    /// and a function declared_ahead that reaches something hidden
     pub static fn befriends(d: *Decl?, f: *Declarations::FunctionDecl?) -> bool {
         if f == &null || Speller::tu_of(d) != Speller::tu_of(f) {
             return false
@@ -509,7 +520,7 @@ extend Speller {
         }
 
         var *dc? = f->semantic_dc
-        return Speller::declared_ahead(unwrap!(f))
+        return Speller::declared_ahead(unwrap!(f)) && !Speller::reaches_no_hidden(unwrap!(f))
             || dc != &null && dc->is_type_scope() && !Speller::defines_foreign(f)
     }
 
@@ -528,6 +539,43 @@ extend Speller {
         }
 
         return c
+    }
+
+    /// C++'s `&` of an object of type `t` is its address in every program:
+    /// C++ too has a pointer or a number there. An atomic, a byte, void, an
+    /// array and a lane mask are classes or enums in C++
+    priv static fn _plain_address(t: *Type?) -> bool {
+        var *c? = Speller::strip_ref(t)
+        if c == &null || t == &null || canon_has_atomic(t->canonical) || canon_has_atomic(
+            unwrap!(DeclFacts::peel_ref(canon_unqual(t->canonical)))->canonical,
+        ) {
+            return false
+        }
+
+        var *b? = dyn_cast<BuiltinType>(c)
+        return isa<PointerType>(c)
+            || b != &null
+                && (b->info()->is_integer()
+                    || b->builtin == BuiltinKind::Bool
+                    || b->info()->is_backend_float())
+    }
+
+    /// The address of `place`, an object of type `t`. Kairo's `&` is the
+    /// address and runs nothing, so only a type with a plain address keeps
+    /// C++'s `&`; every other one, and one an instance decides, takes
+    /// LowerTargets::address_of
+    pub static fn address_of(t: *Type?, const place: string) -> string {
+        return Speller::address_open(t) + place + Speller::address_close(t)
+    }
+
+    /// address_of around an operand that is emitted, not spelled: its text
+    /// before the operand, and address_close the text after it
+    pub static fn address_open(t: *Type?) -> string {
+        return if (Speller::_plain_address(t)) => ("&") else => LowerTargets::address_open()
+    }
+
+    pub static fn address_close(t: *Type?) -> string {
+        return if (Speller::_plain_address(t)) => ("") else => ")"
     }
 
     /// The float routines' operator code of `+ - * /` (0 to 3), for fop
@@ -2179,6 +2227,14 @@ extend Speller {
         }
 
         return LowerTargets::attr_hidden()
+    }
+
+    /// Whether a written header defines the constant `v` for its reader. A
+    /// hidden global is its own image's alone, and the header's inline code
+    /// reads it in an image that may hold no other copy. An `eval` binding is
+    /// defined in every file that reads it as it is
+    pub fn header_copy(self, v: *Declarations::VariableDecl) -> bool {
+        return self._cg->opts.written && !v->is_eval() && self.data_visibility(v) != ""
     }
 
     fn global_var(self, v: *Declarations::VariableDecl) -> string {

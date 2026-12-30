@@ -146,7 +146,9 @@ pub class EmitCXXHeader {
         }
 
         var cg = CodegenContext(self._ctx, &ts, self._psym, self._instances)
-        cg.for_cxx = true
+        cg.for_cxx      = true
+        cg.opts.cxx23   = false
+        cg.opts.written = true
 
         var plan = EmitPlan(&cg, PlanMode::Header)
         plan.spell()->inline_lanes = true

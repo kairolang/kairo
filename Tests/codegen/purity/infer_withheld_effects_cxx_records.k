@@ -1,5 +1,6 @@
 // Declaring a C++ value, using a C++ operator and reading C++ thread storage
-// run C++ code, and each call that does so runs it.
+// run C++ code, and each call that does so runs it. `&` of a C++ value is its
+// address and runs none, also where its class has an `operator&`
 ffi "c++" import "inputs/withheld_effects/records.hh"
 
 import std::io::println
@@ -86,7 +87,7 @@ fn main() -> i32 {
 // CHECK-NEXT: nested in a template 2
 // CHECK-NEXT: union 2
 // CHECK-NEXT: enum operator 2
-// CHECK-NEXT: address operator 2
+// CHECK-NEXT: address operator 0
 // REQUIRES: clang
 // RUN: rm -rf %t.d && rm -f %t.exe
 // RUN: %kairo %s -O2 -finfer-purity -o %t.exe --cache-dir %t.d/infer

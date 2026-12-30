@@ -9,7 +9,7 @@ fn main() -> i32 {
 // REQUIRES: shell, sysroot-x86_64-linux-musl, sysroot-x86_64-freebsd, sysroot-x86_64-netbsd
 // REQUIRES: sysroot-x86_64-windows-gnu, sysroot-x86_64-windows-msvc, sysroot-arm64-macosx, sysroot-x86_64-macosx
 // RUN: rm -rf %t.sys
-// RUN: python3 %S/../../Scripts/sys_gen.py gen --out %t.sys
+// RUN: python3 %S/../../Scripts/gen.py sys gen --out %t.sys
 // RUN: %kairo --type-check-only --sys-dir %t.sys --target x86_64-linux-musl %S/unavail_lib/use_unix_abstract.k 2>&1 | %FileCheck --allow-empty --check-prefix=CLEAN %s
 // RUN: { %kairo --type-check-only --sys-dir %t.sys --target x86_64-unknown-freebsd %S/unavail_lib/use_unix_abstract.k 2>&1 || true; } | %FileCheck --check-prefix=OFF %s
 // RUN: { %kairo --type-check-only --sys-dir %t.sys --target x86_64-unknown-netbsd %S/unavail_lib/use_unix_abstract.k 2>&1 || true; } | %FileCheck --check-prefix=OFF %s

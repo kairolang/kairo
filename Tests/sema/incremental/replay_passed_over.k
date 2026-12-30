@@ -4,12 +4,12 @@
 // the pin it answers the first import too. A file deeper down that gains the
 // pin joins the module, and leaves it with the pin. Each step prints what a
 // fresh run does, from the disk and from buffers
-// (Scripts/incr_replay_check.py).
+// (Scripts/fuzz.py replay)
 
 // RUN: rm -rf %t.d && mkdir -p %t.d/p && cp -r %S/inputs/passed_over %t.d/p/s
-// RUN: python3 %S/../../../Scripts/incr_replay_check.py --kairo %kairo_bin --root %t.d/p --entry s/main.k --flag=-I --flag=s --flag=-I --flag=s/other --flag=--threads=2 --flag=--incr-replay-in-place --script %S/inputs/passed_over.replay --scratch %t.d/scratch | %FileCheck %s --implicit-check-not=DIFFERS
+// RUN: python3 %S/../../../Scripts/fuzz.py replay --kairo %kairo_bin --root %t.d/p --entry s/main.k --flag=-I --flag=s --flag=-I --flag=s/other --flag=--threads=2 --flag=--incr-replay-in-place --script %S/inputs/passed_over.replay --scratch %t.d/scratch | %FileCheck %s --implicit-check-not=DIFFERS
 // RUN: rm -rf %t.e && mkdir -p %t.e/p && cp -r %S/inputs/passed_over %t.e/p/s
-// RUN: python3 %S/../../../Scripts/incr_replay_check.py --kairo %kairo_bin --root %t.e/p --entry s/main.k --flag=-I --flag=s --flag=-I --flag=s/other --flag=--threads=2 --flag=--incr-replay-in-place --two-tier --overlay --script %S/inputs/passed_over.replay --scratch %t.e/scratch | %FileCheck %s --implicit-check-not=DIFFERS
+// RUN: python3 %S/../../../Scripts/fuzz.py replay --kairo %kairo_bin --root %t.e/p --entry s/main.k --flag=-I --flag=s --flag=-I --flag=s/other --flag=--threads=2 --flag=--incr-replay-in-place --two-tier --overlay --script %S/inputs/passed_over.replay --scratch %t.e/scratch | %FileCheck %s --implicit-check-not=DIFFERS
 // CHECK: step 0 initial: full (the first check) {{.*}} ok
 // CHECK: step 1 body: refresh {{.*}} ok
 // CHECK: step 2 unpinned: full (the file's module path changed) {{.*}} ok

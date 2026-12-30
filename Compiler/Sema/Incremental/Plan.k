@@ -7,7 +7,7 @@
 /// of modules that must be re-checked, each with the rule that put
 /// it there.
 ///
-///   This is M(m) evaluated over the stored rows: what Scripts/incr_oracle.py
+///   This is M(m) evaluated over the stored rows: what Scripts/fuzz.py incremental
 ///   computes in Python from the two dumps, on the same rules R0 to R7, so
 ///   the two can be compared scenario by scenario. Nothing here touches a
 ///   tree: the input is strings, the output is a list. The driver prints it
@@ -670,7 +670,7 @@ fn plan_surface(a: *PlanIndex, b: *PlanIndex, const m: string) -> [string] {
 /// - `edited`: the modules whose text changed (R0).
 /// - `changed`: the paths of those files (R8).
 ///
-/// R0 to R7 are Scripts/incr_oracle.py's, line for line. R8 is this
+/// R0 to R7 are Scripts/fuzz.py incremental's, line for line. R8 is this
 /// function's own: a module whose recorded diagnostics name a
 /// position in a file whose text changed is re-checked, because a
 /// position is in no hash (open hole 1) and the note would be

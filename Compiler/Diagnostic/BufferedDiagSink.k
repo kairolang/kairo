@@ -268,18 +268,26 @@ pub class BufferedDiagSink derives DiagEngineVBase {
         self._warn_count  = 0
     }
 
-    /// Drops, unreported, every diagnostic after the first `n`: a second
-    /// run of the same work that reports them again (the incremental
-    /// cache's stream hash before a TU's real fill, CodegenJob::hash_stream).
-    pub fn truncate(self, n: usize) {
+    /// Reports what take_after took out
+    pub fn give_back(self, @inout diags: [*Diagnostic]) {
+        for var d: *Diagnostic in diags {
+            self.emit(d)
+        }
+
+        diags.clear()
+    }
+
+    /// Takes out, unreported, every diagnostic after the first `n`, for a
+    /// caller that decides later whether they stand (the incremental cache's
+    /// stream hash, CodegenJob::hash_stream). give_back() reports them
+    pub fn take_after(self, n: usize) -> [*Diagnostic] {
+        var out: [*Diagnostic]
         if n >= self._diags.size() {
-            return
+            return out
         }
 
         for var i: usize = n; i < self._diags.size(); ++i {
-            if !is_null_addr(self._diags[i]) {
-                @destroy self._diags[i]
-            }
+            out.push(self._diags[i])
         }
 
         while self._diags.size() > n {
@@ -296,6 +304,8 @@ pub class BufferedDiagSink derives DiagEngineVBase {
                 self._warn_count += 1
             }
         }
+
+        return out
     }
 
     /// # drain: single-threaded, at the join. transfers ownership.

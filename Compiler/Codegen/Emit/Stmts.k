@@ -120,6 +120,7 @@ import Codegen::Spell::Spell::Speller
 import Diagnostic::Code::instance_diag_text
 import Diagnostic::Registry::DiagID
 import Location::SourceRange::SourceRange
+import Sema::Type::TypeTestBranch::type_test_of
 import Support::Escape::{
     CEscapeStyle,
     c_escape,
@@ -818,7 +819,10 @@ extend EmitIR {
     /// lambda: the message's temporaries are in its frame, not the caller's,
     /// and the message is never evaluated while the condition holds. A second
     /// lambda takes the message as its argument, so the temporaries it points
-    /// into are there when its text is read.
+    /// into are there when its text is read. A message that can leave the
+    /// function (`message_leaves`) gets the second lambda only: a `return`
+    /// inside the first would leave that one, and the program would go on
+    /// past the failed assertion
     priv fn _assert(self, n: *RuntimeAssertStmt) {
         var *sm = self._cg->ctx->sm
         var at  = f"kairo: assertion failed at {sm->program_location(n->range.start)}: "
@@ -846,7 +850,8 @@ extend EmitIR {
         self.emit(n->condition)
         self._cg->out()->spell(
             n->range,
-            ")) [&]() __attribute__((cold, noinline)) noexcept { [](const auto& __kairo_am) noexcept { ",
+            ")) " + (if n->message_leaves => ("")
+                     else => "[&]() __attribute__((cold, noinline)) noexcept { ") + "[](const auto& __kairo_am) noexcept { ",
         )
 
         var sd = LangMembers::string_data(tw)
@@ -854,7 +859,10 @@ extend EmitIR {
         var body = "::" + LowerTargets::assert_fail() + "(reinterpret_cast<const unsigned char*>(" + lit + "), sizeof(" + lit + ") - 1, reinterpret_cast<const unsigned char*>(__kairo_am." + sd + "()), __kairo_am." + sl + "()); }("
         self._cg->out()->spell(n->range, body)
         self.emit(unwrap!(n->message))
-        self._cg->out()->spell(n->range, "); }();")
+        self._cg->out()->spell(
+            n->range,
+            if n->message_leaves => (");") else => "); }();",
+        )
     }
 
     /// The weight written on one branch of `n`, as a BranchHint: the `if`'s
@@ -977,6 +985,14 @@ extend EmitIR {
             self._cg->out()->spell(n->cond->range, hint)
         }
 
+        var *outer? = self._type_test
+        if n->is_eval {
+            var *t? = type_test_of(n->cond)
+            if t != &null {
+                self._type_test = t
+            }
+        }
+
         self.emit_block(n->then_)
         if n->else_ != &null {
             // `} @unlikely else`: C++20 puts the attribute on the else
@@ -990,5 +1006,7 @@ extend EmitIR {
             self._cg->out()->spell(unwrap!(n->else_)->range, eh)
             self.emit(n->else_) // a ConditionalStmt (else-if) or a CompoundStmt.
         }
+
+        self._type_test = outer
     }
 }

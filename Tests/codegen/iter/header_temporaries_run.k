@@ -324,7 +324,7 @@ fn main() -> i32 {
 // CXX:       __kairo_ord[[R]].count( ::__kairo_each<signed int> {
 // CXX-LABEL: signed int ext_receiver() noexcept {
 // CXX:       Tok __kairo_ord[[E:[0-9]+]] ={{ ?}}::header_temporaries_run::make(20);
-// CXX:       ext_count((& __kairo_ord[[E]]), ::__kairo_each<signed int> {
+// CXX:       ext_count((__builtin_addressof(__kairo_ord[[E]])), ::__kairo_each<signed int> {
 // CXX-LABEL: signed int arguments() noexcept {
 // CXX:       Tok __kairo_ord[[W:[0-9]+]] ={{ ?}}::header_temporaries_run::wrap({{ ?}}::header_temporaries_run::make(0));
 // CXX-NEXT:  Tok * __kairo_ord[[V:[0-9]+]] = __kairo_ord[[W]].view();

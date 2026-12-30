@@ -7,7 +7,7 @@
 // --- lit wiring -----------------------------------------------------------
 // REQUIRES: sysroot-x86_64-uefi, shell
 // RUN: rm -rf %t.sys %t.efi %t.aa64.efi %t.rv64.efi
-// RUN: python3 %S/../../../Scripts/sys_gen.py gen --out %t.sys
+// RUN: python3 %S/../../../Scripts/gen.py sys gen --out %t.sys
 // RUN: %kairo --sys-dir %t.sys -I %S/../../alloc/inputs %S/../legacy/inputs/scope_threads_program.k --target=x86_64-unknown-uefi -o %t.efi
 // RUN: %if uefi-run-x86_64 %{ %uefi_run x86_64 %t.efi --until "done" | %FileCheck %s %}
 // RUN: %if sysroot-aarch64-uefi %{ %kairo --sys-dir %t.sys -I %S/../../alloc/inputs %S/../legacy/inputs/scope_threads_program.k --target=aarch64-unknown-uefi -o %t.aa64.efi %}

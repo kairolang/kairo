@@ -10,7 +10,7 @@
 // failed depended on check order. inputs/hidden_friend: a.k compares
 // usize, b.k u64, c.k usize again.
 //
-// Found by the live check's oracle (Scripts/incr_replay_check.py): a
+// Found by the live check's oracle (Scripts/fuzz.py replay): a
 // re-check runs a file later than a fresh run does.
 
 // --- lit wiring -----------------------------------------------------------

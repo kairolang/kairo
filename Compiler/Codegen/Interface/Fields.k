@@ -24,6 +24,7 @@ import AST::Node::Base::{
 }
 import AST::Node::CanonicalNodes::{
     BuiltinKind,
+    BuiltinType,
     QUAL_ATOMIC,
     RecordType,
     builtin_info,
@@ -39,6 +40,7 @@ import AST::Node::Casting::{
 import AST::Node::Declarations
 import AST::Node::Types::{
     FixedArrayType,
+    NullableType,
     PointerType,
 }
 import AST::ZeroSized::{
@@ -207,10 +209,13 @@ extend InterfaceEmitter {
     /// that puts (LowerTargets::fmt_field_put). A template, so a struct no
     /// hole prints costs nothing, and the put needs no declaration here. A
     /// field with no name (an anonymous union) leaves it out: such a struct
-    /// prints its address. A field printed by its address shows its type
-    /// as written, a pointer's pointee, an array's element. A `T?` prints
-    /// its value or `null` and a fixed array its elements, through fmt_dyn's
-    /// rows, so a generic body's hole prints what a concrete one does.
+    /// prints its address. A field printed by its address shows the name a
+    /// hole of the program has for its type, else the type as written, a
+    /// pointer's pointee, an array's element, the `T` of a `T?`. The name of
+    /// a builtin that is not `const` is final (LowerTargets::fmt_dyn). A `T?`
+    /// prints its value or `null` and a fixed array its elements, through
+    /// fmt_dyn's rows, so a generic body's hole prints what a concrete one
+    /// does.
     /// No constraint does that instead: a C++17 includer reads this too.
     prot fn _fmt_fields(self, d: *Decl, at: SourceRange) {
         var *sd  = cast<Declarations::StructDecl>(d)
@@ -233,12 +238,19 @@ extend InterfaceEmitter {
             text += ctx->get_spelling(f->name) + ": "
             body += _fmt_text_call(text)
             text = ""
-            // an array's elements print one by one
-            var ty:  *Type = unwrap!(f->type_)
-            var *fa?       = dyn_cast_if_present<FixedArrayType>(ty)
-            while fa != &null {
-                ty = fa->element
-                fa = dyn_cast_if_present<FixedArrayType>(ty)
+            // a `T?` prints its value and an array its elements, one by one:
+            // the name is of what prints
+            var ty: *Type = unwrap!(f->type_)
+            while true {
+                var *nt? = dyn_cast_if_present<NullableType>(ty)
+                var *fa? = dyn_cast_if_present<FixedArrayType>(ty)
+                if nt != &null {
+                    ty = nt->inner
+                } else if fa != &null {
+                    ty = fa->element
+                } else {
+                    break
+                }
             }
 
             // an atomic field's value, loaded; the put takes no place
@@ -248,13 +260,19 @@ extend InterfaceEmitter {
             }
 
             var *pt? = dyn_cast_if_present<PointerType>(ty)
-            var tn = ctx->get_spelling(
-                if (pt != &null) => (pt->pointee->range) else => ty->range,
-            )
+            if pt != &null {
+                ty = pt->pointee
+            }
 
+            // `*usize` and `*u64` can be one C++ type: the name a hole has
+            // for the other one would replace this field's
+            var tn  = ctx->get_spelling(ty->range)
+            var *b? = dyn_cast_if_present<BuiltinType>(ty->canonical)
+            var len = if (b == &null || tn != builtin_info(b->builtin)->spelling) => (tn.size())
+                      else => 0
             body += "__kairo_p.value(__kairo_b, " + leaf + ", " + Speller::c_string(
                 tn,
-            ) + f", {tn.size()}); "
+            ) + f", {len}); "
             n += 1
         }
 
@@ -263,6 +281,30 @@ extend InterfaceEmitter {
         self._cg->out()->spell(
             at,
             "template <class __kairo_B, class __kairo_P> void " + LowerTargets::fmt_fields() + "(__kairo_B& __kairo_b, __kairo_P __kairo_p) const { " + body + "}",
+        )
+    }
+
+    /// `f"{v}"` on a tuple prints its elements, `(1, "x")`: this function
+    /// template, named as the member of a struct is (LowerTargets::fmt_fields)
+    /// and written after the record of arity N. fmt_dyn's row finds it by ADL
+    /// and its helper (LowerTargets::fmt_field_put) writes the text, so a
+    /// record costs one line and a tuple no hole prints costs no code
+    prot fn _fmt_tuple(self, sd: *Declarations::StructDecl, at: SourceRange) {
+        var head = "template <class __kairo_B, class __kairo_P"
+        var args = ""
+        var vals = ""
+        for var i: usize = 0; i < sd->fields.size(); ++i {
+            var t = self._spell->tparam_name(sd->generic_params[i], sd)
+            head += ", class " + t
+            args += (if (i == 0) => ("") else => ", ") + t
+            vals += ", " + self._spell->field_ref("__kairo_v.", sd->fields[i])
+        }
+
+        self._cg->out()->spell(
+            at,
+            head + "> void " + LowerTargets::fmt_fields() + "(const " + self._spell->leaf(
+                sd,
+            ) + "<" + args + ">& __kairo_v, __kairo_B& __kairo_b, __kairo_P __kairo_p) { __kairo_p.tuple(__kairo_b" + vals + "); }",
         )
     }
 
@@ -341,7 +383,9 @@ extend InterfaceEmitter {
             )
 
             ini += f"(static_cast<__kairo_m{k}&&>(__kairo_v{k}))"
-            given += ", ::" + LowerTargets::memberwise_slot() + f"<{k}, " + mw + ">(&__kairo_s)"
+            given += ", ::" + LowerTargets::memberwise_slot() + f"<{k}, " + mw + ">(" + LowerTargets::address_of(
+                "__kairo_s",
+            ) + ")"
             k += 1
         }
 
@@ -399,8 +443,12 @@ extend InterfaceEmitter {
                                && !wrapped
                                && !Speller::param_array_field(
                                    f,
-                               )) => ("::" + LowerTargets::memberwise_elem() + f"<{k}, {k + j}, " + mw + f">(&__kairo_s, {j})")
-                           else => "::" + LowerTargets::memberwise_slot() + f"<{k + j}, " + mw + ">(&__kairo_s)"
+                               )) => ("::" + LowerTargets::memberwise_elem() + f"<{k}, {k + j}, " + mw + ">(" + LowerTargets::address_of(
+                               "__kairo_s",
+                           ) + f", {j})")
+                           else => "::" + LowerTargets::memberwise_slot() + f"<{k + j}, " + mw + ">(" + LowerTargets::address_of(
+                               "__kairo_s",
+                           ) + ")"
                 given += ", " + (if (wrapped || Speller::param_array_field(f)) => (slot)
                                  else => "::" + LowerTargets::memberwise_to() + "<" + lt + ">(" + slot + ")")
             }
@@ -803,8 +851,12 @@ extend InterfaceEmitter {
         t += " constexpr ~" + sl + "() { if consteval { delete __p; } else { if (" + st + ") { b.~__b(); } } }"
         t += " constexpr T& __v() noexcept { if consteval { return __p->v; } else { return b.v; } }"
         var sp = LowerTargets::ctor_slot_put()
-        t += " constexpr void " + si + "(T&& u) { if consteval { delete __p; __p = new __h{static_cast<T&&>(u)}; } else { new (static_cast<void*>(&b)) __b{static_cast<T&&>(u)}; } " + st + " = true; }"
-        t += " constexpr void " + si + "(const T& u) { if consteval { delete __p; __p = new __h{u}; } else { new (static_cast<void*>(&b)) __b{u}; } " + st + " = true; }"
+        t += " constexpr void " + si + "(T&& u) { if consteval { delete __p; __p = new __h{static_cast<T&&>(u)}; } else { new (static_cast<void*>(" + LowerTargets::address_of(
+            "b",
+        ) + ")) __b{static_cast<T&&>(u)}; } " + st + " = true; }"
+        t += " constexpr void " + si + "(const T& u) { if consteval { delete __p; __p = new __h{u}; } else { new (static_cast<void*>(" + LowerTargets::address_of(
+            "b",
+        ) + ")) __b{u}; } " + st + " = true; }"
         t += " constexpr void " + sp + "(T&& u) { if (" + st + ") { __v() = static_cast<T&&>(u); } else { " + si + "(static_cast<T&&>(u)); } }"
         t += " constexpr void " + sp + "(const T& u) { if (" + st + ") { __v() = u; } else { " + si + "(u); } }"
         t += " constexpr T& " + LowerTargets::ctor_slot_get() + "() noexcept { return __v(); }"
@@ -849,8 +901,12 @@ extend InterfaceEmitter {
         a += " " + sl + "& operator=(const " + sl + "&) = delete;"
         a += " constexpr ~" + sl + "() { if consteval { delete __p; } else { if (" + st + ") { b.~__b(); } } }"
         a += " constexpr __a& __v() noexcept { if consteval { return __p->v; } else { return b.v; } }"
-        a += " template <" + sz + "... K> constexpr void __mv(__a& u, __q<" + sz + ", K...>) { if consteval { __p = new __h{{static_cast<__l&&>(__at(u, K))...}}; } else { new (static_cast<void*>(&b)) __b{{static_cast<__l&&>(__at(u, K))...}}; } " + st + " = true; }"
-        a += " template <" + sz + "... K> constexpr void __cp(const __a& u, __q<" + sz + ", K...>) { if consteval { __p = new __h{{__at(u, K)...}}; } else { new (static_cast<void*>(&b)) __b{{__at(u, K)...}}; } " + st + " = true; }"
+        a += " template <" + sz + "... K> constexpr void __mv(__a& u, __q<" + sz + ", K...>) { if consteval { __p = new __h{{static_cast<__l&&>(__at(u, K))...}}; } else { new (static_cast<void*>(" + LowerTargets::address_of(
+            "b",
+        ) + ")) __b{{static_cast<__l&&>(__at(u, K))...}}; } " + st + " = true; }"
+        a += " template <" + sz + "... K> constexpr void __cp(const __a& u, __q<" + sz + ", K...>) { if consteval { __p = new __h{{__at(u, K)...}}; } else { new (static_cast<void*>(" + LowerTargets::address_of(
+            "b",
+        ) + ")) __b{{__at(u, K)...}}; } " + st + " = true; }"
         a += " constexpr void " + si + "(__a&& u) { __mv(u, " + LowerTargets::make_index_seq() + "<__q, " + sz + ", __c>{}); }"
         a += " constexpr void " + si + "(const __a& u) { __cp(u, " + LowerTargets::make_index_seq() + "<__q, " + sz + ", __c>{}); }"
         // Element by element (CtorInitCheck): each element is built once,
@@ -864,7 +920,9 @@ extend InterfaceEmitter {
         // says so where the evaluation stops).
         a += " struct __e { T v; static void* operator new(" + sz + ", void* p) noexcept { return p; } };"
         a += " " + sz + " __n = 0;"
-        a += " constexpr void " + LowerTargets::ctor_slot_init_at() + "(" + sz + " k, T u) { if consteval { if constexpr (__is_constructible(__h)) { if (__p == nullptr) { __p = new __h{}; } __p->v[k] = static_cast<T&&>(u); } } else { new (static_cast<void*>(&b.v[k])) __e{static_cast<T&&>(u)}; } if (++__n == N) { " + st + " = true; } }"
+        a += " constexpr void " + LowerTargets::ctor_slot_init_at() + "(" + sz + " k, T u) { if consteval { if constexpr (__is_constructible(__h)) { if (__p == nullptr) { __p = new __h{}; } __p->v[k] = static_cast<T&&>(u); } } else { new (static_cast<void*>(" + LowerTargets::address_of(
+            "b.v[k]",
+        ) + ")) __e{static_cast<T&&>(u)}; } if (++__n == N) { " + st + " = true; } }"
         a += " constexpr __a& " + LowerTargets::ctor_slot_get() + "() noexcept { return __v(); }"
         a += " constexpr __a&& " + LowerTargets::ctor_slot_take() + "() noexcept { return static_cast<__a&&>(__v()); }"
         a += " };"
@@ -1025,7 +1083,9 @@ extend InterfaceEmitter {
         // const object: it writes none of its captures (EmitIR::
         // _closure_small), and a lambda that did would not compile here.
         t += " template <class F> static R __scall(typename __arg<A>::t... a, __st s)" + nx + " {"
-        t += " alignas(F) unsigned char b[sizeof(F)]; __builtin_memcpy(b, &s, sizeof(F));"
+        t += " alignas(F) unsigned char b[sizeof(F)]; __builtin_memcpy(b, " + LowerTargets::address_of(
+            "s",
+        ) + ", sizeof(F));"
         t += " return (*reinterpret_cast<const F*>(b))(static_cast<A&&>(a)...); }"
         t += " static R __pcall(typename __arg<A>::t... a, __st s)" + nx + " { return s.f(static_cast<A&&>(a)...); }"
         // A C++ function that may throw: __rcall is a noexcept frame
@@ -1062,16 +1122,24 @@ extend InterfaceEmitter {
 
         // constexpr, as the constructor above: the mark is the address of a
         // static, so a namespace-scope `fn` value stays constant-initialized.
-        t += " constexpr " + fv + "(__ptr f, " + LowerTargets::fn_value_spec() + ") noexcept : __c(&__pcall), __t(&__flat), __s(f) {}"
+        t += " constexpr " + fv + "(__ptr f, " + LowerTargets::fn_value_spec() + ") noexcept : __c(&__pcall), __t(" + LowerTargets::address_of(
+            "__flat",
+        ) + "), __s(f) {}"
         t += " constexpr bool " + LowerTargets::fn_value_is_spec() + "() const noexcept { return __t && !__t->drop; }"
-        t += " template <class F> static " + fv + " " + LowerTargets::fn_value_own() + "(F* o) noexcept { " + fv + " r; r.__c = &__call<F>; r.__t = &__ops_of<F>; r.__s.p = o; return r; }"
+        t += " template <class F> static " + fv + " " + LowerTargets::fn_value_own() + "(F* o) noexcept { " + fv + " r; r.__c = &__call<F>; r.__t = " + LowerTargets::address_of(
+            "__ops_of<F>",
+        ) + "; r.__s.p = o; return r; }"
         // Held in place when it fits the word, else on the heap: its
         // copies are bitwise either way, so which one is not observable.
         t += " template <class F> static " + fv + " " + LowerTargets::fn_value_small() + "(const F& f) noexcept {"
         t += " static_assert(__is_trivially_copyable(F) && __is_trivially_destructible(F));"
         t += " " + fv + " r;"
-        t += " if constexpr (sizeof(F) <= sizeof(__st) && alignof(F) <= alignof(__st)) { __builtin_memcpy(static_cast<void*>(&r.__s), &f, sizeof(F)); r.__c = &__scall<F>; }"
-        t += " else { r.__c = &__call<F>; r.__t = &__ops_of<F>; r.__s.p = new F(f); }"
+        t += " if constexpr (sizeof(F) <= sizeof(__st) && alignof(F) <= alignof(__st)) { __builtin_memcpy(static_cast<void*>(" + LowerTargets::address_of(
+            "r.__s",
+        ) + "), " + LowerTargets::address_of("f") + ", sizeof(F)); r.__c = &__scall<F>; }"
+        t += " else { r.__c = &__call<F>; r.__t = " + LowerTargets::address_of(
+            "__ops_of<F>",
+        ) + "; r.__s.p = new F(f); }"
         t += " return r; }"
         // `__t` with no operations (__flat) is a plain function: its state
         // copies as its bits and is never destroyed.

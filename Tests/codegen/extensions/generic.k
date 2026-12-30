@@ -50,7 +50,7 @@ fn main() -> i32 {
 // CXX-NEXT: return::generic::Cell<T> {
 // i64 is `long` or `long long` by target (codegen/target_int64.k).
 // CXX:      ::generic::__kairo_ext_Cell::make<signed long{{( long)?}}>(0);
-// CXX:      ::generic::__kairo_ext_Cell::map<signed long{{( long)?}}, double>((& a), ::generic::halve);
+// CXX:      ::generic::__kairo_ext_Cell::map<signed long{{( long)?}}, double>((__builtin_addressof(a)), ::generic::halve);
 // CXX:      template void({{ *}}::generic::__kairo_ext_Cell::put<signed long{{( long)?}}>)(
 // CXX:      template signed long{{( long)?}}({{ *}}::generic::__kairo_ext_Cell::get<signed long{{( long)?}}>)(
 // CXX:      template::generic::Cell<double>({{ *}}::generic::__kairo_ext_Cell::map<signed long{{( long)?}}, double>)(const::generic::Cell<signed long{{( long)?}}> *, ::__kairo_fn<double( ::__kairo_param<signed long{{( long)?}}>)>);

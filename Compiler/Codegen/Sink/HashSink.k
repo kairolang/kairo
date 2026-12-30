@@ -18,7 +18,7 @@
 ///   Directives (`#include <...>`, a text sink's lines) are tagged so they
 ///   never alias a token.
 ///
-///   With debug info (`with_locs`) the object's line tables hold the
+///   With debug info (`paths`) the object's line tables hold the
 ///   tokens' positions, so each anchored token adds its file and
 ///   line:column: an edit that moves a declaration recompiles what records
 ///   its line, and one that moves nothing does not. Line starts are
@@ -48,16 +48,19 @@ import Location::SourceLocation::SourceLocation
 import Location::SourceManager::SourceManager
 import Location::SourceRange::SourceRange
 import Native::ObjCache::objcache_hash128
+import Support::FileIO::RecordedPaths::RecordedPaths
 import Support::FileIO::VirtualFileManager::VirtualFileManager
 import Token::Token::Token
 import Token::TokenCacheManager::TokenCacheManager
 import Token::TokenText::TokenText
 
 pub class HashSink derives EmitSink {
-    priv var _sm:         *SourceManager
-    priv var _tcm:        *TokenCacheManager
-    priv var _locs:       bool               = false
-    priv var _unanchored: bool               = false
+    priv var _sm:  *SourceManager
+    priv var _tcm: *TokenCacheManager
+    /// The form a file's path has in the object, for a stream whose tokens
+    /// are hashed with their positions; null for any other
+    priv var _paths:      *RecordedPaths?
+    priv var _unanchored: bool            = false
     /// Bytes not folded into _acc yet; folded every MiB, so a TU's stream
     /// never sits in memory whole (the compiler's largest is tens of MiB of
     /// text, times every worker). Where a fold falls is part of the digest.
@@ -81,13 +84,16 @@ pub class HashSink derives EmitSink {
     /// By clang token kind: a punctuator's or keyword's spelling, "" until
     /// the stream holds one. Made per token, each would be an allocation.
     priv var _words: [string]
+    /// A call of the stream asks for its place (EmitSink::ask_place): a
+    /// digest without the tokens' positions is no key for it
+    pub var asks_place: bool = false
 
-    pub fn HashSink(self, sm: *SourceManager, tcm: *TokenCacheManager, with_locs: bool) {
-        self._sm   = sm
-        self._tcm  = tcm
-        self._locs = with_locs
-        self._at   = SourceLocation::invalid()
-        self._res  = sm->resolve(self._at)
+    pub fn HashSink(self, sm: *SourceManager, tcm: *TokenCacheManager, paths: *RecordedPaths?) {
+        self._sm    = sm
+        self._tcm   = tcm
+        self._paths = paths
+        self._at    = SourceLocation::invalid()
+        self._res   = sm->resolve(self._at)
         for var k: u32 = 0; k < ((clang::tok::NUM_TOKENS as u16) as u32); ++k {
             self._words.push("")
         }
@@ -181,6 +187,10 @@ pub class HashSink derives EmitSink {
         return true
     }
 
+    override fn ask_place(self) {
+        self.asks_place = true
+    }
+
     override fn unanchored(self, on: bool) {
         self._unanchored = on
     }
@@ -217,8 +227,8 @@ pub class HashSink derives EmitSink {
                 }
             }
 
-            if self._locs {
-                self._put_where(self._res)
+            if self._paths != &null {
+                self._put_where(self._res, unwrap!(self._paths))
             }
         }
 
@@ -245,7 +255,7 @@ pub class HashSink derives EmitSink {
     /// Written into _buf digit by digit: this runs once per anchored token
     /// of every TU's stream, and a formatted temporary per token was a
     /// tenth of the fill.
-    priv fn _put_where(self, res: VirtualFileManager::SegmentResolve) {
+    priv fn _put_where(self, res: VirtualFileManager::SegmentResolve, paths: *RecordedPaths) {
         if res.fid == usize::MAX {
             self._buf += " @-"
             return
@@ -261,13 +271,13 @@ pub class HashSink derives EmitSink {
             self._fid_ix[fid] = (self._starts.size() as i64)
             self._starts.push(self._line_starts(fid as u32))
             self._last.push(0 as u32)
-            named = "=" + self._sm->get_filename(fid as u32)
+            named = "=" + paths->of(self._sm->get_filename(fid as u32))
             // the debug info's lines and files follow the line directives,
             // which no token of the stream holds
             var *marks? = self._sm->line_marks(fid as u32)
             if marks != &null {
                 for const *m in *marks {
-                    named += f"|{m->line}>{m->next} {m->path}"
+                    named += f"|{m->line}>{m->next} {paths->of(m->path)}"
                 }
             }
         }

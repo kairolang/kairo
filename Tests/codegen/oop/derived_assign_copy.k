@@ -30,7 +30,7 @@ fn main() -> i32 {
 // --- lit wiring -----------------------------------------------------------
 // RUN: { %kairo %s --print-ir-no-deps -o /dev/null 2>/dev/null || true; } | %FileCheck %s --check-prefix=IR
 // IR: C & operator =(const::derived_assign_copy::C & o) noexcept {
-// IR-NEXT: if(this != & o) {
+// IR-NEXT: if(this != __builtin_addressof(o)) {
 // IR-NEXT: this->C::~C();
 // IR-NEXT: ::new(static_cast<void *>(this)) C(o);
 // IR-NOT: C & operator =( ::derived_assign_copy::C && o)

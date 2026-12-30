@@ -897,12 +897,6 @@ pub class <T: type> MemberTyping {
                         )
                     }
 
-                    n->value_category = MemberTyping::_field_category(
-                        cur_kind,
-                        st,
-                        obj_cat,
-                    )
-
                     cur = self.dyn()->ded_scratch()->member_through(seen, ft)
                     // A field is part of its object, so a field of a const
                     // object is const too, as C++ reads `c.f` and, in a
@@ -915,9 +909,15 @@ pub class <T: type> MemberTyping {
                     }
 
                     st->through = self._instance_through(st, cur_kind, cur_type)
-
-                    cur_kind          = ChainKind::Value
                     st->resolved_type = cur
+                    n->value_category = MemberTyping::_field_category(
+                        cur_kind,
+                        st,
+                        obj_cat,
+                    )
+
+                    obj_cat  = n->value_category
+                    cur_kind = ChainKind::Value
                 } case DeclKind::VariableDecl {
                     var *v = cast<VariableDecl>(d)
                     cur = self.dyn()->var_type(v)
@@ -2101,7 +2101,7 @@ pub class <T: type> MemberTyping {
 
         // `xs[i]` on a nullable reads its value (Compiler/Spec/Nullables.md#narrowed-reads).
         if self.dyn()->tu.nullable_inner(bt) != &null {
-            bt = self.dyn()->read_value(n->base)
+            bt = self.dyn()->require_value(n->base)
             if bt == &null {
                 self.dyn()->poison_only(n)
                 self.dyn()->type_of(n->index, &null)

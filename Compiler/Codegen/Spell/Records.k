@@ -26,6 +26,7 @@ import AST::Context::InstantiationRegistry::{
     InstantiationRegistry,
 }
 import AST::DeclFacts
+import AST::Kind::TypeKind::TypeKind
 import AST::LangItems::{
     LowerTargets,
     WellKnownType,
@@ -35,6 +36,7 @@ import AST::Node::Base::{
     Type,
 }
 import AST::Node::CanonicalNodes::{
+    QualifiedType,
     RecordType,
     canon_unqual,
 }
@@ -48,6 +50,7 @@ import AST::Node::Casting::{
 import AST::Node::Declarations
 import AST::Node::Types::{
     FixedArrayType,
+    FunctionPointerType,
     GenericParamType,
     NullableType,
     PointerType,
@@ -155,8 +158,14 @@ extend Speller {
             return false
         }
 
+        return self.vis_nameable(d)
+    }
+
+    /// C++ lets a line outside every record write `d`: neither it nor a type
+    /// it is nested in is `priv` or `prot` in its owner
+    fn vis_nameable(self, d: *Decl?) -> bool {
         var *m?  = d
-        var *dc? = unwrap!(d)->semantic_dc
+        var *dc? = if (d != &null) => (d->semantic_dc) else => &null
         while dc != &null && dc->is_type_scope() {
             var v = self.written_vis(m)
             if v == vis_priv() || v == vis_prot() {
@@ -168,6 +177,79 @@ extend Speller {
         }
 
         return true
+    }
+
+    /// vis_nameable of every record and enum `t` names
+    fn type_vis_nameable(self, t: *Type?) -> bool {
+        var ds: [*Decl?]
+        Speller::templates_named(t, &ds, 0)
+        for var i: usize = 0; i < ds.size(); ++i {
+            if !self.vis_nameable(ds[i]) {
+                return false
+            }
+        }
+
+        return true
+    }
+
+    /// The record templates `t` names at any depth, into `out`: a record's
+    /// own, its outer's and its arguments', through a qualifier, a pointer,
+    /// an array's element, a function pointer's signature and a `T?`'s
+    /// record. A canonical tuple or `[T]` is its builtin record, so it is
+    /// a record here too, and so is an enum
+    static fn templates_named(t: *Type?, out: *[*Decl?], depth: u32) {
+        if t == &null || depth > 32 {
+            return
+        }
+
+        var *c? = t->canonical
+        if c == &null {
+            c = t
+        }
+
+        match c->kind {
+            case TypeKind::RecordType {
+                var *r = cast<RecordType>(c)
+                out->push(Speller::template_of(r->decl))
+                Speller::templates_named(r->outer, out, depth + 1)
+                for var i: usize = 0; i < r->args.size(); ++i {
+                    Speller::templates_named(*r->args.get(i), out, depth + 1)
+                }
+            } case TypeKind::QualifiedType {
+                Speller::templates_named(
+                    cast<QualifiedType>(c)->inner,
+                    out,
+                    depth + 1,
+                )
+            } case TypeKind::PointerType {
+                Speller::templates_named(
+                    cast<PointerType>(c)->pointee,
+                    out,
+                    depth + 1,
+                )
+            } case TypeKind::NullableType {
+                var *nt = cast<NullableType>(c)
+                Speller::templates_named(
+                    if (nt->lowered != &null) => (nt->lowered) else => nt->inner,
+                    out,
+                    depth + 1,
+                )
+            } case TypeKind::FixedArrayType {
+                Speller::templates_named(
+                    cast<FixedArrayType>(c)->element,
+                    out,
+                    depth + 1,
+                )
+            } case TypeKind::FunctionPointerType {
+                var *f = cast<FunctionPointerType>(c)
+                for var i: usize = 0; i < f->params.size(); ++i {
+                    Speller::templates_named(f->params[i], out, depth + 1)
+                }
+
+                Speller::templates_named(f->return_type, out, depth + 1)
+            }
+            default { }
+        }
     }
 
     /// Whose heap `@cxx::new` / `@cxx::delete` of a `t` use. A null `t` is
@@ -496,8 +578,12 @@ extend Speller {
     }
 
     /// The member specializations of class method `m0` the build knows
-    /// (InstantiationRegistry::register_fn_spec), in registration order.
-    pub static fn member_specs_of(m0: *Decl, out: *[*Decl], reg: *InstantiationRegistry?) {
+    /// (InstantiationRegistry::register_fn_spec), in registration order;
+    /// with `poisoned`, the ones an error was reported at too
+    pub static fn member_specs_of(m0:       *Decl,
+                                  out:      *[*Decl],
+                                  reg:      *InstantiationRegistry?,
+                                  poisoned: bool = false) {
         var *m? = Speller::rep(m0)
         if m == &null || reg == &null {
             return
@@ -506,7 +592,7 @@ extend Speller {
         var all: [*Decl]
         reg->fn_specs_of(m, &all)
         for var i: usize = 0; i < all.size(); ++i {
-            if Speller::is_member_spec(all[i]) && !all[i]->is_poisoned() {
+            if Speller::is_member_spec(all[i]) && (poisoned || !all[i]->is_poisoned()) {
                 out->push(all[i])
             }
         }

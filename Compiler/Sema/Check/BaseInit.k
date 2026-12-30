@@ -35,6 +35,8 @@
 ///     itself, and one with a body builds them like any other constructor.
 ///     Imported C++ bases are clang's to judge: their constructors are not
 ///     visible to this question (TypeUtil::default_record).
+///     The visibility of the constructor of no arguments that builds a base
+///     left out is AccessCheck's (check_left_out).
 ///
 ///     A `return` in an argument would leave the constructor before the
 ///     base exists (CtorReturnFind).
@@ -101,6 +103,7 @@ import Diagnostic::Code::DiagCode
 import Diagnostic::NoteText::named_declared_here
 import Diagnostic::Registry::DiagID
 import Location::SourceRange::SourceRange
+import Sema::Resolve::AccessCheck::AccessCheck
 import Sema::Resolve::NameLookup::NameLookup
 import Sema::SemaContext::{
     SemaContext,
@@ -332,12 +335,13 @@ pub class BaseInitCheck derives RecursiveASTVisitor<BaseInitCheck> {
                     continue
                 }
 
-                var why = self._needs_init(e->base)
-                if why.size() == 0 {
+                if base_init_builds(def, base_init_rep(&self._tu, e->base)) {
                     continue
                 }
 
-                if base_init_builds(def, base_init_rep(&self._tu, e->base)) {
+                var why = self._needs_init(e->base)
+                if why.size() == 0 {
+                    AccessCheck(self.sc).check_left_out(def, e->base, &null)
                     continue
                 }
 

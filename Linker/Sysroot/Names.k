@@ -35,7 +35,7 @@
 ///   x86_64-linux-gnu2.17, are x86_64-linux-gnu-glibc2.17.
 ///
 ///   properties() is what the runtimes template's rules and the probe read
-///   about a target. It is the twin of Scripts/runtimes_template.py
+///   about a target. It is the twin of Scripts/sysroot/runtimes_template.py
 ///   props_of(): the two must agree, and the template's index.toml records
 ///   the Python side's verdict for every target it was derived from.
 ///

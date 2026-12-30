@@ -127,6 +127,11 @@ pub class Command {
     /// Set when the tag flag is applied, cleared by the next input: still set
     /// at the end means a trailing -x that tagged nothing.
     priv var _tag_dirty: bool = false
+    /// Which words of the last parse the project file leaves out, and where
+    /// the parse stands: the word being read and the flag it is a value of
+    priv var _dropped: [bool]
+    priv var _at:      usize  = 0
+    priv var _flag_at: usize  = 0
     /// The Bool flags that, when given, make the required inputs optional: a
     /// mode whose one positional is an optional path (`--init [dir]`), or a
     /// query answered from the flags alone (`--print-target-info`).
@@ -401,6 +406,40 @@ pub class Command {
             if def->key == key {
                 def->size_suffix = true
             }
+        }
+    }
+
+    /// The flag under `key` (same key forms as mark_unimplemented) says where
+    /// output goes or how the run is run: project_words leaves it out
+    fn mark_unchecked(self, const key: string) {
+        for var i: usize = 0; i < self._table.size(); ++i {
+            var *def = &self._table[i]
+            if def->key == key {
+                def->unchecked = true
+            }
+        }
+    }
+
+    /// The words of this command line that change what is checked: every word
+    /// but the inputs, the flags marked unchecked (with their values) and the
+    /// print and dump queries
+    pub fn project_words(self) -> [string] {
+        var _parsed          = self._parse_impl(self._args)
+        var words:  [string]
+        for var i: usize = 1; i < self._args.size(); ++i {
+            if !self._dropped[i] && !self._args[i].is_empty() {
+                words.push(self._args[i].copy())
+            }
+        }
+
+        return words
+    }
+
+    /// Records that `def` was applied from the current word
+    priv fn _note(self, def: *FlagDef) {
+        if def->unchecked || def->key.starts_with("print-") || def->key.starts_with("dump-") {
+            self._dropped[self._flag_at] = true
+            self._dropped[self._at]      = true
         }
     }
 
@@ -838,6 +877,7 @@ pub class Command {
     /// accepted set is an error (U003E), so `--shared=bogus` cannot read as
     /// true.
     priv fn _apply_bool_value(self, def: *FlagDef, const raw: string, result: *ParsedArgs) {
+        self._note(def)
         var *cell = result->_cell(def->key)
         if self._ieq_lower(raw, "true")
             || self._ieq_lower(raw, "1")
@@ -874,6 +914,7 @@ pub class Command {
     }
 
     priv fn _apply(self, def: *FlagDef, const raw: string, result: *ParsedArgs) {
+        self._note(def)
         var *cell = result->_cell(def->key)
         if !self._tag_key.is_empty() && def->key == self._tag_key {
             self._tag_dirty = true
@@ -1031,6 +1072,7 @@ pub class Command {
 
     /// One positional input, with the tag flag's value at this point.
     priv fn _push_file(self, result: *ParsedArgs, const path: string) {
+        self._dropped[self._at] = true
         var input = InputArg()
         input.path = path.copy()
         if !self._tag_key.is_empty() && result->has(self._tag_key) {
@@ -1058,8 +1100,15 @@ pub class Command {
             result._init(self._table[t].key, self._table[t].default_)
         }
 
+        self._dropped = [bool]::filled(args.size(), false)
+
         var i: usize = 1 // skip args[0] (program name)
         while i < args.size() {
+            self._at = i
+            if gstate != Self::GlobalState::AwaitValue {
+                self._flag_at = i
+            }
+
             var elem = args[i].copy()
             var elen = elem.size()
 
@@ -1080,9 +1129,10 @@ pub class Command {
                         DiagCode(DiagID::U004E),
                         f"flag {pnm} requires a value but none was provided",
                     ).emit()
-                    result.ok = false
-                    gstate    = Self::GlobalState::Normal
-                    pending   = &null
+                    result.ok     = false
+                    gstate        = Self::GlobalState::Normal
+                    pending       = &null
+                    self._flag_at = i
                     // fall through: reprocess this element as a flag
                 } else {
                     self._apply(unwrap!(pending), elem, &result)
@@ -1128,7 +1178,8 @@ pub class Command {
                 if elem.data()[1] == ('-' as u8) { // '--'
                     // bare '--' -> end of options
                     if elen == 2 {
-                        gstate = Self::GlobalState::PathsOnly
+                        gstate           = Self::GlobalState::PathsOnly
+                        self._dropped[i] = true
                         i += 1
                         continue
                     }
@@ -1169,6 +1220,8 @@ pub class Command {
                         }
                     } else if def->kind == FlagKind::Bool {
                         self._apply(def, "", &result)
+                    } else if def->value_by_eq {
+                        self._apply(def, def->bare_, &result)
                     } else {
                         pending = def
                         gstate  = Self::GlobalState::AwaitValue

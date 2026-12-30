@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """llvm_version_drift.py CLANG SCRIPT: the LLVM version the share tree's
 templates write into every generated SYSROOT.toml (Scripts/
-ship_sysroot_inputs.py: LLVM_VERSION and each template's llvm_version
+sysroot/inputs.py: LLVM_VERSION and each template's llvm_version
 line) against the LLVM the toolchain is built from (the staged clang
 beside kairo, the same build/llvm the compiler links; Sdk.k's roots take
 the number from llvm-config.h). Prints "same <version>" or every

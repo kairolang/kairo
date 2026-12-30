@@ -63,10 +63,7 @@ import TextScan::{
     spans,
 }
 import Tuning::*
-import Workspace::CompileCommandsLoader::{
-    Project,
-    project_file_name,
-}
+import Workspace::CompileCommandsLoader::Project
 import std::io
 
 extend Server {
@@ -227,7 +224,7 @@ extend Server {
                 return false
             }
 
-            if (!stale_ok) && (can != Answer::StaleSlow) {
+            if (!stale_ok) && ((can != Answer::StaleSlow) || is_drawn_row(method)) {
                 return false
             }
 
@@ -257,6 +254,12 @@ extend Server {
                 return true
             }
 
+            // A lens counts the uses in those files, whose rows still name
+            // the line its declaration was on: 0 until they are re-checked
+            if (method == M_CODE_LENS) && (!stale_ok) {
+                return false
+            }
+
             self.entries[ei].owe_refresh = true
         }
 
@@ -267,9 +270,15 @@ extend Server {
 
         if (method == M_CODE_ACTION) && (ei != usize::MAX) && self.entries[ei].has_snap {
             // Macro actions carry positions: only from an index of this text.
+            // They carry the expansion too, which is that of the body the macro
+            // had before the edit while the run for it goes, and after its first
+            // answer in a file that still waits to be re-checked
             var mf  = json_none()
             var mdi = self.docs.index_of_path(path)
-            if (f != json_none()) && ((mdi == usize::MAX) || self.indexed_as_is(ei, mdi)) {
+            if (f != json_none())
+                && (can == Answer::Fresh)
+                && (self.entries[ei].live_pending == 0)
+                && ((mdi == usize::MAX) || self.indexed_as_is(ei, mdi)) {
                 mf = f
             }
 
@@ -360,14 +369,17 @@ extend Server {
         //
         // Only when no index of this text is about to land: the buffer does
         // not parse, or the entry has nothing due (its last run kept the
-        // older index). While a run of a text that parses is on its way the
-        // editor keeps what it has for those few milliseconds: a
-        // mapped answer there would turn the names of the line being typed
-        // lexical on every keystroke.
+        // older index). While a run of a text that parses is on its way a
+        // mapped answer would turn the names of the line being typed
+        // lexical on every keystroke. Hints and lenses wait for that run and
+        // are mapped once they have waited long enough: an editor may take
+        // every row away on an error
         var syn_now = (di != usize::MAX)
             && self.docs.docs[di].syn.current(self.docs.docs[di].changed_at)
-        var settled = (can == Answer::Fresh) || (syn_now && (!self.docs.docs[di].syn.parsed))
-        if stale && settled && (is_tokens || (method == M_INLAY_HINT) || (method == M_CODE_LENS)) {
+        var settled = (can == Answer::Fresh)
+            || (syn_now && (!self.docs.docs[di].syn.parsed))
+            || is_drawn_row(method)
+        if stale && settled && (is_tokens || is_drawn_row(method)) {
             sh    = self.line_shift(ei, di)
             stale = (!sh.active) || (is_tokens && (!syn_now))
             if !stale {
@@ -467,7 +479,8 @@ extend Server {
                     hl = sh.to_new(hl)
                 }
 
-                if hl >= 0 {
+                var tip = s->get_str(h, K_TOOLTIP)
+                if (hl >= 0) && (self.inlay_defaults || tip.is_empty()) {
                     // A type or parameter hint is cut to the configured
                     // width, its full text kept in the tooltip. The block
                     // after an interface's brace (no kind) is shown whole.
@@ -504,6 +517,12 @@ extend Server {
                             "```kairo\n" + inlay_tooltip_text(label, kind) + "\n```",
                         )
 
+                        iw.end_object()
+                    } else if !tip.is_empty() {
+                        iw.key(K_TOOLTIP)
+                        iw.begin_object()
+                        iw.field(K_KIND, MARKUP_MARKDOWN)
+                        iw.field(K_VALUE, tip)
                         iw.end_object()
                     }
 

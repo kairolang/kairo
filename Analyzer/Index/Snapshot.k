@@ -147,6 +147,7 @@ pub struct InlayRow {
     var kind:      u32    = IHK_TYPE as u32 ///< LSP InlayHintKind; 0 leaves it out
     var pad_left:  bool   = false
     var pad_right: bool   = false
+    var tooltip:   string = ""              ///< set on a default-value hint only
 }
 
 /// "This type derives or implements that one": the edge implementation and

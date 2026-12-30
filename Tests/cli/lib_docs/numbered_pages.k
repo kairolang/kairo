@@ -6,12 +6,12 @@
 // --- lit wiring -----------------------------------------------------------
 // RUN: rm -rf %t.d && mkdir -p %t.d/docs/scripts && echo 0.3.4 > %t.d/docs/VERSION
 // RUN: cp %S/inputs/numbered/library-pages.json %t.d/docs/scripts/library-pages.json
-// RUN: python3 %S/../../../Scripts/gen_lib_docs.py --lib %S/inputs/numbered/Lib --docs %t.d/docs
+// RUN: python3 %S/../../../Scripts/gen.py lib-docs --lib %S/inputs/numbered/Lib --docs %t.d/docs
 // RUN: %FileCheck %s --match-full-lines --implicit-check-not='**' < %t.d/docs/library/std/io.mdx
 // RUN: %FileCheck %s --check-prefix=INDEX < %t.d/docs/library/std/index.mdx
 // RUN: %FileCheck %s --check-prefix=SYS < %t.d/docs/library/sys/fs.mdx
 // RUN: rm -r %t.d/docs/library
-// RUN: not python3 %S/../../../Scripts/gen_lib_docs.py --lib %S/inputs/titled --docs %t.d/docs 2>&1 | %FileCheck %s --check-prefix=ODD
+// RUN: not python3 %S/../../../Scripts/gen.py lib-docs --lib %S/inputs/titled --docs %t.d/docs 2>&1 | %FileCheck %s --check-prefix=ODD
 // RUN: test ! -e %t.d/docs/library
 
 // CHECK:      Document identifier: LIB-4

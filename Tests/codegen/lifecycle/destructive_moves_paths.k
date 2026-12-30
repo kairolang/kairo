@@ -351,7 +351,7 @@ fn main() -> i32 {
 // CXX-LABEL: void branch(bool c) noexcept {
 // CXX: ::__kairo_ulf< ::{{.*}}::Res> __k_s_a {
 // CXX: __attribute((cleanup(__kairo_ul_run)))
-// CXX: (__k_s_a.live = false, static_cast< ::{{.*}}::Res &&>(__k_s_a.s.v))
+// CXX: (__k_s_a.live = false, void(), static_cast< ::{{.*}}::Res &&>(__k_s_a.s.v))
 // CXX-LABEL: void both(bool c) noexcept {
 // CXX: ::__kairo_ul< ::{{.*}}::Res> __k_s_a {
 // CXX-NOT: cleanup
@@ -362,9 +362,9 @@ fn main() -> i32 {
 // CXX: ::{{.*}}::Res a = ::{{.*}}::Res(13);
 // CXX-LABEL: void assign_dead() noexcept {
 // CXX-NOT: __kill
-// CXX: ( ::new(static_cast<void *>(& __k_s_a.s.v), ::__kairo_ulp {
+// CXX: ( ::new(static_cast<void *>(__builtin_addressof(__k_s_a.s.v)), ::__kairo_ulp {
 // CXX-LABEL: void assign_maybe(bool c) noexcept {
-// CXX: (__k_s_a.__kill(), ::new(static_cast<void *>(& __k_s_a.s.v), ::__kairo_ulp {
+// CXX: (__k_s_a.__kill(), ::new(static_cast<void *>(__builtin_addressof(__k_s_a.s.v)), ::__kairo_ulp {
 // CXX-LABEL: void self_assign() noexcept {
 // CXX: ::{{.*}}::Res a = ::{{.*}}::Res(24);
 // CXX-LABEL: void named_arg() noexcept {

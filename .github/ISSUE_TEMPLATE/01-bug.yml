@@ -1,19 +1,18 @@
 name: Bug report
-description: A compiler crash, miscompile, incorrect diagnostic, or other reproducible defect.
+description: A compiler crash, miscompile, incorrect diagnostic, or other reproducible defect
 title: "[bug] "
 labels: ["bug"]
 body:
   - type: markdown
     attributes:
       value: |
-        Before filing, confirm the bug reproduces on the latest release or canary build. Search existing issues to avoid duplicates.
+        Check that the bug is in the latest release and has no issue yet
 
   - type: input
     id: version
     attributes:
       label: Compiler version
-      description: Output of `kairo --version`.
-      placeholder: "0.0.1-beta-rc.26052300"
+      description: Output of `kairo --version`
     validations:
       required: true
 
@@ -46,7 +45,7 @@ body:
     id: repro
     attributes:
       label: Minimal reproduction
-      description: A complete `.k` file that triggers the bug. Reduce as far as possible, single file preferred, no external imports if avoidable.
+      description: A complete `.k` file, as small as possible
       render: rust
     validations:
       required: true
@@ -55,7 +54,6 @@ body:
     id: command
     attributes:
       label: Command line
-      description: Exact invocation used to trigger the bug.
       placeholder: "kairo bug.k -O2"
       render: shell
     validations:
@@ -65,7 +63,7 @@ body:
     id: actual
     attributes:
       label: Actual behavior
-      description: What happened. Include the full compiler output, stack trace, or generated code as relevant.
+      description: The full compiler output or stack trace
       render: shell
     validations:
       required: true
@@ -74,7 +72,6 @@ body:
     id: expected
     attributes:
       label: Expected behavior
-      description: What should have happened instead.
     validations:
       required: true
 
@@ -82,4 +79,4 @@ body:
     id: notes
     attributes:
       label: Additional context
-      description: Anything else relevant, bisect results, related issues, suspected cause.
+      description: Bisect results, related issues, suspected cause

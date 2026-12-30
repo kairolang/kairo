@@ -2542,7 +2542,17 @@ eval if defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) {
                 posix_fcntl::F_SETFL,
                 flags | posix_fcntl::O_NONBLOCK,
             ) == -1 {
-            cold::spawn_errno_trap()
+            // A watcher's kqueue has no such mode (ENOTTY), and no read or
+            // write to block. A device without it would block the poller
+            const code                   = cold::libc_code()
+            var   st:  posix_types::Stat
+            if code != posix_errno::ENOTTY
+                || posix_libc::fstat(fd, unsafe &st) != 0
+                || (st.st_mode & posix_misc::S_IFMT) == posix_misc::S_IFCHR
+                || (st.st_mode & posix_misc::S_IFMT) == posix_misc::S_IFBLK {
+                cold::trap_misuse(code)
+                cold::fail_spawn(code)
+            }
         }
 
         // A handle kqueue has no filter for (some files and devices) never

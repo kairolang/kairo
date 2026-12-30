@@ -24,7 +24,7 @@ fn main() -> i32 {
 // receiver is bound by value and passed by address.
 // CXX: int main() noexcept {
 // CXX: ::sequence::C __kairo_ord{{[0-9]+}} = ::sequence::make((& trace), 3);
-// CXX-NEXT: __kairo_ext_C::add((& __kairo_ord{{[0-9]+}}), ::sequence::arg((& trace), 4));
+// CXX-NEXT: __kairo_ext_C::add((__builtin_addressof(__kairo_ord{{[0-9]+}})), ::sequence::arg((& trace), 4));
 
 // REQUIRES: clang
 // RUN: rm -rf %t.d

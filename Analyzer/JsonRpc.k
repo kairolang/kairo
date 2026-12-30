@@ -111,6 +111,11 @@ pub class Transport {
         return self.frame_len_() != usize::MAX
     }
 
+    /// The other side is there, and no part of a further message has come
+    fn quiet(const self) -> bool {
+        return (!self.closed) && (self.head_ == self.buf_.size())
+    }
+
     /// The next message body. Call only after wait() returned true.
     fn take(self) -> string {
         var n = self.frame_len_()

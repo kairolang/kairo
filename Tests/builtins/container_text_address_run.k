@@ -1,5 +1,5 @@
 // An element whose f-string text is its type and address prints that in a container too: a class with neither `repr()`
-// nor `op as` to string, an enum with payloads, a tuple, a pointer, a union, and a struct's field of these. A fixed
+// nor `op as` to string, an enum with payloads, a pointer, a union, and a struct's field of these. A fixed
 // array prints so as an element: its bytes are never read as text.
 
 import std::io::println
@@ -65,7 +65,7 @@ fn main() -> i32 {
 // CHECK-NEXT: {{^}}Bare @ [[A:0x[0-9a-f]+]]|[Bare @ [[A]], Bare @ 0x{{[0-9a-f]+}}]{{$}}
 // CHECK-NEXT: {{^}}{1: Bare @ 0x{{[0-9a-f]+}}}{{$}}
 // CHECK-NEXT: {{^}}[Shape::Circle @ 0x{{[0-9a-f]+}}]{{$}}
-// CHECK-NEXT: {{^}}[(i32, string) @ 0x{{[0-9a-f]+}}]{{$}}
+// CHECK-NEXT: {{^}}[(1, "x")]{{$}}
 // CHECK-NEXT: {{^}}i32 @ [[P:0x[0-9a-f]+]]|[i32 @ [[P]]]{{$}}
 // CHECK-NEXT: {{^}}[Word @ 0x{{[0-9a-f]+}}]{{$}}
 // CHECK-NEXT: {{^}}Word @ [[W:0x[0-9a-f]+]]|Word @ [[W]]{{$}}

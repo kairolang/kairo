@@ -1,23 +1,20 @@
-#!/usr/bin/env python3
 """Adds a pull request's area labels (label-pr.yml).
 
-    label_pr.py --pr N [--dry-run]
+    ci.py label-pr --pr N [--dry-run]
 
 A changed file gives the areas Tests/areas.toml names it a source of; a changed
 lit test gives its primary area from Tests/areas.tsv. That is the rule CI uses
-to pick a change's tests (Scripts/test_scope.py). Each area's label is its id,
-made by sync_labels.py from the same file. Labels are only added, so a
+to pick a change's tests (Scripts/ci.py test-scope). Each area's label is its id,
+made by ci.py sync-labels from the same file. Labels are only added, so a
 maintainer's own stay. A pull request spanning more than MAX areas gets none
 of them: past that, its area:* labels say as much.
 
 Environment: GITHUB_TOKEN (pull-requests: write), GITHUB_REPOSITORY.
 """
-import argparse, os, sys
+import argparse
 
-from gh_api import call, paged
-
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from test_scope import areas_of  # noqa: E402
+from ci.gh_api import call, paged
+from ci.test_scope import areas_of
 
 MAX = 20
 
@@ -47,7 +44,3 @@ def main():
         if not a.dry_run:
             call("POST", f"issues/{a.pr}/labels", {"labels": ids})
     return 0
-
-
-if __name__ == "__main__":
-    sys.exit(main())

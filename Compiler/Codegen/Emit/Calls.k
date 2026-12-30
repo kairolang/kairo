@@ -40,9 +40,12 @@ import AST::DeclFacts::{
     peel_ref,
 }
 import AST::ExprFacts::{
+    arg_place,
     called_generic_closure,
     callee_decl,
     ffi_runtime_array,
+    past_expansion,
+    reads_noexcept_fn,
     runtime_array_of,
     strip_parens,
     strip_unsafe,
@@ -51,7 +54,6 @@ import AST::Kind::TypeKind::TypeKind
 import AST::LangItems::{
     LowerTargets,
     PreambleHelper,
-    WellKnownDecls,
     cxx_root_name,
 }
 import AST::Node::Base::{
@@ -75,6 +77,7 @@ import AST::Node::Casting::{
     isa_and_present,
 }
 import AST::Node::Declarations::{
+    ClassDecl,
     FieldDecl,
     FunctionDecl,
     InterfaceDecl,
@@ -97,6 +100,8 @@ import AST::Node::Expressions::{
 }
 import AST::Node::PrimaryExpressions::{
     ChainExpr,
+    FloatingLiteralExpr,
+    IntegerLiteralExpr,
     NamedIdentExpr,
     NullLiteralExpr,
 }
@@ -134,10 +139,6 @@ import Codegen::Plan::EmitPlan::{
 }
 import Codegen::Spell::Spell::Speller
 import Location::SourceRange::SourceRange
-import Sema::Foreign::MacroConst::CTypes::{
-    c_alias_value,
-    expr_written_type,
-}
 import Sema::Resolve::ConversionHop::ConversionHop
 import Support::NullAddr::is_null_addr
 import Token::TokenKind::TokenKind
@@ -188,9 +189,14 @@ extend EmitIR {
                 )
             }
 
-            self._cg->out()->spell(n->range, "(&")
+            var to: *Type? = null
+            if pt != &null {
+                to = pt->pointee
+            }
+
+            self._cg->out()->spell(n->range, "(" + Speller::address_open(to))
             self._call_inner(n)
-            self._cg->out()->spell(n->range, ")")
+            self._cg->out()->spell(n->range, Speller::address_close(to) + ")")
             return
         }
 
@@ -630,6 +636,7 @@ extend EmitIR {
             self._cg->out()->synth_at_end(n->callee->range, clang::tok::l_paren)
             self._args(n, f, bound, inst, true)
             self._cg->out()->synth_at_end(n->range, clang::tok::r_paren)
+            self._ask_place(f)
             // Named through a base that is a type parameter (`A::begin(self)`),
             // the call is each instance's argument's member by design, and
             // clang choosing an override of `f` there is no disagreement.
@@ -860,7 +867,26 @@ extend EmitIR {
         self._args(n, f, bound, inst)
         self._deduced_args = outer_deduced
         self._cg->out()->synth_at_end(n->range, clang::tok::r_paren)
+        self._ask_place(f)
         self._agree(n, f)
+    }
+
+    /// Tells the sink when the call just closed, of `f`, may leave clang an
+    /// argument that is the call's place (EmitSink::ask_place). One that
+    /// passes the argument counts too: that costs a compile, a place too few
+    /// a wrong line in a reused object
+    priv fn _ask_place(self, f: *FunctionDecl?) {
+        if f == &null {
+            return
+        }
+
+        for var i: usize = 0; i < f->params.size(); ++i {
+            var *p = f->params[i]
+            if !is_null_addr(p) && p->has_default && p->cxx_default.asks_place {
+                self._cg->out()->ask_place()
+                return
+            }
+        }
     }
 
     /// Whether call `n`, its callee bound to `callee`, constructs its type,
@@ -1372,7 +1398,7 @@ extend EmitIR {
         }
 
         // One callee per scope, sorted: a scope's members of one name are
-        // one C++ overload set, and dep_ext comes in no fixed order.
+        // one C++ overload set, and dep_ext's order is the whole program's
         var qs:   [string]
         var hops: [string]
         for var i: usize = 0; i < n->dep_ext.size(); ++i {
@@ -1413,8 +1439,7 @@ extend EmitIR {
         var arrow = last->access_kind == ChainExpr::AccessKind::Arrow
         var lv    = "static_cast<__kairo_R&>(__kairo_r)"
         var fw    = "static_cast<__kairo_R&&>(__kairo_r)"
-        var obj = if (arrow) => (lv.copy() + ".operator->()")
-                  else => ("__builtin_addressof(" + lv + ")")
+        var obj = if (arrow) => (lv.copy() + ".operator->()") else => (LowerTargets::address_of(lv))
         var sep = if (arrow) => ("->") else => "."
         self._cg->out()->unanchored(true)
         self._cg->out()->spell(
@@ -1424,7 +1449,7 @@ extend EmitIR {
 
         // A pointer is the bound type itself, or is read through by `.`.
         if !arrow {
-            self._bound_tries(n, "__builtin_addressof(" + lv + ")")
+            self._bound_tries(n, LowerTargets::address_of(lv))
         }
 
         self._bound_tries(n, lv)
@@ -1558,7 +1583,9 @@ extend EmitIR {
         var fa_r = ", static_cast<decltype(__kairo_a)&&>(__kairo_a)...)"
         // the result is a temporary: it lives to the end of the call's
         // full-expression, as the view `v.get(i)` reads through does
-        var addr = "([](auto&& __kairo_v) { return __builtin_addressof(__kairo_v); })("
+        var addr = "([](auto&& __kairo_v) { return " + LowerTargets::address_of(
+            "__kairo_v",
+        ) + "; })("
         var mine = obj.copy() + sep + nm + fa
         var s    = "if constexpr (requires { " + mine + "; }) { return " + mine + "; } "
         for var i: usize = 0; i < qs.size(); ++i {
@@ -2096,8 +2123,23 @@ extend EmitIR {
                 pi = i + 1 - run
             }
 
+            // an expansion ahead is one argument here and any number at the
+            // instance
+            var open = f != &null && past_expansion(n->args, i)
+            if open {
+                var at = arg_place(n->args, i, unwrap!(f), params)
+                if at != usize::MAX {
+                    pi   = at
+                    open = false
+                }
+            }
+
             if pi < params.size() {
                 p = params[pi]
+            }
+
+            if open && self._instance_number(a, p) {
+                continue
             }
 
             var alias = self._alias_ptr_spelling(f, p, a, &null, i)
@@ -2136,6 +2178,42 @@ extend EmitIR {
         }
     }
 
+    /// Argument `a` when only the instance knows its parameter, `p` being one
+    /// it may be: a number that `p` would convert goes out as a value of its
+    /// own type, which C++ converts to the parameter it reaches. True when it
+    /// emitted
+    priv fn _instance_number(self, a: *Expr, p: *ParamDecl?) -> bool {
+        if p == &null || p->mode != ParamMode::Value || p->is_pack {
+            return false
+        }
+
+        var *t? = Speller::strip_ref(a->type_)
+        var *w? = Speller::strip_ref(p->type_)
+        if t == w || !EmitIR::_cxx_number(t) || !EmitIR::_cxx_number(w) {
+            return false
+        }
+
+        self._cg->out()->spell(
+            a->range,
+            "static_cast<" + self._spell.type_specifier(t) + ">(",
+        )
+
+        self.emit(a)
+        self._cg->out()->spell(a->range, ")")
+        return true
+    }
+
+    /// `t` is a `bool`, a character, an integer or a float the backend computes
+    /// in: C++ converts any of them to any other with no cast written
+    priv static fn _cxx_number(t: *Type?) -> bool {
+        var *b? = dyn_cast_if_present<BuiltinType>(t)
+        return b != &null
+            && (b->builtin == BuiltinKind::Bool
+                || b->builtin == BuiltinKind::Char
+                || b->info()->is_integer()
+                || b->info()->is_backend_float())
+    }
+
     /// The imported parameter's own C++ spelling when `a` must be cast to
     /// it, or "". A C integer alias reached through a pointer
     /// (ParamDecl::cxx_alias_ptr) imports as the Kairo integer of its width,
@@ -2170,23 +2248,54 @@ extend EmitIR {
             return ca
         }
 
-        if f == &null || p == &null || !p->cxx_alias_ptr || p->is_self || p->is_pack {
+        if f == &null || p == &null || p->is_self || p->is_pack {
+            return ""
+        }
+
+        // a reference to a `noexcept` pointer binds the pointer cast to its type
+        if p->cxx_noexcept_fn
+            && !p->cxx_alias_ptr
+            && p->type_ != &null
+            && !unwrap!(p->type_)->is_dependent() {
+            return "__remove_cvref(" + Speller::cxx_param_spelling(f, p) + ")"
+        }
+
+        if !p->cxx_alias_ptr {
             return ""
         }
 
         return Speller::cxx_param_spelling(f, p)
     }
 
-    /// The imported by-value parameter's own C++ spelling when argument `a`
-    /// must be cast to it, or "". OverloadResolution takes an alias
-    /// parameter (ParamDecl::cxx_int_alias / cxx_float_alias) over its
-    /// same-width twin for a `usize` / `isize` where size_t is the alias of
-    /// its width (Darwin's `unsigned long`), and for a value written with a
-    /// std::ctypes alias (`ctypes::longlong` on 64-bit Linux,
-    /// CTypes::c_alias_value). The argument converted to the Kairo type of
-    /// the parameter would be the natural spelling (`long` there), and C++
-    /// would call the other overload.
+    /// The C++ type that argument `a` is cast to for the imported parameter
+    /// `p`, or "" for no cast: the parameter's own type, or `T` for a `T &&`.
+    /// An alias parameter (ParamDecl::cxx_int_alias / cxx_float_alias) has the
+    /// Kairo type of its same-width twin: `long long` is i64 on 64-bit Linux,
+    /// `long` is i32 on Windows. An argument converted to that Kairo type is
+    /// spelled as the twin, and C++ could call another overload than the one
+    /// OverloadResolution took, such as a template `(T, T)`, or find the call
+    /// ambiguous.
+    /// So is the pointer handed to a Kairo method whose class has bases: a C++
+    /// base's overload that takes a `noexcept` one stays visible beside it
+    /// (InterfaceEmitter::_base_usings), and C++ would prefer it for a
+    /// `noexcept` function
     priv fn _c_alias_spelling(self, f: *FunctionDecl?, p: *ParamDecl?, a: *Expr?) -> string {
+        if f != &null
+            && p != &null
+            && a != &null
+            && p->mode == ParamMode::Value
+            && !p->is_self
+            && !p->is_pack {
+            var *cd? = dyn_cast_if_present<ClassDecl>(Speller::member_owner(f))
+            if cd != &null
+                && cd->derives_list.size() > 0
+                && !decl_is_imported(f)
+                && self._is_raw_fn(p->type_)
+                && !unwrap!(p->type_)->is_dependent() {
+                return self._spell._type(p->type_)
+            }
+        }
+
         // A clang builtin has one signature (and spells size_t `__size_t`,
         // which names nothing in the TU).
         if f == &null
@@ -2201,23 +2310,29 @@ extend EmitIR {
             return ""
         }
 
-        if !self._size_is_alias(unwrap!(a)) {
-            var *gs = unwrap!(self._cg->tu)->global_scope
-            var wk: *WellKnownDecls? = if (!is_null_addr(gs)) => (gs->well_known()) else => &null
-            if !c_alias_value(wk, expr_written_type(a)) {
-                return ""
-            }
+        // a class, an enum and a literal get no cast to the C type here
+        var *x     = unwrap!(strip_unsafe(a))
+        var *have? = Speller::strip_ref(a->type_)
+        if !isa_and_present<BuiltinType>(have)
+            || isa<IntegerLiteralExpr>(x)
+            || isa<FloatingLiteralExpr>(x) {
+            return ""
         }
 
-        // A reference parameter binds its own type; only a value is cast.
         var sp = Speller::cxx_param_spelling(f, p)
-        for var j: usize = 0; j < sp.size(); ++j {
-            if sp.data()[j] == ('&' as u8) || sp.data()[j] == ('*' as u8) {
-                return ""
-            }
+        if !sp.ends_with("&&") {
+            return sp
         }
 
-        return sp
+        // An object of the parameter's Kairo type goes as it is: cast to
+        // `T &&` it would be handed over as one the callee may change, and
+        // cast to `T` it would be a copy. Any other argument is converted
+        if have == Speller::strip_ref(p->type_)
+            && (x->is_lvalue() || isa_and_present<CXXRValueRefType>(canon_unqual(a->type_))) {
+            return ""
+        }
+
+        return sp[0..sp.size() - 2].copy()
     }
 
     /// Argument `a` of call `n`, at place `k` of its callee's parameters
@@ -2229,6 +2344,16 @@ extend EmitIR {
                       inst: *InstanceEntry?,
                       f:    *FunctionDecl?,
                       k:    usize) {
+        // C++ deduces a template's `noexcept` parameter from a pointer that says so
+        if p != &null
+            && p->cxx_noexcept_fn
+            && f != &null
+            && f->generic_params.size() > 0
+            && reads_noexcept_fn(a) {
+            self.emit(a)
+            return
+        }
+
         var open = self._c_alias_spelling(f, p, a)
         if open.size() > 0 {
             open = "static_cast<" + open + ">("
@@ -2323,26 +2448,6 @@ extend EmitIR {
         }
 
         return "static_cast<" + self._spell.type_specifier(p->type_, inst) + ">("
-    }
-
-    /// `a` is a `usize` / `isize` on a target where size_t / ptrdiff_t is
-    /// not the natural C type of its width (target.usize_is_fixed): there
-    /// the conversion to the parameter's Kairo type does not spell it.
-    priv fn _size_is_alias(self, a: *Expr) -> bool {
-        var *at? = canon_unqual(a->type_)
-        if at == &null || !isa<BuiltinType>(at) {
-            return false
-        }
-
-        var k = cast<BuiltinType>(at)->builtin
-        if k != BuiltinKind::USize && k != BuiltinKind::ISize {
-            return false
-        }
-
-        var *ci = self._cg->ctx->ci
-        return !is_null_addr(ci)
-            && !(if (k == BuiltinKind::ISize) => (ci->target.isize_is_fixed)
-                 else => ci->target.usize_is_fixed)
     }
 
     /// Element `k` of a type pack's run. Under an instance a forwarding
@@ -2562,11 +2667,17 @@ extend EmitIR {
 
         self._cg->out()->spell(
             a->range,
-            open + "*::" + LowerTargets::array_record_ptr() + "(&(",
+            open + "*::" + LowerTargets::array_record_ptr() + "(" + Speller::address_open(
+                x->type_,
+            ) + "(",
         )
 
         self.emit(x)
-        self._cg->out()->spell(a->range, ")))")
+        self._cg->out()->spell(
+            a->range,
+            ")" + Speller::address_close(x->type_) + "))",
+        )
+
         return true
     }
 

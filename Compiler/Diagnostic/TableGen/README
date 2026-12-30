@@ -18,16 +18,16 @@ Files
 
 Generated from these files (never edit by hand):
 
-  Compiler/Diagnostic/Registry.k          by Scripts/gen_diag.py
-  Compiler/Diagnostic/ClangDiagLookup.k   by Scripts/gen_clang_diag_table.py
+  Compiler/Diagnostic/Registry.k          by Scripts/gen.py diag
+  Compiler/Diagnostic/ClangDiagLookup.k   by Scripts/gen.py clang-diag
 
 Regenerating
 
-The clang table first, since gen_diag.py reads its output (only needed when
+The clang table first, since gen.py diag reads its output (only needed when
 the clang version changes):
 
   ./build/x86_64-linux-gnu/debug/bin/clang-diag-identity \
-      | python3 Scripts/gen_clang_diag_table.py \
+      | python3 Scripts/gen.py clang-diag \
           --manifest Compiler/Diagnostic/TableGen/ClangDiagCodes.toml \
           --output Compiler/Diagnostic/TableGen/Clang.diag.toml \
           --lookup-output Compiler/Diagnostic/ClangDiagLookup.k
@@ -35,22 +35,20 @@ the clang version changes):
 Then the registry. build.py's prebuild step runs this on every build, so by
 hand it is only needed to inspect the output:
 
-  python3 Scripts/gen_diag.py Compiler/Diagnostic/TableGen \
+  python3 Scripts/gen.py diag Compiler/Diagnostic/TableGen \
       --output=Compiler/Diagnostic/Registry.k \
-      --full-output=build/registry/Compiler/Diagnostic/Registry.k
+      --data-output=build/registry/registry_data.c
 
-Compiler/Diagnostic/Registry.k carries the declarations the tree imports;
-build/registry/ holds declarations plus bodies, which each build compiles into
-its own registry object (<cache root>/registry/registry.o, where the
-cache root is --cache-dir or <out>/obj; see build.py gen_registry /
-selfhost_registry). Both are rewritten only when their text
-changes, so an edited table needs nothing beyond a rebuild; the object is also
-recompiled when a module it imports changes (selfhost_registry keys on them).
+Compiler/Diagnostic/Registry.k holds DiagID and the functions that read the
+tables; the tables are a C file, which a build writes under its own output
+(<out>/gen/registry_data.c) and compiles into every tool (build.py,
+gen_registry). Both are rewritten only when their text changes, so an edited
+table needs nothing beyond a rebuild.
 
 That object is linked into EVERY tool build.py makes, including ones whose
 graph never reaches the compiler (kld, katar, clang-diag-identity), and it is
 compiled --emit-scope=inputs. So it must be self-contained: it may reference
 no symbol of a compiler module, only types and inline bodies. That is why
-diag_from_string's hash is written out by gen_diag.py (constants from
-Scripts/eval_hash.py) instead of calling Support/EvalHash.k's
+diag_from_string's hash is written out by gen.py diag (constants from
+Scripts/gen/eval_hash.py) instead of calling Support/EvalHash.k's
 compute_hash. Check with `llvm-nm -u -C <cache root>/registry/registry.o`.

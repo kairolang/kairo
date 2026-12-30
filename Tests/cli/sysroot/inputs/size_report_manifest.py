@@ -8,7 +8,7 @@ import types
 from pathlib import Path
 
 sys.path.insert(0, str(Path(sys.argv[1]).resolve()))
-import ship_sysroot_inputs as ssi  # noqa: E402
+from sysroot import inputs as ssi  # noqa: E402
 
 with tempfile.TemporaryDirectory() as tmp:
     d = Path(tmp)

@@ -18,7 +18,7 @@
 // --- lit wiring -----------------------------------------------------------
 // REQUIRES: shell, sysroot-aarch64-uefi
 // RUN: rm -rf %t.sys %t.efi %t.cpu.efi %t.1 %t.2 %t.r1 %t.r2
-// RUN: python3 %S/../../../Scripts/sys_gen.py gen --out %t.sys
+// RUN: python3 %S/../../../Scripts/gen.py sys gen --out %t.sys
 // RUN: %kairo --sys-dir %t.sys %S/inputs/rand_program.k --target=aarch64-unknown-uefi -o %t.efi
 // RUN: %kairo --sys-dir %t.sys %S/inputs/rand_program.k -DCPUWORD --target=aarch64-unknown-uefi -o %t.cpu.efi
 // RUN: %if uefi-run-aarch64 %{ %uefi_run aarch64 %t.efi --until "rand done" "--qemu=-device virtio-rng-pci" > %t.1 %}

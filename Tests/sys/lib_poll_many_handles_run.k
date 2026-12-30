@@ -115,7 +115,7 @@ fn main() -> i32 {
 // On the host, then as a Windows program under Wine where Wine runs.
 // REQUIRES: shell, host-linux
 // RUN: rm -rf %t && mkdir -p %t
-// RUN: python3 %S/../../Scripts/sys_gen.py gen --out %t/sys
+// RUN: python3 %S/../../Scripts/gen.py sys gen --out %t/sys
 // RUN: %kairo --sys-dir %t/sys %s -o %t/many.exe
 // RUN: %t/many.exe | %FileCheck %s
 // CHECK: ok

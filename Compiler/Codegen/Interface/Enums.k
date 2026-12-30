@@ -1405,13 +1405,17 @@ extend InterfaceEmitter {
                 // Destroying first would leave a self-assignment nothing to
                 // copy from, so it does nothing instead.
                 if body {
-                    return nm.copy() + "& operator=(const " + nm + "& o)" + req + " { if (this != &o) { " + ds + "(); " + tag + " = o." + tag + "; " + site_assign + cf + "(o); } return *this; }"
+                    return nm.copy() + "& operator=(const " + nm + "& o)" + req + " { if (this != " + LowerTargets::address_of(
+                        "o",
+                    ) + ") { " + ds + "(); " + tag + " = o." + tag + "; " + site_assign + cf + "(o); } return *this; }"
                 }
 
                 return nm.copy() + "& operator=(const " + nm + "&)" + dreq + tail
             } case Declarations::AdtRole::MoveAssign {
                 if body {
-                    return nm.copy() + "& operator=(" + nm + "&& o)" + req + " { if (this != &o) { " + ds + "(); " + tag + " = o." + tag + "; " + site_assign + cf + "(static_cast<" + nm + "&&>(o)); } return *this; }"
+                    return nm.copy() + "& operator=(" + nm + "&& o)" + req + " { if (this != " + LowerTargets::address_of(
+                        "o",
+                    ) + ") { " + ds + "(); " + tag + " = o." + tag + "; " + site_assign + cf + "(static_cast<" + nm + "&&>(o)); } return *this; }"
                 }
 
                 return nm.copy() + "& operator=(" + nm + "&&)" + dreq + tail
@@ -1451,7 +1455,7 @@ extend InterfaceEmitter {
                     s += " case " + tt + "::" + self._tag_leaf(
                         en,
                         v,
-                    ) + ": new (&" + mem + ") " + self._payload_leaf(
+                    ) + ": new (" + LowerTargets::address_of(mem) + ") " + self._payload_leaf(
                         v,
                     ) + "(" + self._spell->field_ref(
                         "static_cast<O&&>(o).",
@@ -1726,7 +1730,7 @@ extend InterfaceEmitter {
                 return "constexpr " + nm + "& " + LowerTargets::nullable_assign_temp() + "(" + t + "&& v)" + nx + " requires " + LowerTargets::adt_movable() + " { if constexpr (__is_trivially_assignable(" + nm + "&, " + nm + "&&)) { return *this = " + nm + "(" + moved + "); } else { " + LowerTargets::adt_destroy() + "(); " + tag + " = " + tt + "::" + self._tag_leaf(
                     en,
                     some,
-                ) + "; new (&" + mem + ") " + self._payload_leaf(
+                ) + "; new (" + LowerTargets::address_of(mem) + ") " + self._payload_leaf(
                     some,
                 ) + "{" + moved + "}; return *this; } }"
             } case Declarations::AdtRole::IsNull {

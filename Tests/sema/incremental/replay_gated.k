@@ -7,12 +7,12 @@
 // it. The process is kept alive between the steps. A changed header and a
 // changed set of C++ imports are both full checks, so the file's answer is
 // asked again. Every step equals a fresh run
-// (Scripts/incr_replay_check.py): the same diagnostics and the same
+// (Scripts/fuzz.py replay): the same diagnostics and the same
 // interface dump.
 
 // REQUIRES: default-sysroot
 // RUN: rm -rf %t.d && mkdir -p %t.d/p && cp -r %S/inputs/gated %t.d/p/s
-// RUN: python3 %S/../../../Scripts/incr_replay_check.py --kairo %kairo_bin --root %t.d/p --entry s/main.k --flag=-I --flag=s --flag=--threads=2 --flag=--incr-replay-in-place --script %S/inputs/gated.replay --scratch %t.d/scratch | %FileCheck %s --implicit-check-not=DIFFERS
+// RUN: python3 %S/../../../Scripts/fuzz.py replay --kairo %kairo_bin --root %t.d/p --entry s/main.k --flag=-I --flag=s --flag=--threads=2 --flag=--incr-replay-in-place --script %S/inputs/gated.replay --scratch %t.d/scratch | %FileCheck %s --implicit-check-not=DIFFERS
 
 // CHECK: step 1 use_without_string: refresh {{.*}} ok
 // CHECK: step 2 header_gains_string: full (a C or C++ header) {{.*}} ok

@@ -11,7 +11,7 @@
 // here (it grows as fewer edits need the full path).
 
 // RUN: rm -rf %t.d && mkdir -p %t.d && cp -r %S/inputs/proj %t.d/proj
-// RUN: python3 %S/../../../Scripts/incr_replay_check.py --kairo %kairo_bin --root %t.d/proj --from-scenarios %t.d/proj/scenarios.json --flag=--threads=2 --flag=--incr-replay-in-place --scratch %t.d/scratch | %FileCheck %s --implicit-check-not=DIFFERS
+// RUN: python3 %S/../../../Scripts/fuzz.py replay --kairo %kairo_bin --root %t.d/proj --from-scenarios %t.d/proj/scenarios.json --flag=--threads=2 --flag=--incr-replay-in-place --scratch %t.d/scratch | %FileCheck %s --implicit-check-not=DIFFERS
 
 // CHECK: step 0 initial: full (the first check) {{.*}} ok
 // CHECK: body_plain: refresh ({{[0-9]+}} of {{[0-9]+}} files) {{.*}} ok

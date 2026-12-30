@@ -13,7 +13,7 @@ fn main() -> i32 {
 // --- lit wiring -----------------------------------------------------------
 // REQUIRES: shell, sysroot-wasm32-wasi
 // RUN: rm -rf %t.sys
-// RUN: python3 %S/../../Scripts/sys_gen.py gen --out %t.sys
+// RUN: python3 %S/../../Scripts/gen.py sys gen --out %t.sys
 // RUN: { %kairo --type-check-only --sys-dir %t.sys --target wasm32-wasi %s || true; } 2>&1 | %FileCheck --check-prefix=WASI %s
 // RUN: %FileCheck --check-prefix=GEN %s < %t.sys/watch.k
 // WASI: watch.k:{{[0-9]+}}:5: error [R010E]: "watch does not exist on wasi: WASI has no call that reports a change to a file or a directory, and the host changes the same directories, so nothing in the program can stand in for one"

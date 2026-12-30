@@ -54,6 +54,7 @@
 
 ffi "c++" import "llvm/ADT/DenseMap.h"
 ffi "c++" import "llvm/ADT/DenseSet.h"
+ffi "c++" import "llvm/ADT/MapVector.h"
 ffi "c++" import "vector"
 
 import AST::Context::DeclContext::{
@@ -261,8 +262,8 @@ pub fn final_class_of(c: *Type?) -> *Declarations::ClassDecl? {
 /// A list of record-keyed index `m` (ExtensionIndex::by_decl or
 /// hidden_by_decl) extends a `final class`: a list's blocks all extend the
 /// record its key names, so its first block answers for it.
-priv fn _extends_final_class(m: *llvm::DenseMap<u64, [*Declarations::ExtensionDecl]>) -> bool {
-    for var it = m->begin(); it != m->end(); ++it {
+priv fn _extends_final_class(m: *llvm::MapVector<u64, [*Declarations::ExtensionDecl]>) -> bool {
+    for var unsafe *it = m->begin(); it != m->end(); ++it {
         if it->second.size() > 0
             && final_class_of(canon_unqual(unwrap!(it->second[0]->target)->canonical)) != &null {
             return true
@@ -316,10 +317,10 @@ pub class MemberLookup {
     /// # Extension index
 
     /// The index this lookup reads: the TU's shared one when every TU it
-    /// covers stays as it is for the TU's whole Sema (SemaContext::
-    /// ext_stable), else its own, built at its first use as before: a TU
-    /// whose extensions T is still resolving must not answer from an index
-    /// built before they resolved.
+    /// covers stays as it is for the rest of the TU's Sema (SemaContext::
+    /// ext_stable), else its own, built at its first use: a TU whose
+    /// extensions T is still resolving must not answer from an index built
+    /// before they resolved
     priv fn _ix(self) -> *ExtensionIndex {
         if !is_null_addr(self.sc) && self.sc->ext_stable {
             return &self.sc->ext_index
@@ -497,17 +498,17 @@ pub class MemberLookup {
     /// types) follows it. Inserts only into `hidden`, so a pointer into
     /// `all` a caller holds stays valid.
     priv fn _split(self,
-                   all:    *llvm::DenseMap<u64, [*Declarations::ExtensionDecl]>,
+                   all:    *llvm::MapVector<u64, [*Declarations::ExtensionDecl]>,
                    fids:   *llvm::DenseMap<u64, [u32]>,
                    done:   *llvm::DenseSet<u64>,
-                   hidden: *llvm::DenseMap<u64, [*Declarations::ExtensionDecl]>,
+                   hidden: *llvm::MapVector<u64, [*Declarations::ExtensionDecl]>,
                    key:    u64) {
         if !done->insert(key).second {
             return
         }
 
-        var it = all->find(key)
-        var ft = fids->find(key)
+        var unsafe *it = all->find(key)
+        var        ft  = fids->find(key)
         if it == all->end() || ft == fids->end() {
             return
         }
@@ -554,7 +555,7 @@ pub class MemberLookup {
         var *ix = self._ix()
         var key = (if (d != null) => (unwrap!(d) as usize) else => (0 as usize)) as u64
         self._split_decl(ix, key)
-        var it = ix->by_decl.find(key)
+        var unsafe *it = ix->by_decl.find(key)
         if it == ix->by_decl.end() || it->second.size() == 0 {
             return &null
         }
@@ -595,7 +596,7 @@ pub class MemberLookup {
         var *ix = self._ix()
         var key = MemberLookup::_type_key(c)
         self._split_type(ix, key)
-        var it = ix->by_type.find(key)
+        var unsafe *it = ix->by_type.find(key)
         if it == ix->by_type.end() || it->second.size() == 0 {
             return &null
         }
@@ -604,20 +605,21 @@ pub class MemberLookup {
     }
 
     /// Every member named `name` of every `extend` block this TU sees,
-    /// whatever its target, appended to `out` in no fixed order. For a call
-    /// whose receiver only the instance types (ExtensionLowering, CallExpr::
-    /// dep_ext): which target, if any, matches is the instance's question.
+    /// whatever its target, appended to `out` target by target, in the order
+    /// the walk first met each (ExtensionIndex). For a call whose receiver
+    /// only the instance types (ExtensionLowering, CallExpr::dep_ext): which
+    /// target, if any, matches is the instance's question
     pub fn extension_members_named(self, name: DeclName, out: *[*Decl]) {
         self.index_extensions()
         var *ix      = self._ix()
         var spelling = self._spell(name)
         // a split writes values and `hidden`, never a key of the map walked
-        for var it = ix->by_decl.begin(); it != ix->by_decl.end(); ++it {
+        for var unsafe *it = ix->by_decl.begin(); it != ix->by_decl.end(); ++it {
             self._split_decl(ix, it->first)
             self._append_from_extensions(it->second, name, spelling, out)
         }
 
-        for var it = ix->by_type.begin(); it != ix->by_type.end(); ++it {
+        for var unsafe *it = ix->by_type.begin(); it != ix->by_type.end(); ++it {
             self._split_type(ix, it->first)
             self._append_from_extensions(it->second, name, spelling, out)
         }
@@ -638,8 +640,8 @@ pub class MemberLookup {
             self._split_type(ix, key)
         }
 
-        var hit = ix->hidden_by_type.find(key)
-        var end = ix->hidden_by_type.end()
+        var unsafe *hit = ix->hidden_by_type.find(key)
+        var unsafe *end = ix->hidden_by_type.end()
         if isa<RecordType>(c) {
             var *d? = cast<RecordType>(c)->decl
             if d != &null && decl_is_instance(d) && decl_instantiated_from(d) != &null {

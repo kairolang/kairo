@@ -273,9 +273,12 @@ pub class ConformanceRow derives HeapOwner {
     /// A DETACHED row only: no TU can use a conformance here, yet the C++
     /// concept alone would hold, since it sees a member that is not public or
     /// is `@unavailable`, takes a constructor by conversion and leaves a
-    /// generic requirement out. An instance whose `eval if` asks for it
-    /// carries the row (InstanceEntry::rows), and its specialization, with no
-    /// member but the mark (LowerTargets::witness_refused), turns the test false.
+    /// generic requirement out, or the witness of a generic declaration
+    /// stands for the conformer whatever its clause says
+    /// (ConformanceChecking::_stands). An instance whose `eval if` asks for
+    /// it carries the row (InstanceEntry::rows), and so does the conformer
+    /// itself in the second case. The row's specialization, with no member but
+    /// the mark (LowerTargets::witness_refused), turns the test false
     pub var refused: bool = false
     /// Parallel to `witnesses` once WitnessBodyLowering ran for the row
     /// (`bodies_done`; empty before): the member's body as lowered Kairo
@@ -664,7 +667,7 @@ pub class ExtentLiteral {
     pub var unset_written: bool   = false
     /// Braces on a generic record, `type_`: checked here against the fields
     /// of one declaration, judged at an instance another one serves (a
-    /// specialization declares its own).
+    /// specialization declares its own) and for the fields they leave out
     pub var braces: *Expr? = null
     /// Of `braces`: the fields as written, which lowering reorders and
     /// rewrites before a later TU reads this, and the reads of what a
@@ -684,6 +687,7 @@ pub class MixinCast {
     pub var arg:  u32         = 0 ///< the argument of `base` that names the target.
     pub var at:   SourceRange = SourceRange::invalid()
     pub var node: u64         = 0 ///< the cast's address: once per cast, and gone with its tree.
+    pub var rank: u64         = 0 ///< sema_mint_rank of the group that has it
     pub var from: string ///< the two types, as written there.
     pub var to:   string
 
@@ -876,7 +880,8 @@ pub class InstanceEntry derives HeapOwner {
     /// counted against the extent at its arguments (ArrayIndexCheck).
     pub var extent_checked: bool = false
     /// How many walks of its body MixinObjectCheck has made: one at its own
-    /// arguments, then one per element of `on_owners`.
+    /// arguments, then one per element of `on_owners`. u32::MAX for one it
+    /// does not walk
     pub var mixin_walks: u32 = 0
     /// Its layout facts (adt_shape, adt_size, type_ids, payload_offset)
     /// are final, or it is no generic ADT's instance: later sweeps skip it.
@@ -1065,12 +1070,14 @@ pub class InstantiationRegistry {
     priv var _dead_rows: [*ConformanceRow]
     /// What add_owner recorded and take_owner_uses has not handed out.
     priv var _owner_uses: [OwnerUse]
-    /// Every ExtentLiteral, in record order. Few: only literals over a
-    /// value-parameter extent.
-    priv var _extent_lits: [ExtentLiteral]
+    /// The ExtentLiterals of each generic, by its representative's address,
+    /// in record order
+    priv var _extent_lits: llvm::DenseMap<u64, [ExtentLiteral]>
     /// Every MixinCast, and every MixinSite not reported.
     priv var _mixin_casts: [MixinCast]
     priv var _mixin_sites: [MixinSite]
+    /// The smallest rank note_mixin was called at, u64::MAX before
+    priv var _mixin_rank: u64 = u64::MAX
     /// The SiteGuards of each site, by its node's address, outermost first.
     priv var _site_guards: llvm::DenseMap<u64, [SiteGuard]>
     /// The SureSites of each generic function that has one, by its
@@ -1429,14 +1436,33 @@ pub class InstantiationRegistry {
         }
 
         var lock = kairo::std::LockGuard(self._mu)
-        self._extent_lits.push(x)
+        self._extent_lits[unwrap!(x.owner) as usize as u64].push(x)
     }
 
-    /// Every ExtentLiteral, in record order, appended to `out`.
-    pub fn extent_literals(self, out: *[ExtentLiteral]) {
+    /// The ExtentLiterals of generic `owner`, in record order, appended to
+    /// `out`
+    pub fn extent_literals(self, owner: *Decl?, out: *[ExtentLiteral]) {
+        if owner == &null {
+            return
+        }
+
         var rlock = RegistryRead(self._read_mutex())
-        for var i: usize = 0; i < self._extent_lits.size(); ++i {
-            out->push(self._extent_lits[i])
+        var it    = self._extent_lits.find(unwrap!(owner) as usize as u64)
+        if it == self._extent_lits.end() {
+            return
+        }
+
+        for var i: usize = 0; i < it->second.size(); ++i {
+            out->push(it->second[i])
+        }
+    }
+
+    /// Every generic with an ExtentLiteral, appended to `out` in no order a
+    /// report may follow
+    pub fn extent_owners(self, out: *[*Decl]) {
+        var rlock = RegistryRead(self._read_mutex())
+        for var it = self._extent_lits.begin(); it != self._extent_lits.end(); ++it {
+            out->push(unsafe ((it->first as usize as unsafe *Decl) as *Decl))
         }
     }
 
@@ -1453,17 +1479,40 @@ pub class InstantiationRegistry {
         }
 
         self._mixin_casts.push(x)
+        self._mixin_casts[self._mixin_casts.size() - 1].rank = *sema_mint_rank()
+        self._note_mixin()
     }
 
-    /// The program has a MixinCast.
-    pub fn has_mixin_casts(self) -> bool {
+    /// The calling thread's group has a class or a cast without which the
+    /// program has no MixinSite to report
+    pub fn note_mixin(self) {
+        if self._frozen_now() {
+            self._frozen_write("note_mixin")
+        }
+
+        var lock = kairo::std::LockGuard(self._mu)
+        self._note_mixin()
+    }
+
+    /// Under the lock
+    priv fn _note_mixin(self) {
+        if *sema_mint_rank() < self._mixin_rank {
+            self._mixin_rank = *sema_mint_rank()
+        }
+    }
+
+    /// note_mixin was called in the calling thread's group or an earlier
+    /// one. A later one's front may have called it too, and does not count:
+    /// the answer is the one-thread run's
+    pub fn has_mixins(self) -> bool {
         var rlock = RegistryRead(self._read_mutex())
-        return self._mixin_casts.size() > 0
+        return self._mixin_rank <= *sema_mint_rank()
     }
 
     /// The MixinCast from `base` at argument `arg` that comes first in the
     /// sources, into `out`; false when there is none. Not the first
-    /// recorded: the fronts that record them run side by side.
+    /// recorded, and none of a later group than the caller's: the fronts
+    /// that record them run side by side
     pub fn mixin_cast_of(self, base: *Decl, arg: u32, out: *MixinCast) -> bool {
         var rlock = RegistryRead(self._read_mutex())
         var found = false
@@ -1471,6 +1520,7 @@ pub class InstantiationRegistry {
             var *c = &self._mixin_casts[i]
             if c->base != base
                 || c->arg != arg
+                || c->rank > *sema_mint_rank()
                 || found && out->at.start.raw() <= c->at.start.raw() {
                 continue
             }
@@ -1480,6 +1530,7 @@ pub class InstantiationRegistry {
             out->arg  = c->arg
             out->at   = c->at
             out->node = c->node
+            out->rank = c->rank
             out->from = c->from.copy()
             out->to   = c->to.copy()
         }
@@ -2663,15 +2714,92 @@ pub class InstantiationRegistry {
             return hit
         }
 
-        var *row                     = self._row_copy(r)
-        var rk                       = self._row_hash(r->conformer, r->iface)
-        var ck                       = self._conformer_hash(r->conformer)
+        return self._row_enter(self._row_copy(r))
+    }
+
+    /// Enter `row`, which the table does not hold, unless its key is taken;
+    /// THE row for the key. Caller holds the lock
+    priv fn _row_enter(self, row: *ConformanceRow) -> *ConformanceRow {
+        var *hit? = self._row_probe(row->conformer, row->iface)
+        if hit != &null {
+            return hit
+        }
+
+        var rk = self._row_hash(row->conformer, row->iface)
+        var ck                       = self._conformer_hash(row->conformer)
         var same: *[*ConformanceRow] = &self._rows[rk]
         push_small(same, row)
         var by_conformer: *[*ConformanceRow] = &self._rows_by_conformer[ck]
         push_small(by_conformer, row)
-
         return row
+    }
+
+    /// Record `rows`, detached ones (row_detached) that may name each other,
+    /// in one step: no other TU sees one of them without the rest. Each
+    /// element is then THE row for its key
+    pub fn rows_add(self, rows: *[*ConformanceRow]) {
+        if self._frozen_now() {
+            self._frozen_write("rows_add")
+        }
+
+        var lock                   = kairo::std::LockGuard(self._mu)
+        var was: [*ConformanceRow]
+        for var i: usize = 0; i < rows->size(); ++i {
+            was.push((*rows)[i])
+            (*rows)[i] = self._row_enter((*rows)[i])
+        }
+
+        for var i: usize = 0; i < rows->size(); ++i {
+            var *r = was[i]
+            if (*rows)[i] != r {
+                continue
+            }
+
+            var assoc: [*ConformanceRow]
+            var bound: [*ConformanceRow]
+            for var k: usize = 0; k < r->assoc_rows.size(); ++k {
+                assoc.push(
+                    InstantiationRegistry::_entered(
+                        r->assoc_rows[k],
+                        &was,
+                        rows,
+                    ),
+                )
+            }
+
+            for var k: usize = 0; k < r->bound_rows.size(); ++k {
+                bound.push(
+                    InstantiationRegistry::_entered(
+                        r->bound_rows[k],
+                        &was,
+                        rows,
+                    ),
+                )
+            }
+
+            r->assoc_rows = self._freeze_vec(&assoc)
+            r->bound_rows = self._freeze_vec(&bound)
+            if r->covered_by != &null {
+                r->covered_by = InstantiationRegistry::_entered(
+                    unwrap!(r->covered_by),
+                    &was,
+                    rows,
+                )
+            }
+        }
+    }
+
+    /// The row `now` has where `was` has `r`; `r` when it is not in `was`
+    priv static fn _entered(r:   *ConformanceRow,
+                            was: *[*ConformanceRow],
+                            now: *[*ConformanceRow]) -> *ConformanceRow {
+        for var i: usize = 0; i < was->size(); ++i {
+            if (*was)[i] == r {
+                return (*now)[i]
+            }
+        }
+
+        return r
     }
 
     /// `more` joins `row`'s bound_rows, each once: the rows its witnesses'
@@ -3023,19 +3151,18 @@ pub class InstantiationRegistry {
             want.insert(of[k] as usize as u64)
         }
 
-        var lock             = kairo::std::LockGuard(self._mu)
-        var left: [OwnerUse]
-        for var i: usize = 0; i < self._owner_uses.size(); ++i {
-            var u   = self._owner_uses[i]
-            var *p? = u.entry->primary
-            if p != &null && want.count(unwrap!(p) as usize as u64) > 0 {
-                out->push(u)
-            } else {
-                left.push(u)
-            }
-        }
+        var lock = kairo::std::LockGuard(self._mu)
+        self._owner_uses.retain(
+            fn (u: *const OwnerUse) |const *want, out| -> bool {
+                var *p? = u->entry->primary
+                if p == &null || want->count(unwrap!(p) as usize as u64) == 0 {
+                    return true
+                }
 
-        self._owner_uses = left
+                out->push(*u)
+                return false
+            },
+        )
     }
 
     /// Drops every receiver not handed out: a retraction, which clears each
@@ -3496,17 +3623,15 @@ pub class InstantiationRegistry {
 
         // A retracted generic's literals go with its tree: a new
         // declaration may take the freed address.
-        var lits: [ExtentLiteral]
-        for var i: usize = 0; i < self._extent_lits.size(); ++i {
-            var *o = unwrap!(self._extent_lits[i].owner)
-            if !dead->has(unsafe (o as unsafe *const void)) {
-                lits.push(self._extent_lits[i])
+        var bare: [u64]
+        for var it = self._extent_lits.begin(); it != self._extent_lits.end(); ++it {
+            if dead->has(unsafe ((it->first as usize) as unsafe *const void)) {
+                bare.push(it->first)
             }
         }
 
-        self._extent_lits.clear()
-        for var i: usize = 0; i < lits.size(); ++i {
-            self._extent_lits.push(lits[i])
+        for var i: usize = 0; i < bare.size(); ++i {
+            self._extent_lits.erase(bare[i])
         }
 
         // A mixin cast or place goes with its tree, or with its base's.

@@ -15,19 +15,19 @@
 
 ffi "c++" import "Native/Types.hh"
 ffi "c++" import "llvm/ADT/DenseMap.h"
+ffi "c++" import "llvm/ADT/DenseSet.h"
 ffi "c++" import "llvm/ADT/StringMap.h"
 ffi "c++" import "vector"
 ffi "c++" import "llvm/ADT/SmallVector.h"
 
+import AST::Context::InstantiationRegistry::InstanceEntry
 import AST::DeclFacts
 import AST::Kind::DeclKind::DeclKind
-import AST::Kind::TypeKind::TypeKind
 import AST::Node::Base::{
     Decl,
     Type,
 }
 import AST::Node::CanonicalNodes::{
-    QualifiedType,
     RecordType,
     canon_unqual,
 }
@@ -41,7 +41,6 @@ import AST::Node::Casting::{
 import AST::Node::Declarations
 import AST::Node::Types::{
     FixedArrayType,
-    FunctionPointerType,
     PointerType,
     TypeExpr,
 }
@@ -58,6 +57,7 @@ import Codegen::Plan::EmitPlan::{
     PlanMode,
     PlanNeed,
     PlanTier,
+    plan_under_duck,
 }
 import Codegen::Plan::Homes
 import Codegen::Plan::Layout
@@ -270,10 +270,21 @@ extend EmitPlan {
         // Tier 3: instantiations. Home = the entry's home_fid; in header mode
         // only instances homed inside this file's own root are listed, as
         // `extern`, because the header ships with that root's objects.
-        var t3: [PlanEntry]
+        var t3:    [PlanEntry]
+        var unused             = self._reached_elsewhere()
+        self.id_only = []
         for var i: usize = 0; i < self._insts.size(); ++i {
             var *ie    = self._insts[i]
             var *prim? = Speller::rep(ie->primary)
+            if unused.contains(ie as usize as u64) {
+                var *en? = dyn_cast_if_present<Declarations::EnumDecl>(prim)
+                if en != &null && en->adt_explicit_tags {
+                    self.id_only.push(ie)
+                }
+
+                continue
+            }
+
             // An explicit specialization is the instance's definition; an
             // explicit instantiation after it would have no effect
             // ([temp.explicit]/4) and draws clang's warning.
@@ -329,19 +340,8 @@ extend EmitPlan {
         var may_alias = self._cg->may_alias
         self._cg->may_alias = false
         for var i: usize = 0; i < t3.size(); ++i {
-            // An instance over a value C++ computes writes no line at all
-            // (InterfaceEmitter::_instantiation); nothing to collide.
-            var computed = false
-            var *ia      = &unwrap!(t3[i].inst)->args
-            for var k: usize = 0; k < ia->size(); ++k {
-                var *v? = dyn_cast<TypeExpr>((*ia)[k])
-                if v != &null && v->is_computed() {
-                    computed = true
-                    break
-                }
-            }
-
-            if computed {
+            // no line, so nothing to collide
+            if EmitPlan::over_computed_value(unwrap!(t3[i].inst)) {
                 keys.push("")
                 folded.push(0)
                 drop.push(0)
@@ -399,6 +399,119 @@ extend EmitPlan {
                 self.entries.push(t3[i])
             }
         }
+    }
+
+    /// The instances of the plan that get no line here, as only bodies other
+    /// units compile reach them. The rest are what this unit names, what is
+    /// homed here, and what a body of those that is instantiated here reaches.
+    /// Leaving out one that is used after all costs a second copy, which the
+    /// linker drops: its types, witnesses and type ids are here either way.
+    /// Homes decide a part of it, names() does not change with them
+    priv fn _reached_elsewhere(self) -> llvm::DenseSet<u64> {
+        var out = llvm::DenseSet<u64>()
+        if !self._tracks_names() {
+            return out
+        }
+
+        var work = self._named.copy()
+        for *ie in self._insts {
+            if EmitPlan::home_of(*ie) == self._home {
+                work.push(*ie)
+            }
+        }
+
+        var listed = llvm::DenseSet<u64>()
+        while work.size() > 0 {
+            var *ie = work[work.size() - 1]
+            work.pop()
+            if listed.insert(ie as usize as u64).second && self._instantiated_here(ie) {
+                self._body_reach(ie, &work)
+            }
+        }
+
+        for *ie in self._insts {
+            if !listed.contains(*ie as usize as u64) {
+                out.insert(*ie as usize as u64)
+            }
+        }
+
+        return out
+    }
+
+    /// What the instantiated body of `ie` reaches, appended to `out`: as
+    /// _admit_instance admits it, and its panic results
+    priv fn _body_reach(self, ie: *InstanceEntry, out: *[*InstanceEntry]) {
+        unwrap!(self._cg->instances)->reached_of(ie, out)
+        for var at: usize = 0; at < ie->on_owners.size(); ++at {
+            self._held_owner_reach(ie, at, out)
+        }
+
+        for var i: usize = 0; i < ie->panic_types.size(); ++i {
+            var *c? = canon_unqual(ie->panic_types[i])
+            if !isa_and_present<RecordType>(c) {
+                continue
+            }
+
+            var *pe? = self._spell.instance_entry(cast<RecordType>(unwrap!(c))->decl)
+            if pe != &null {
+                out->push(unwrap!(pe))
+            }
+        }
+    }
+
+    /// Whether this unit's object has the code of an instance it lists: the
+    /// one homed here, and one every unit that names it compiles for itself (a
+    /// member template, _compiled_where_used, one with no line in any unit)
+    priv fn _instantiated_here(self, ie: *InstanceEntry) -> bool {
+        var *prim? = Speller::rep(ie->primary)
+        return EmitPlan::home_of(ie) == self._home
+            || self._member_of_template(prim)
+            || self._compiled_where_used(prim)
+            || EmitPlan::over_computed_value(ie)
+    }
+
+    /// An argument of `ie` is a value C++ computes (`Buf<twice(1)>`,
+    /// Compiler/Spec/Eval.md 0.2): it may be the very specialization another
+    /// spelling names (`Buf<2>`), and C++ rejects two explicit instantiations
+    /// of one, so it has no line in any unit
+    pub static fn over_computed_value(ie: *InstanceEntry) -> bool {
+        for *a in ie->args {
+            var *v? = dyn_cast<TypeExpr>(*a)
+            if v != &null && v->is_computed() {
+                return true
+            }
+        }
+
+        return false
+    }
+
+    /// Whether every unit that names an instance of `prim` compiles its body,
+    /// whichever unit defines it: a `<T: type>` record, and an
+    /// `@always_inline` function or a class with such a member, which clang
+    /// inlines at -O0 too.
+    fn _compiled_where_used(self, prim: *Decl?) -> bool {
+        if plan_under_duck(prim) {
+            return true
+        }
+
+        var *fd? = dyn_cast_if_present<Declarations::FunctionDecl>(prim)
+        if fd != &null {
+            return fd->always_inline
+        }
+
+        var *cd? = dyn_cast_if_present<Declarations::ClassDecl>(prim)
+        if cd == &null {
+            return false
+        }
+
+        for var i: usize = 0; i < cd->methods.size(); ++i {
+            var *m = cd->methods[i]
+            if !is_null_addr(m) && m->always_inline {
+                return true
+            }
+        }
+
+        return false
     }
 
     /// Tier 3 writes a line for an instance homed at `hf`: always, except a
@@ -913,7 +1026,7 @@ extend EmitPlan {
                 var sargs           = DeclFacts::decl_spec_args(d)
                 for var k: usize = 0; k < sargs.size(); ++k {
                     if !is_null_addr(sargs[k]) {
-                        self._templates_named(sargs[k]->canonical, &named, 0)
+                        Speller::templates_named(sargs[k]->canonical, &named, 0)
                     }
                 }
 
@@ -957,61 +1070,6 @@ extend EmitPlan {
                 moved   = true
                 break
             }
-        }
-    }
-
-    /// The record templates `t` names at any depth, into `out`: a record's
-    /// own, its outer's and its arguments', through a qualifier, a pointer,
-    /// an array's element, a function pointer's signature and a `T?`'s
-    /// record. A canonical tuple or `[T]` is its builtin record, so it is
-    /// a record here too.
-    priv fn _templates_named(self, t: *Type?, out: *[*Decl?], depth: u32) {
-        if t == &null || depth > 32 {
-            return
-        }
-
-        var *c? = t->canonical
-        if c == &null {
-            c = t
-        }
-
-        match c->kind {
-            case TypeKind::RecordType {
-                var *r = cast<RecordType>(c)
-                out->push(Speller::template_of(r->decl))
-                self._templates_named(r->outer, out, depth + 1)
-                for var i: usize = 0; i < r->args.size(); ++i {
-                    self._templates_named(*r->args.get(i), out, depth + 1)
-                }
-            } case TypeKind::QualifiedType {
-                self._templates_named(
-                    cast<QualifiedType>(c)->inner,
-                    out,
-                    depth + 1,
-                )
-            } case TypeKind::PointerType {
-                self._templates_named(
-                    cast<PointerType>(c)->pointee,
-                    out,
-                    depth + 1,
-                )
-            } case TypeKind::NullableType {
-                self._templates_named(self._nullable_record(c), out, depth + 1)
-            } case TypeKind::FixedArrayType {
-                self._templates_named(
-                    cast<FixedArrayType>(c)->element,
-                    out,
-                    depth + 1,
-                )
-            } case TypeKind::FunctionPointerType {
-                var *f = cast<FunctionPointerType>(c)
-                for var i: usize = 0; i < f->params.size(); ++i {
-                    self._templates_named(f->params[i], out, depth + 1)
-                }
-
-                self._templates_named(f->return_type, out, depth + 1)
-            }
-            default { }
         }
     }
 

@@ -19,7 +19,7 @@ fn main() -> i32 {
 // RUN: rm -rf %t.src %t.sys %t.v1.exe %t.v3.exe
 // RUN: cp -r %S/../../Lib/sys %t.src
 // RUN: cp %S/cpu_lib/pick.k %t.src/pick.k
-// RUN: python3 %S/../../Scripts/sys_gen.py --sys %t.src gen --out %t.sys
+// RUN: python3 %S/../../Scripts/gen.py sys --sys %t.src gen --out %t.sys
 // RUN: %kairo --sys-dir %t.sys --target x86_64-linux-musl --mcpu=x86-64 %s -o %t.v1.exe
 // RUN: %t.v1.exe | %FileCheck --check-prefix=LOW %s
 // RUN: %kairo --sys-dir %t.sys --target x86_64-linux-musl --mcpu=x86-64-v3 %s -o %t.v3.exe

@@ -12,7 +12,7 @@ fn main() -> i32 {
 // --- lit wiring -----------------------------------------------------------
 // REQUIRES: shell, sysroot-wasm32-wasip2, wasm-component-ld, wasmtime
 // RUN: rm -rf %t.sys %t.e.wasm %t.t.wasm
-// RUN: python3 %S/../../Scripts/sys_gen.py gen --out %t.sys
+// RUN: python3 %S/../../Scripts/gen.py sys gen --out %t.sys
 // RUN: env KAIRO_WASM_COMPONENT_LD=%wasm_component_ld %kairo --sys-dir %t.sys --target wasm32-wasip2 %S/wasip2_lib/errors.k -o %t.e.wasm
 // RUN: %wasmtime run -S inherit-network=y %t.e.wasm | %FileCheck --check-prefix=ERR %s
 // RUN: env KAIRO_WASM_COMPONENT_LD=%wasm_component_ld %kairo --sys-dir %t.sys --target wasm32-wasip2 %S/net_timeout_run.k -o %t.t.wasm

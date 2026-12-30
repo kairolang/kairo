@@ -11,7 +11,7 @@
 // REQUIRES: shell
 // REQUIRES: sysroot-aarch64-uefi || sysroot-riscv64-uefi
 // RUN: rm -rf %t.sys %t.aa64.efi %t.rv64.efi
-// RUN: python3 %S/../../../Scripts/sys_gen.py gen --out %t.sys
+// RUN: python3 %S/../../../Scripts/gen.py sys gen --out %t.sys
 // RUN: %if sysroot-aarch64-uefi %{ %kairo --sys-dir %t.sys %S/../legacy/inputs/threads_program.k -DPREEMPT --target=aarch64-unknown-uefi -o %t.aa64.efi %}
 // RUN: %if sysroot-aarch64-uefi && uefi-run-aarch64 %{ %uefi_run aarch64 %t.aa64.efi --until "done" --timeout 60 | %FileCheck %s %}
 // RUN: %if sysroot-riscv64-uefi %{ %kairo --sys-dir %t.sys %S/../legacy/inputs/threads_program.k -DPREEMPT --target=riscv64-unknown-uefi -o %t.rv64.efi %}

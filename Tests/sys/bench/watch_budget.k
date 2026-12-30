@@ -195,7 +195,7 @@ fn main() -> i32 {
 // --- lit wiring -----------------------------------------------------------
 // REQUIRES: host-linux, host-x86_64
 // RUN: rm -rf %t && mkdir -p %t/run %t/walk
-// RUN: python3 %S/../../../Scripts/sys_gen.py gen --out %t/sys
+// RUN: python3 %S/../../../Scripts/gen.py sys gen --out %t/sys
 // RUN: %kairo --sys-dir %t/sys -O2 -DKAIRO_SYS_TEST %s -o %t/watch_t
 // RUN: cd %t/walk && %t/watch_t walk | %FileCheck --check-prefix=WALK %s
 // WALK: walk: at most {{([1-9]|[1-5][0-9]|6[0-4])}} directories a take

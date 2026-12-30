@@ -210,6 +210,9 @@ pub class UEFIArgs {
         argv.push("--no-undefined")
         if o->f_gc_sections != 0 {
             argv.push("--gc-sections")
+            // as ELFArgs does: the panic sites are read by these symbols
+            argv.push("-z")
+            argv.push("nostart-stop-gc")
         }
 
         if !o->map_file.is_empty() {

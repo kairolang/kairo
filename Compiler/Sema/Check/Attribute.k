@@ -127,9 +127,11 @@ import AST::DeclFacts::{
     decl_generic_params,
     decl_has_ffi_linkage,
     decl_in_generic_scope,
+    decl_is_ctor_of,
     decl_is_free_fn,
     decl_is_imported,
     decl_is_requirement,
+    decl_is_written_ctor,
     decl_pattern,
     decl_stored_fields,
     decl_type_owner,
@@ -2677,11 +2679,22 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
     }
 
     /// A constructor takes `self`; a free function, a static one or a
-    /// method named otherwise never is one. A function with no record owner
-    /// (an extension member, an imported one) is left to the other rules.
+    /// method named otherwise never is one. An extension adds no constructors:
+    /// a method named after the type it extends is SC376E, any other is plain.
+    /// A function with no record owner (an interface's requirement, an
+    /// imported one) is left to the other rules
     priv fn _may_be_transfer_ctor(self, f: *FunctionDecl) -> bool {
         if !f->is_method() {
             return false
+        }
+
+        var *ext? = decl_extension_of(f)
+        if ext != &null {
+            // the written name decides only where no record is known: through
+            // an alias it is not the constructor's name
+            var *rec? = self._tu.extended_record(ext)
+            return if (rec != &null) => decl_is_ctor_of(f, rec, self.sc->ctx)
+                   else => decl_is_written_ctor(f, self.sc->ctx)
         }
 
         var owner: *Decl? = null

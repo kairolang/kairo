@@ -8,6 +8,6 @@ fn main() -> i32 {
 // --- lit wiring -----------------------------------------------------------
 // REQUIRES: shell, sysroot-wasm32-wasi
 // RUN: rm -rf %t && mkdir -p %t/d
-// RUN: python3 %S/../../Scripts/sys_gen.py gen --out %t/sys
+// RUN: python3 %S/../../Scripts/gen.py sys gen --out %t/sys
 // RUN: %kairo --sys-dir %t/sys --target wasm32-wasi %S/lib_fs_append_write_at_run.k -o %t/p1.wasm --cache-dir %t/c
 // RUN: sh -c 'command -v wasmtime >/dev/null || { echo "no wasmtime: run skipped"; exit 0; }; wasmtime run --dir %t/d::/ %t/p1.wasm | %FileCheck %S/lib_fs_append_write_at_run.k'

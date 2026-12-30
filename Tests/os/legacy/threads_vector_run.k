@@ -11,7 +11,7 @@
 // --- lit wiring -----------------------------------------------------------
 // REQUIRES: qemu-system-x86, shell
 // RUN: rm -rf %t.sys %t.fx %t.xs %t.stage %t.x64
-// RUN: python3 %S/../../../Scripts/sys_gen.py gen --out %t.sys
+// RUN: python3 %S/../../../Scripts/gen.py sys gen --out %t.sys
 // RUN: %kairo --sys-dir %t.sys %S/inputs/threads_program.k -DVECTOR --target=i686-unknown-none-elf --image=multiboot2 -o %t.fx
 // RUN: python3 %S/inputs/qemu_kernel.py %t.fx --until "done" | %FileCheck %s --check-prefix=FX
 // RUN: %kairo --sys-dir %t.sys %S/inputs/threads_program.k %S/inputs/threads_xsave.c -DVECTOR -DXSAVE --target=i686-unknown-none-elf --image=multiboot2 -o %t.xs

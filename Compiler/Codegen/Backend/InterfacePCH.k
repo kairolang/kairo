@@ -71,6 +71,7 @@ import Codegen::Backend::SemaAgreeReport::AgreeFinding
 import Codegen::Plan::EmitPlan::EmitPlan
 import Codegen::Sink::TokenSink::{
     AgreeSite,
+    StreamPlaces,
     TokenSink,
 }
 import Diagnostic::BufferedDiagSink::BufferedDiagSink
@@ -260,17 +261,17 @@ pub class InterfacePCH {
             kairo::std::destroy(a)
         }
 
-        a->sink   = &self.diag
-        a->ksm    = be->ksm()
-        a->kfid   = self._fids[0]
-        a->locmap = self._locmap
+        a->sink      = &self.diag
+        a->ksm       = be->ksm()
+        a->kfid      = self._fids[0]
+        a->locmap    = self._locmap
+        a->lib_roots = be->library_dirs()
         a->BeginSourceFile(be->invocation()->getLangOpts(), &null)
 
         var ok = self._parse(ci, be, mounts, a, fe->Inputs[0])
         // While the map of this parse lives. A build that failed has no
         // findings: every TU then parses, and walks, its whole stream.
         if ok && self.agree != &null {
-            agree_log_counts(self.agree, f"the interface PCH {self.path}")
             var n = self.agree->finding_count()
             for var i: usize = 0; i < n; ++i {
                 var site = self.agree->finding_call(i) as usize
@@ -296,6 +297,16 @@ pub class InterfacePCH {
         self._locmap = &null
         self._free_sinks()
         self.ok = ok
+    }
+
+    /// Says what was built, and what the agreement walk counted. The driver's
+    /// to call, once it has waited: a pool worker's line would stand anywhere
+    /// among those of the keys
+    pub fn log_built(self) {
+        if self.ok && self.agree != &null {
+            agree_log_counts(self.agree, f"the interface PCH {self.path}")
+        }
+
         kairo::Logger::info(
             kairo::Logger::Stage::Driver,
             f"InterfacePCH: {self._ctxs.size()} TU(s), {self.tokens} tokens, {self.pch->Data.size()} bytes, ok={self.ok}",
@@ -341,9 +352,13 @@ pub class InterfacePCH {
             return false
         }
 
+        var places = StreamPlaces()
         for var i: usize = 0; i < self._ctxs.size(); ++i {
             var em = IncludeEmitter()
-            em.agree = self.agree != &null
+            if self.agree != &null {
+                em.agree = &places
+            }
+
             if !em.emit(
                 unsafe &ci,
                 self._locmap,

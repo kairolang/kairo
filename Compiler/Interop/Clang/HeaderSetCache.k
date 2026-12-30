@@ -223,11 +223,13 @@ pub class HeaderSetCache {
 
     /// Where a view's spelled header resolves: its importer's directory first,
     /// as that set's quoted -I entry made it, else the spelling itself, which
-    /// every set resolves alike through the shared search path.
+    /// every set resolves alike through the shared search path. A file there
+    /// that is no header (HeaderSet::holds_code) is passed over
     pub static fn resolve_spelling(view: unsafe *HeaderSet, h: string) -> string {
         if view->import_dir.size() > 0 {
             var cand = view->import_dir.copy() + "/" + h
-            if llvm::sys::fs::exists(llvm::Twine(kairo::sref(cand))) {
+            if llvm::sys::fs::is_regular_file(llvm::Twine(kairo::sref(cand)))
+                && !HeaderSet::holds_code(cand) {
                 // Lexically normal: `Inputs/../x.h` from one list and `x.h`
                 // from another's directory are one file, and must be one
                 // union line and one closure key, or the second spelling's

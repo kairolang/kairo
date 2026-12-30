@@ -58,8 +58,12 @@ import Codegen::Plan::EmitPlan::{
     PlanMode,
     PlanTier,
 }
-import Codegen::Sink::TokenSink::TokenSink
+import Codegen::Sink::TokenSink::{
+    StreamPlaces,
+    TokenSink,
+}
 import Codegen::Spell::Spell::Speller
+import Config::ResourceLayout::ResourceLayout
 import Interop::Clang::ClangLocMap::ClangLocMap
 import Interop::Clang::HeaderSet::HeaderSet
 import Location::SourceManager::FileID
@@ -301,9 +305,10 @@ priv fn _add_set(tu: *TranslationUnit?, @inout sets: [unsafe *HeaderSet]) {
 pub class IncludeEmitter {
     /// Why the last emit() failed.
     pub var error: string
-    /// Whether the sink records each call Sema bound (EmitSink::agree_call),
-    /// for a parse the Sema agreement pass walks.
-    pub var agree: bool = false
+    /// Set for a parse the Sema agreement pass walks: the sink records each
+    /// call Sema bound (EmitSink::agree_call), and this is where the parse's
+    /// streams so far have their punctuators (TokenSink::separate)
+    pub var agree: *StreamPlaces? = null
 
     /// The C++ TU being compiled (clang's main file) is under the module
     /// directory of the Kairo file `ctx`: the same nearest module.k.
@@ -384,7 +389,7 @@ pub class IncludeEmitter {
         )
 
         keep->push(sink)
-        sink->agree_on = self.agree
+        sink->agree_on = self.agree != &null
         sink->keep_lines(ci)
         // -E prints each token's bytes, which a borrowed punctuator does not
         // have (TokenSink::arena_puncts), and decides on spaces by reading
@@ -416,6 +421,8 @@ pub class IncludeEmitter {
 
             plan_own.run()
             cg_own.advance_phase(CodegenPhase::Planned)
+            cg_own.for_cxx    = !program
+            cg_own.opts.cxx23 = ci->getLangOpts().CPlusPlus23 != 0
         }
 
         // Pruned before the emitter runs, which reads the entries to decide
@@ -453,7 +460,6 @@ pub class IncludeEmitter {
 
         plan->entries = fresh
 
-        cgp->for_cxx = !program
         var ir = EmitIR(cgp)
         var ie = InterfaceEmitter(cgp, plan)
         ie.ir = &ir
@@ -543,7 +549,20 @@ pub class IncludeEmitter {
                     // guard must not be entered twice.
                     if e->from_path.size() == 0
                         && seen->admit_line(f"{e->c_linkage} {e->to_path}") {
-                        lines->push(sets[i]->replay_include(e))
+                        // Kairo's own headers are not the host's, so its
+                        // warning flags are not about them
+                        var line = sets[i]->replay_include(e)
+                        lines->push(
+                            if ResourceLayout::is_library_file(
+                                ctx->ci,
+                                e->to_path,
+                            )
+                                || ResourceLayout::is_runtime_file(
+                                    ctx->ci,
+                                    e->to_path,
+                                ) => ("#pragma clang diagnostic push\n#pragma clang diagnostic ignored \"-Weverything\"\n" + line + "\n#pragma clang diagnostic pop")
+                            else => line,
+                        )
                     }
                 }
             }
@@ -554,6 +573,9 @@ pub class IncludeEmitter {
         }
 
         sink->finish()
+        if self.agree != &null {
+            sink->separate(unwrap!(self.agree))
+        }
 
         for var i: usize = 0; out != &null && i < sink->token_count(); ++i {
             out->push(*sink->get_token(i))

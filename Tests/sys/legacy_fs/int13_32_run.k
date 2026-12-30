@@ -13,7 +13,7 @@
 // --- lit wiring -----------------------------------------------------------
 // REQUIRES: shell, qemu-system-x86, llvm-objdump
 // RUN: rm -rf %t.sys %t.disk %t.fs
-// RUN: python3 %S/../../../Scripts/sys_gen.py gen --out %t.sys
+// RUN: python3 %S/../../../Scripts/gen.py sys gen --out %t.sys
 // RUN: %kairo --sys-dir %t.sys %S/inputs/int13_disk.k --target=i686-unknown-none-elf --image=multiboot2 -o %t.disk
 // RUN: %kairo --sys-dir %t.sys %S/inputs/fs_ops.k --target=i686-unknown-none-elf --image=multiboot2 -o %t.fs
 // RUN: %objdump -h %t.fs | FileCheck --check-prefix=SIZE %s

@@ -75,7 +75,7 @@ fn main() -> i32 {
 // --- lit wiring -----------------------------------------------------------
 // REQUIRES: shell, host-linux
 // RUN: rm -rf %t.sys %t.exe %t.sock
-// RUN: python3 %S/../../Scripts/sys_gen.py gen --out %t.sys
+// RUN: python3 %S/../../Scripts/gen.py sys gen --out %t.sys
 // RUN: %kairo --sys-dir %t.sys %s -o %t.exe
 // RUN: %t.exe %t.sock | %FileCheck %s
 // RUN: rm -f %t.sock

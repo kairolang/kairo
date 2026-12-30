@@ -1,21 +1,14 @@
-#!/usr/bin/env python3
 """Download the pinned seed release archive, verify its SHA-256, unpack it.
 
-    fetch_seed.py --tag v0.3.0 --archive NAME --sums FILE --out DIR [--repo OWNER/REPO]
+    ci.py fetch-seed --tag v0.3.0 --archive NAME --sums FILE --out DIR [--repo OWNER/REPO]
 
 Prints the unpacked tree's root (the directory holding bin/), or with --raw the
 verified archive's path. The archive comes from `gh release download` (GH_TOKEN
 names the credential), or from --from DIR when it exists there.
 """
-import argparse, hashlib, os, shutil, subprocess, sys, tarfile, zipfile
+import argparse, os, shutil, subprocess, sys, tarfile, zipfile
 
-
-def sha256(path):
-    h = hashlib.sha256()
-    with open(path, "rb") as f:
-        for chunk in iter(lambda: f.read(1 << 20), b""):
-            h.update(chunk)
-    return h.hexdigest()
+from common import sha256
 
 
 def main():
@@ -66,6 +59,3 @@ def main():
     entries = [e for e in os.listdir(dest)]
     root = os.path.join(dest, entries[0]) if len(entries) == 1 and os.path.isdir(os.path.join(dest, entries[0])) else dest
     print(root)
-
-
-main()

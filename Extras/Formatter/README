@@ -1206,9 +1206,9 @@ Done:
   literals), the 80-column limit for calls. 4.2: trailing commas by form.
   4.6: `&&` / `||` chains break before the operator.
 - Section 5: 5.1 (and the `{*}` / nested-path forms), 5.2 (block / grid,
-  items sorted), 5.3, 5.4 (Scripts/import_lint.py's layout: the run sorts as
+  items sorted), 5.3, 5.4 (Scripts/check.py imports' layout: the run sorts as
   one, lead comments travel). 5.1's module-collision exception as
-  import_lint's `module_exists`.
+  `module_exists` of `check.py imports`.
 - 6.2 / 6.7 / 11.1-11.4: alignment runs with keyword, name, type and `=`
   columns, `:` glued; named arguments and initializer fields align their
   values when broken; trailing comments in a run align.
@@ -1245,9 +1245,9 @@ Review items found while implementing (not resolved silently):
 - 2.3 / 2.4 read literally: in tabs mode a level is `--tab-size` tabs
   (default 1) and a tab counts as `--tab-size` columns, so with the
   default one level counts as 1 column for the width limit.
-- 5.4 blank-line barrier: off, as import_lint does (`Rules.
+- 5.4 blank-line barrier: off, as `check.py imports` does (`Rules.
   import_blank_barrier`); a comment that would be orphaned ends the run.
 - 11.4: one space past the longest line, as proposed; the house style used
   at least two, so many enum / field comment columns move.
-- The grid fills as many columns as fit (at most 8, import_lint's
+- The grid fills as many columns as fit (at most 8, `check.py imports`'s
   grid_rows), so 4.1's two-rows-of-three example would print as one row.

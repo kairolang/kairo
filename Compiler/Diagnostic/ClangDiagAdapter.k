@@ -25,6 +25,7 @@ import AST::Node::CanonicalNodes::{
     builtin_for_cxx,
     builtin_info,
 }
+import Config::ResourceLayout::ResourceLayout
 import Diagnostic::BufferedDiagSink::BufferedDiagSink
 import Diagnostic::ClangDiagLookup::clang_diag_number
 import Diagnostic::Code::{
@@ -57,6 +58,8 @@ import Native::ClangDiag::{
     clang_diag_function,
     clang_diag_mutable_copy,
     clang_diag_names_namespace,
+    clang_diag_not_asked,
+    clang_diag_off_by_default,
     clang_diag_returns_c_record,
     clang_names_record,
     clang_param_of_record,
@@ -98,6 +101,7 @@ pub struct ClangNote {
 pub class ClangDiagGroup {
     pub var on:    bool           = false
     pub var ours:  bool           = false ///< a Kairo diagnostic of one instance (take_instance_diag)
+    pub var stays: bool           = false ///< Diagnostic::stays_warning
     pub var code:  DiagCode       = DiagCode(Diag::CL(1, DiagSeverity::Error))
     pub var at:    SourceRange    = SourceRange::invalid()
     pub var msg:   string         = ""
@@ -246,8 +250,8 @@ pub class ClangDiagAdapter derives clang::DiagnosticConsumer {
     pub var reanchor: bool = false
     /// Show the re-anchored error's C++ instantiation chain (--diag-cxx-chain).
     pub var cxx_chain: bool = false
-    /// Directories whose `.k` files are the library's (builtin, std): a frame
-    /// there is never the anchor, the user's call into it is.
+    /// Directories whose files are the library's (ResourceLayout::library_dirs):
+    /// a frame in a `.k` there is never the anchor, the user's call into it is
     pub var lib_roots: [string]
 
     /// The group being collected: clang's primary and the notes after it,
@@ -363,6 +367,34 @@ pub class ClangDiagAdapter derives clang::DiagnosticConsumer {
             }
         }
 
+        // -Wall is about the C++ of the build, as it is where a C++ file includes
+        // a .k (KairoFileWarnings). And Kairo source follows no C++ standard: a
+        // construct newer than the one the C++ is compiled as is codegen's or
+        // the builtin library's spelling. A C++ header the file imports keeps
+        // both
+        if lvl == clang::DiagnosticsEngine::Warning
+            && kloc.is_valid()
+            && self._in_kairo_source(kloc) {
+            var group = ClangDiagAdapter::_warning_group(info)
+            if (group.starts_with("c++") && group.ends_with("-extensions"))
+                || clang_diag_not_asked(info) {
+                self._dropped = true
+                return
+            }
+        }
+
+        // A header of the library is not the build's C++ either. What clang
+        // shows by default stays: a deprecated destructor of the program's own
+        // class is reported where a template of the runtime runs it
+        if lvl == clang::DiagnosticsEngine::Warning
+            && kloc.is_valid()
+            && !self._in_kairo_source(kloc)
+            && clang_diag_off_by_default(info)
+            && self._in_library(kloc) {
+            self._dropped = true
+            return
+        }
+
         // `ffi "c"` returning a struct is C's own signature (C890W).
         if lvl == clang::DiagnosticsEngine::Warning
             && kloc.is_valid()
@@ -399,6 +431,13 @@ pub class ClangDiagAdapter derives clang::DiagnosticConsumer {
         var own  = take_instance_diag(&msg)
         if own != DiagID::Invalid {
             code = DiagCode(own)
+        } else if lvl == clang::DiagnosticsEngine::Warning
+            && kloc.is_valid()
+            && self._in_kairo_source(kloc)
+            && !self._user_kairo(kloc) {
+            // the library's own text, or a helper codegen wrote
+            self._dropped = true
+            return
         }
 
         // A float literal out of its type's range in Kairo source names the
@@ -431,20 +470,30 @@ pub class ClangDiagAdapter derives clang::DiagnosticConsumer {
             msg += "; a header changed on disk while it was being compiled, compile again once it stops changing"
         }
 
+        var unsafe *de = info.getDiags()
+        var stays = lvl == clang::DiagnosticsEngine::Warning
+            && de != &null
+            && de->getWarningsAsErrors()
         if kloc.is_valid() {
             self._g.reset()
-            self._g.on   = true
-            self._g.ours = own != DiagID::Invalid
-            self._g.code = code
-            self._g.at   = kloc
-            self._g.msg  = msg.copy()
+            self._g.on    = true
+            self._g.ours  = own != DiagID::Invalid
+            self._g.stays = stays
+            self._g.code  = code
+            self._g.at    = kloc
+            self._g.msg   = msg.copy()
             self._collect_ranges_and_fixits(info)
             self._note_cause(info, msg)
             // stays open for trailing notes; built in _flush_open
         } else {
             // loc-less (cc1 args, target setup, header-blamed): plain no-loc
             self._emit_held()
-            self.sink->report(code, msg.copy()).emit()
+            var b = self.sink->report(code, msg.copy())
+            if stays {
+                b.stay_warning()
+            }
+
+            b.emit()
         }
 
         self._last_fwded = true
@@ -1104,28 +1153,31 @@ pub class ClangDiagAdapter derives clang::DiagnosticConsumer {
     priv fn _map_code(self,
                       lvl:        clang::DiagnosticsEngine::Level,
                       const info: clang::Diagnostic) -> DiagCode {
-        var        sev = self._map_severity(lvl)
-        var unsafe *de = info.getDiags()
-
-        if de != &null {
-            var wopt = de->getDiagnosticIDs()->getWarningOptionForDiag(
-                info.getID(),
-            )
-
-            if !wopt.empty() {
-                var num = clang_diag_number(
-                    string(
-                        unsafe ((wopt.str().c_str() as unsafe *const u8) as *const u8),
-                    ),
-                )
-
-                if num != 0 {
-                    return DiagCode(Diag::C(num, sev))
-                }
-            }
+        var sev = self._map_severity(lvl)
+        var num = clang_diag_number(ClangDiagAdapter::_warning_group(info))
+        if num != 0 {
+            return DiagCode(Diag::C(num, sev))
         }
 
         return DiagCode(Diag::CL(1, sev))
+    }
+
+    /// The -W group of a diagnostic, without the -W; empty when it has none
+    priv static fn _warning_group(const info: clang::Diagnostic) -> string {
+        var unsafe *de = info.getDiags()
+        if de == &null {
+            return ""
+        }
+
+        var wopt = de->getDiagnosticIDs()->getWarningOptionForDiag(info.getID())
+
+        if wopt.empty() {
+            return ""
+        }
+
+        return string(
+            unsafe ((wopt.str().c_str() as unsafe *const u8) as *const u8),
+        )
     }
 
     /// The primary's highlighted ranges and its fix-its, into _g.
@@ -1311,7 +1363,8 @@ pub class ClangDiagAdapter derives clang::DiagnosticConsumer {
         var ai   = self._anchor()
         var skip = usize::MAX
         if ai != usize::MAX {
-            if !self._at_tu_anchor(self._g.at) {
+            var own = self._other_type_at()
+            if own == null && !self._at_tu_anchor(self._g.at) {
                 self._reanchor_group(ai)
                 return
             }
@@ -1323,6 +1376,17 @@ pub class ClangDiagAdapter derives clang::DiagnosticConsumer {
             self._g.at = self._g.notes[ai].at
             self._g.hl.clear()
             skip = ai
+            // This one says all of it in words. Clang's own beginning, the
+            // values it compared and the frames of the helpers add nothing
+            if own != null {
+                self._g.msg = self._g.msg[own..].copy()
+                skip        = usize::MAX
+                for var i = self._g.notes.size(); i > 0; --i {
+                    if i - 1 <= ai || !self._g.notes[i - 1].frame {
+                        self._g.notes.remove(i - 1)
+                    }
+                }
+            }
         }
 
         self._emit_held()
@@ -1358,6 +1422,10 @@ pub class ClangDiagAdapter derives clang::DiagnosticConsumer {
             self._g.at.start,
             self._g.msg.copy(),
         )
+
+        if self._g.stays {
+            b->stay_warning()
+        }
 
         b->first(self._g.at)
         for var i: usize = 0; i < self._g.hl.size(); ++i {
@@ -1432,9 +1500,31 @@ pub class ClangDiagAdapter derives clang::DiagnosticConsumer {
     /// reached by one call: the INNERMOST user frame, the call itself.
     priv fn _anchor(self) -> usize {
         var sev = self._g.code.severity()
-        if !self.reanchor
-            || (sev != DiagSeverity::Error && sev != DiagSeverity::Fatal)
-            || self._user_kairo(self._g.at) {
+        if !self.reanchor || (sev != DiagSeverity::Error && sev != DiagSeverity::Fatal) {
+            return usize::MAX
+        }
+
+        // The tokens of a helper can stand on free bytes of the user's file, so
+        // the place of this error, and of a frame inside a helper, says nothing
+        if self._other_type_at() != null {
+            var last   = usize::MAX
+            var helper = "'" + LowerTargets::reserved_prefix()
+            for var i: usize = 0; i < self._g.notes.size(); ++i {
+                if !self._g.notes[i].frame {
+                    continue
+                }
+
+                if self._g.notes[i].msg.find(helper) == null {
+                    break
+                }
+
+                last = i
+            }
+
+            return last
+        }
+
+        if self._user_kairo(self._g.at) {
             return usize::MAX
         }
 
@@ -1452,6 +1542,11 @@ pub class ClangDiagAdapter derives clang::DiagnosticConsumer {
         return found
     }
 
+    /// Where LowerTargets::other_type_text begins in the group's message
+    priv fn _other_type_at(self) -> usize? {
+        return self._g.msg.find(LowerTargets::other_type_text())
+    }
+
     /// `r` is in a `.k` file outside the library roots, and is not where a
     /// TU's helpers sit: their tokens have no Kairo bytes of their own and
     /// are anchored at byte 0 of the file (EmitSink::tu_anchor), so an error
@@ -1465,29 +1560,16 @@ pub class ClangDiagAdapter derives clang::DiagnosticConsumer {
         return self._user_file(r) && self.ksm->get_offset(r.start) == 0
     }
 
-    /// `r` is in a `.k` file outside the library roots.
+    /// `r` is in a `.k` file outside the library
     priv fn _user_file(self, r: SourceRange) -> bool {
-        if !r.is_valid() || !self._in_kairo_source(r) {
-            return false
-        }
+        return r.is_valid() && self._in_kairo_source(r) && !self._in_library(r)
+    }
 
-        var nm = self.ksm->get_filename(r)
-        for var i: usize = 0; i < self.lib_roots.size(); ++i {
-            var root = self.lib_roots[i].copy()
-            if root.is_empty() {
-                continue
-            }
-
-            if !root.ends_with("/") {
-                root += "/"
-            }
-
-            if nm.starts_with(root) {
-                return false
-            }
-        }
-
-        return true
+    priv fn _in_library(self, r: SourceRange) -> bool {
+        return ResourceLayout::is_under_any(
+            self.lib_roots,
+            self.ksm->get_filename(r),
+        )
     }
 
     /// One error at the Kairo frame `ai` for the open group: clang's

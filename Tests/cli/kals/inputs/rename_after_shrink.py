@@ -30,7 +30,8 @@ def ask(c, method, **more):
         return "refused (%s)" % r["__error__"]["message"]
     if method.endswith("prepareRename"):
         return str(r is not None)
-    return ", ".join("%s %d" % (os.path.basename(k), len(v)) for k, v in sorted((r or {"changes": {}})["changes"].items()))
+    return ", ".join("%s %d" % (os.path.basename(k), len(v)) 
+                     for k, v in sorted((r or {"changes": {}})["changes"].items(), key=lambda e: os.path.basename(e[0])))
 
 
 def show(c, when):

@@ -4,7 +4,7 @@
 
 // REQUIRES: host-linux, strace, shell
 // RUN: rm -rf %t && mkdir -p %t/d
-// RUN: python3 %S/../../../Scripts/sys_gen.py gen --out %t/sys
+// RUN: python3 %S/../../../Scripts/gen.py sys gen --out %t/sys
 // RUN: %kairo --sys-dir %t/sys %S/../lib_start_std_fds_run.k -o %t/exe
 // RUN: env SYS_TEST_DIR=%t/d strace -qq -e trace=fcntl,openat,open -o %t/all %t/exe >/dev/null
 // RUN: %FileCheck --check-prefix=ALL %s < %t/all

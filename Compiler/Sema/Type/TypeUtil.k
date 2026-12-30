@@ -27,6 +27,7 @@ import AST::Context::DeclContext::{
 }
 import AST::Context::SymbolTable::DeclName
 import AST::DeclFacts::{
+    decl_default_ctor,
     decl_extension_of,
     decl_fields,
     decl_generic_params,
@@ -597,6 +598,9 @@ pub class TypeUtil {
     pub var paths: *RecordPaths? = null
     /// Set by str_plain: no imported alias, only the type's own spelling.
     priv var _plain: bool = false
+    /// Set by addr_name on a function type: `fn(i32)`, as a field's own text
+    /// has it, not a diagnostic's `fn (i32)`
+    priv var _closed_fn: bool = false
 
     fn TypeUtil(self) { }
 
@@ -636,7 +640,7 @@ pub class TypeUtil {
         return self.is_builtin(t, BuiltinKind::Never)
     }
 
-    fn is_integer(self, t: *Type?) -> bool {
+    pub fn is_integer(self, t: *Type?) -> bool {
         var k = self.kind_of(t)
         if k == BuiltinKind::COUNT {
             return false
@@ -4229,46 +4233,9 @@ pub class TypeUtil {
         return rd
     }
 
-    /// The constructor of class or struct `d` callable with no arguments:
-    /// not an operator, not a transfer (`@copy`/`@move` build from another
-    /// value, not from none), every parameter but `self` defaulted.
+    /// decl_default_ctor of `d`
     fn default_ctor_of(self, d: *Decl) -> *Declarations::FunctionDecl? {
-        var nm = self.decl_name(d)
-        var ms = decl_methods(d)
-        for var i: usize = 0; i < ms.size(); ++i {
-            var *m = ms[i]
-            if is_null_addr(m) || m->is_operator || m->adt_role != Declarations::AdtRole::None {
-                continue
-            }
-
-            if m->transfer != Declarations::TransferKind::NotTransfer || self.decl_name(m) != nm {
-                continue
-            }
-
-            if self.takes_no_args(m) {
-                return m
-            }
-        }
-
-        return &null
-    }
-
-    /// `f` is callable with no arguments: every parameter but `self` is
-    /// defaulted or a pack, which takes none.
-    pub fn takes_no_args(self, f: *Declarations::FunctionDecl) -> bool {
-        for var j: usize = 0; j < f->params.size(); ++j {
-            var *p = f->params[j]
-            if p->is_self || p->is_pack {
-                continue
-            }
-
-            // A module lowered first has moved the default into its function.
-            if p->default_val == &null && p->default_thunk == &null && !p->has_default {
-                return false
-            }
-        }
-
-        return true
+        return decl_default_ctor(d, self.sc->ctx)
     }
 
     /// SC079E's message for a list literal of `count` elements that is the
@@ -4713,7 +4680,11 @@ pub class TypeUtil {
     /// spell it here, so they agree.
     pub fn addr_name(self, v: *Type?) -> string {
         var *p? = self.pointee(v)
-        return self.str_plain(if (p != &null) => (p) else => v)
+        var *n? = if (p != &null) => (p) else => v
+        self._closed_fn = n != &null && isa_and_present<Types::FunctionPointerType>(canon_unqual(n))
+        var s = self.str_plain(n)
+        self._closed_fn = false
+        return s
     }
 
     /// str() for a text that is compared, kept in a fact or written into
@@ -4915,7 +4886,9 @@ pub class TypeUtil {
                 var s      = self.str(inner)
                 if isa_and_present<Types::NullableType>(canon_unqual(inner))
                     || s.starts_with("fn (")
-                    || s.starts_with("unsafe fn (") {
+                    || s.starts_with("fn(")
+                    || s.starts_with("unsafe fn (")
+                    || s.starts_with("unsafe fn(") {
                     return "(" + s + ")?"
                 }
 
@@ -5120,7 +5093,8 @@ pub class TypeUtil {
                 var *f = cast<Types::FunctionPointerType>(t)
                 // A convention implies raw, so its type is written without
                 // `unsafe`: `fn (u64) @preserve_most -> u64`.
-                var s = if (f->is_raw && f->call_conv == 0) => ("unsafe fn (") else => "fn ("
+                var s: string = if (f->is_raw && f->call_conv == 0) => ("unsafe fn") else => "fn"
+                s += if (self._closed_fn) => ("(") else => " ("
                 if f->is_noexcept {
                     s = LangAttrs::at(
                         LangAttrs::unwind(),

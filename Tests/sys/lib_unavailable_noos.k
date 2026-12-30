@@ -11,7 +11,7 @@ fn main() -> i32 {
 // --- lit wiring -----------------------------------------------------------
 // REQUIRES: shell, sysroot-wasm32-wasi
 // RUN: rm -rf %t.sys
-// RUN: python3 %S/../../Scripts/sys_gen.py gen --out %t.sys
+// RUN: python3 %S/../../Scripts/gen.py sys gen --out %t.sys
 // RUN: { %kairo --type-check-only --sys-dir %t.sys --target wasm32-wasi %S/unavail_lib/use_env_set.k 2>&1 || true; } | %FileCheck --check-prefix=SET %s
 // RUN: { %kairo --type-check-only --sys-dir %t.sys --target i686-unknown-none-elf %S/unavail_lib/use_env_set.k 2>&1 || true; } | %FileCheck --check-prefix=SET %s
 // RUN: { %kairo --type-check-only --sys-dir %t.sys --target i686-unknown-none-code16 %S/unavail_lib/use_env_set.k 2>&1 || true; } | %FileCheck --check-prefix=SET %s

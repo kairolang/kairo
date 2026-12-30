@@ -47,6 +47,7 @@ import API::SysrootManifest::{
 import API::Text::LinkText
 import API::Toolchain::Toolchain
 import Native::Shims::kairo_version
+import Support::FileIO::Path::Path
 import Sysroot::Cache::{
     SysCache,
     SysLock,
@@ -137,7 +138,7 @@ pub class SysGen {
     pub var jobs:       usize  = 0     ///< -j: compiles in flight, 0 = SysRun::jobs()
     /// --libc-only (build): the libc stages alone, published as include/ +
     /// lib/ + SYSROOT.toml, for a target no runtimes table serves yet (the
-    /// root runtimes_recipe.py --headers derives its tables from).
+    /// root sysroot.py runtimes-recipe --headers derives its tables from)
     pub var libc_only: bool = false
 
     pub fn SysGen(self) = default
@@ -392,7 +393,7 @@ pub class SysGen {
             return out.refuse(f"{rpath}: {recipe.error}", "")
         }
 
-        var log = LinkFS::temp_dir("ksys-validate")
+        var log = Path::make_temp_dir("ksys-validate")
         if log.is_empty() {
             return out.fail(
                 "cannot create a temporary directory for validation",
@@ -1576,11 +1577,11 @@ pub class SysGen {
         var by = "ksys " + SysGen::tool_version()
         SysUtil::field(&f, "generated_by", SysUtil::json_str(by))
         if !LinkFS::write(
-            tmp.copy() + "/.kairo-sysroot.json",
+            f"{tmp}/{SysCache::record_name()}",
             SysUtil::json_object(f) + "\n",
         ) {
             LinkFS::remove_tree(tmp)
-            return out.fail(f"cannot write {tmp}/.kairo-sysroot.json", "")
+            return out.fail(f"cannot write {tmp}/{SysCache::record_name()}", "")
         }
 
         if dest.is_empty() && !LinkFS::write(tmp.copy() + "/.ok", "") {

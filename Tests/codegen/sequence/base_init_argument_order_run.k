@@ -7,7 +7,7 @@ import std::io::println
 var trace: string = ""
 
 fn say(k: i32) -> i32 {
-    trace.push_str(f"{k} ")
+    trace.push_string(f"{k} ")
     return k
 }
 

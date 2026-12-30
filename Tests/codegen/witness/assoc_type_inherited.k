@@ -66,7 +66,7 @@ fn main() -> i32 {
 // RUN: { %kairo %s --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
 // CXX-NOT: internal compiler error
 // CXX-DAG: typename::assoc_type_inherited::Container_witness<C, signed int>::Item
-// CXX-DAG: typename::assoc_type_inherited::Big_witness<B>::Node a = ::assoc_type_inherited::Big_witness<B>::first((& b));
+// CXX-DAG: typename::assoc_type_inherited::Big_witness<B>::Node a = ::assoc_type_inherited::Big_witness<B>::first((__builtin_addressof(b)));
 
 // REQUIRES: clang
 // RUN: rm -rf %t.d

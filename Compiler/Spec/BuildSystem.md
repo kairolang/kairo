@@ -213,3 +213,9 @@ c. In `sysroot/`, only the prebuilt sysroots of the host itself.
 
 
 BUILDSYS-36 The tool `ksys` builds the sysroot of every other target on first use (see KS-BLD-0005).
+
+BUILDSYS-37 The installer `Scripts/install-release` verifies the signature of `SHA256SUMS` when `minisign` is present. A release with no valid signature installs nothing, unless `KAIRO_VERSION` pins a release older than 0.3.5. Without `minisign`, the installer reports that the signature is not checked.
+
+BUILDSYS-38 The command `Scripts/uninstall-release` removes the trees that the installer made, the links into them, and the cache once no release is left in the prefix. It leaves every other file.
+
+BUILDSYS-39 A release build writes fixed names in place of the paths of the source trees, and packaging refuses a program that holds a path of the build machine.

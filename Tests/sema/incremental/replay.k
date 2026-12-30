@@ -2,7 +2,7 @@
 // check. `kairo --incr-replay=<script>` type-checks the entry once and then
 // applies the script's edits step by step in ONE process
 // (Compiler/Tooling/LiveCheck.k), printing each step's diagnostics.
-// Scripts/incr_replay_check.py is the oracle: after each step it runs a
+// Scripts/fuzz.py replay is the oracle: after each step it runs a
 // fresh `kairo --type-check-only` on the files as they then stand and
 // requires the same stderr, byte for byte, and the same --dump-interface.
 //
@@ -18,7 +18,7 @@
 // say so here.
 
 // RUN: rm -rf %t.d && mkdir -p %t.d/p && cp -r %S/inputs/plan %t.d/p/s
-// RUN: python3 %S/../../../Scripts/incr_replay_check.py --kairo %kairo_bin --root %t.d/p --entry s/main.k --flag=-I --flag=s --flag=--threads=2 --script %S/inputs/plan.replay --scratch %t.d/scratch | %FileCheck %s --implicit-check-not=DIFFERS
+// RUN: python3 %S/../../../Scripts/fuzz.py replay --kairo %kairo_bin --root %t.d/p --entry s/main.k --flag=-I --flag=s --flag=--threads=2 --script %S/inputs/plan.replay --scratch %t.d/scratch | %FileCheck %s --implicit-check-not=DIFFERS
 
 // CHECK: step 0 initial: full (the first check) {{.*}} ok
 // CHECK: step 1 body: full {{.*}} ok

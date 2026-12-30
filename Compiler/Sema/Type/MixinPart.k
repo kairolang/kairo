@@ -60,6 +60,7 @@ import Sema::Resolve::NameLookup::NameLookup
 import Sema::SemaContext::SemaContext
 import Sema::Type::Substitution::Substitution
 import Sema::Type::TypeUtil::TypeUtil
+import Support::NullAddr::is_null_addr
 import Support::Tuning::DERIVES_WALK_DEPTH_MAX
 
 /// `type_`, an instance of `base` whose argument `arg` names `whole`, a
@@ -167,7 +168,7 @@ pub class MixinParts {
         var *base? = NameLookup::representative(self._tu.pattern_of(r->decl))
         for var i: usize = 0; base != &null && i < r->args.size(); ++i {
             var named: [*Type]
-            self._classes_in(r->args[i], &named)
+            MixinParts::_classes_in(r->args[i], &named)
             for var k: usize = 0; k < named.size(); ++k {
                 if canon_unqual(named[k]) != canon_unqual(c)
                     && self._subst.derives_from(named[k], c) {
@@ -191,20 +192,45 @@ pub class MixinParts {
         return out
     }
 
+    /// Tells the registry (note_mixin) when an argument of a base of `n`
+    /// names a class, as in `class Q derives K<Q>`: a MixinPart's `whole`
+    /// comes from such a base, its own or one of a class it derives
+    pub static fn note_class(sc: *SemaContext, n: *ClassDecl) {
+        var named: [*Type]
+        for var i: usize = 0; i < n->derives_list.size(); ++i {
+            var *e = n->derives_list.get(i)
+            if is_null_addr(e) || is_null_addr(e->base) {
+                continue
+            }
+
+            var *r? = dyn_cast_if_present<RecordType>(
+                canon_unqual(e->base->canonical),
+            )
+
+            for var k: usize = 0; r != &null && k < r->args.size(); ++k {
+                MixinParts::_classes_in(r->args[k], &named)
+            }
+        }
+
+        if !named.is_empty() {
+            sc->instances->note_mixin()
+        }
+    }
+
     /// The class types `t` names, where a cast's source may name its target
     /// (GenericBodyUse's `mentions`): `Q`, `*Q`, `Q?`, `[Q; N]`, `N<Q>`.
-    priv fn _classes_in(self, t: *Type?, out: *[*Type]) {
+    priv static fn _classes_in(t: *Type?, out: *[*Type]) {
         var *c? = canon_unqual(t)
         if c == &null {
             return
         }
 
         if isa<PointerType>(c) {
-            self._classes_in(cast<PointerType>(unwrap!(c))->pointee, out)
+            MixinParts::_classes_in(cast<PointerType>(unwrap!(c))->pointee, out)
         } else if isa<NullableType>(c) {
-            self._classes_in(cast<NullableType>(unwrap!(c))->inner, out)
+            MixinParts::_classes_in(cast<NullableType>(unwrap!(c))->inner, out)
         } else if isa<FixedArrayType>(c) {
-            self._classes_in(cast<FixedArrayType>(unwrap!(c))->element, out)
+            MixinParts::_classes_in(cast<FixedArrayType>(unwrap!(c))->element, out)
         } else if isa<RecordType>(c) {
             var *r = cast<RecordType>(unwrap!(c))
             if isa_and_present<ClassDecl>(r->decl) {
@@ -212,7 +238,7 @@ pub class MixinParts {
             }
 
             for var i: usize = 0; i < r->args.size(); ++i {
-                self._classes_in(r->args[i], out)
+                MixinParts::_classes_in(r->args[i], out)
             }
         }
     }

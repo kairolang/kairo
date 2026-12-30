@@ -143,6 +143,20 @@ pub struct AgreeIdent {
     pub var n:    u32
 }
 
+/// Where the streams of one parse have punctuators, for TokenSink::separate:
+/// raw clang locations, widened to u64 as TokenSink::_used is
+pub class StreamPlaces {
+    pub var puncts:  llvm::DenseSet<u64>
+    pub var closers: llvm::DenseSet<u64> ///< of those, the ones that close a recorded call
+
+    pub fn StreamPlaces(self) { }
+
+    pub fn clear(self) {
+        self.puncts.clear()
+        self.closers.clear()
+    }
+}
+
 pub class TokenSink derives EmitSink {
     priv var _pp:     unsafe *clang::Preprocessor
     priv var _csm:    unsafe *clang::SourceManager
@@ -241,6 +255,8 @@ pub class TokenSink derives EmitSink {
     pub var agree_sites: [AgreeSite]
     pub var agree_alts:  [AgreeAlt]
     pub var agree_ids:   [AgreeIdent]
+    /// The tokens ask_place was told of, by index
+    pub var place_asks: [u32]
 
     fn TokenSink(self,
                  pp:     unsafe *clang::Preprocessor,
@@ -309,6 +325,12 @@ pub class TokenSink derives EmitSink {
     override fn agree_adl(self) {
         if self.agree_on && self.agree_sites.size() > 0 {
             self.agree_sites[self.agree_sites.size() - 1].adl = true
+        }
+    }
+
+    override fn ask_place(self) {
+        if self.agree_on && self._tokens.size() > 0 {
+            self.place_asks.push((self._tokens.size() - 1) as u32)
         }
     }
 
@@ -1466,6 +1488,10 @@ pub class TokenSink derives EmitSink {
     /// what a stream needs before clang reads it, for each of its drivers
     /// (KairoInject, IncludeEmitter). A stream with no literals needs none.
     fn finish(self) {
+        if self.agree_on {
+            self._lift_names()
+        }
+
         // The helpers implement no line of the file; at line 0 a debugger
         // steps through them instead of stopping on byte 0's line.
         if self._helpers {
@@ -1488,6 +1514,119 @@ pub class TokenSink derives EmitSink {
         )
 
         self.patch_pending(afid)
+    }
+
+    /// A name that lost its own bytes sits on whatever byte was free, which
+    /// can be one where the file spells the same name for another
+    /// declaration (two functions of one name, one of them made by a macro).
+    /// The Sema agreement walk takes a file location that spells a function's
+    /// name for the place the function is written, so such a token gets an
+    /// expansion on its byte instead
+    priv fn _lift_names(self) {
+        for var i: usize = 0; i < self._held_list.size(); ++i {
+            var h  = self._held_list[i]
+            var *t = self._tokens.get(h.tok)
+            if t->getKind() != clang::tok::identifier {
+                continue
+            }
+
+            var at = t->getLocation()
+            if !at.isValid()
+                || !at.isFileID()
+                || at.getRawEncoding() == self._loc(h.anchor).getRawEncoding() {
+                continue
+            }
+
+            var dec = self._csm->getDecomposedLoc(at)
+            var buf = self._csm->getBufferData(dec.first).substr(
+                dec.second as usize,
+            )
+
+            var name = t->getIdentifierInfo()->getName()
+            if !buf.starts_with(name) {
+                continue
+            }
+
+            if buf.size() > name.size() {
+                var c = buf[name.size()] as u8
+                if is_ident_start(c) || is_digit(c) {
+                    continue
+                }
+            }
+
+            self._own_place(h.tok, h.tok)
+        }
+    }
+
+    /// Moves a punctuator of this stream off a byte that a punctuator of an
+    /// earlier stream of the same parse has, when one of the two closes a
+    /// recorded call: each stream places its tokens in a file's bytes on its
+    /// own, and the Sema agreement walk finds a call's record by the location
+    /// of its closing token alone. The token's new location is an expansion on
+    /// the byte it had, so a caret and a line stay where they were. After
+    /// finish(), before the tokens are copied for clang
+    fn separate(self, at: *StreamPlaces) {
+        var closes: llvm::DenseSet<u64>
+        for var i: usize = 0; i < self.agree_sites.size(); ++i {
+            closes.insert(self.agree_sites[i].tok as u64)
+        }
+
+        for var i: usize = 0; i < self._tokens.size(); ++i {
+            var k = self._tokens.get(i)->getKind()
+            if clang::tok::getPunctuatorSpelling(k) == &null {
+                continue
+            }
+
+            var rec = closes.contains(i as u64)
+            var raw = self.token_raw_loc(i) as u64
+            var a   = i
+            if at->puncts.contains(raw) && (rec || at->closers.contains(raw)) {
+                // The halves of a pair clang checks (_checked_pair) go
+                // together, into one expansion
+                var b = i
+                if i > 0 && self._checked_pair(self._tokens.get(i - 1)->getKind(), k) {
+                    a = i - 1
+                } else if i + 1 < self._tokens.size()
+                    && self._checked_pair(k, self._tokens.get(i + 1)->getKind()) {
+                    b = i + 1
+                }
+
+                self._own_place(a, b)
+            }
+
+            for var j = a; j <= i; ++j {
+                at->puncts.insert(self.token_raw_loc(j) as u64)
+                if closes.contains(j as u64) {
+                    at->closers.insert(self.token_raw_loc(j) as u64)
+                }
+            }
+        }
+    }
+
+    /// Gives tokens [`a`, `b`], one or the two halves of a pair, one
+    /// expansion of their own on the bytes they have
+    priv fn _own_place(self, a: usize, b: usize) {
+        var *f  = self._tokens.get(a)
+        var *l  = self._tokens.get(b)
+        var len = f->getLength()
+        if a != b {
+            len += l->getLength()
+        }
+
+        var from = f->getLocation()
+        var loc = self._csm->createExpansionLoc(
+            from,
+            from,
+            l->getLocation(),
+            len,
+            true,
+        )
+
+        if a != b {
+            l->setLocation(loc.getLocWithOffset(f->getLength() as i32))
+        }
+
+        f->setLocation(loc)
     }
 
     /// Spelling loc in the arena, expansion range on the original Kairo bytes.

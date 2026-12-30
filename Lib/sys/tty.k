@@ -74,7 +74,7 @@ pub fn is_terminal(h: RawHandle) -> bool
 //@ on any => null
 pub fn size(h: RawHandle) -> Size?
 
-/// Makes console `h` obey escape sequences (colours, cursor moves). Only a
+/// Makes console `h` obey escape sequences (colors, cursor moves). Only a
 /// Windows console needs asking; everywhere else this does nothing, and
 /// the UEFI and BIOS consoles show no escape sequence.
 //@ posix, wasi, uefi, legacy: nop

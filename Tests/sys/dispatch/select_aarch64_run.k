@@ -14,7 +14,7 @@ fn main() -> i32 {
 // RUN: rm -rf %t.src %t.sys %t.exe
 // RUN: cp -r %S/../../../Lib/sys %t.src
 // RUN: cp %S/lib/disp.k %S/lib/disp_levels.k %t.src/
-// RUN: python3 %S/../../../Scripts/sys_gen.py --sys %t.src gen --out %t.sys
+// RUN: python3 %S/../../../Scripts/gen.py sys --sys %t.src gen --out %t.sys
 // RUN: %kairo --sys-dir %t.sys --target aarch64-linux-musl %s -o %t.exe
 // RUN: qemu-aarch64 %t.exe | %FileCheck %s
 // CHECK: variant 10

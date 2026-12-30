@@ -1,7 +1,7 @@
 // A discriminant may call an eval fn over literals: the call runs at compile
 // time, the C++ enum is written from the value, and the variants read back at
 // run time as the same numbers. `spelling_hash` is the FNV variant the lexer
-// hashes spellings with, so the expected values are what Scripts/eval_hash.py
+// hashes spellings with, so the expected values are what Scripts/gen.py eval-hash
 // prints for each spelling; `rt_hash` is its run-time twin and must agree.
 
 eval fn bit(n: u32) -> u32 {

@@ -47,6 +47,7 @@ import AST::Node::Declarations::{
     GenericParamDecl,
     PanicSetState,
     ParamDecl,
+    SlotType,
 }
 import AST::Node::Expressions
 import AST::Node::PrimaryExpressions::{
@@ -557,6 +558,7 @@ fn io_stmt_expr(ar: *ASTArchive, n: *Expressions::StmtExpr) {
         ar->sema_none<Expr>(n->tried, "StmtExpr::tried")
         // S (SequenceLowering).
         ar->sema_is(!n->outlives, "StmtExpr::outlives")
+        ar->sema_is(n->value_type == SlotType::Body, "StmtExpr::value_type")
         // S (UnitLowering, SequenceLowering).
         ar->sema_is(!n->unit_after, "StmtExpr::unit_after")
     }

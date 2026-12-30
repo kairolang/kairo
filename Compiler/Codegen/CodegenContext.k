@@ -75,6 +75,15 @@ pub class EmitOptions {
     /// nonnull_ptrs names. Optimized builds only: -O0 ignores the fact, and
     /// the text of a debug build stays as it was.
     pub var align_ptrs: bool = false
+    /// An instance that only another unit's bodies reach has its `extern
+    /// template` line here too (EmitPlan::_order_instances). The optimizer
+    /// compiles those bodies again to inline them, and the line keeps what
+    /// they call from being defined here. At -O0 no such body is emitted
+    /// here, and clang would read thousands of lines that nothing uses: a
+    /// unit lists what it names itself (EmitPlan::names) and what a body it
+    /// does emit reaches. Only lines and their asserts differ, both kinds
+    /// of unit declare the same types, witnesses and type ids
+    pub var lists_reached: bool = true
     /// --fp-model=strict: the rounding mode is an input of every float
     /// operation and its exception flags are a result, so no function is
     /// spelled const or pure (Speller::fn_attrs) or says it may run ahead.
@@ -107,6 +116,14 @@ pub class EmitOptions {
     pub var stack_budget: u64 = 0
     /// The triple the C++ is compiled for; "" before the driver resolved it.
     pub var target_triple: string = ""
+    /// The text is compiled as C++23 or later, by this compiler: a constexpr
+    /// function there may have a type that is not literal and need never be
+    /// constant. Off for a written header, whose reader is not known
+    pub var cxx23: bool = true
+    /// The text is a written header: the program that reads it may have the
+    /// library's objects in another image, a shared library
+    /// (Speller::header_copy)
+    pub var written: bool = false
     /// The C++ is compiled for the Microsoft C++ ABI (an `msvc`
     /// environment, with or without a version after it).
     pub var msvc: bool = false
@@ -239,6 +256,7 @@ pub class CodegenContext {
         if !is_null_addr(ctx->ci) {
             self.opts.warn_unproven_shift = ctx->ci->diag.wshift_count_unproven
             self.opts.target_triple = ctx->ci->target.effective_triple.copy()
+            self.opts.cxx23         = !ctx->ci->target.cxx_std.ends_with("20")
             self.opts.msvc          = ctx->ci->target.ms_abi()
             self.opts.c_float_regs = self.opts.msvc
                 && ctx->ci->target.resolved
@@ -251,6 +269,7 @@ pub class CodegenContext {
             self.opts.raw_calls_trap_unwind = ctx->ci->codegen.opt_level == 0
             self.opts.nonnull_ptrs          = ctx->ci->codegen.nonnull_ptrs()
             self.opts.align_ptrs            = ctx->ci->codegen.opt_level > 0
+            self.opts.lists_reached         = ctx->ci->codegen.opt_level > 0
             self.opts.strict_fp             = ctx->ci->codegen.fp_model == "strict"
             self.opts.user_purity           = ctx->ci->lang.infer_purity == 1
             self.opts.freestanding          = ctx->ci->lang.freestanding

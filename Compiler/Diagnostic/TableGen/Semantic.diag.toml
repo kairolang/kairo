@@ -1044,7 +1044,8 @@ group = "type-check"
 
     ## how to fix
 
-    add a type (`var x: i32;`) or an initializer (`var x = 0;`).
+    add a type (`var x: i32;`) or an initializer (`var x = 0;`). `= default` is the default of the
+    declared type, so it needs the type too: `var x: i32 = default`.
     """
 
 # SC047: retired in 0.3.3, the error for a variable initialized from a `void` expression; not reused.
@@ -11173,3 +11174,114 @@ group = "calls"
 
     [SC517.N]
     explain = "Points at the template that takes the argument better, and at the overload the call selects."
+
+[SC518]
+brief = "a field that '@packed' does not pack on this target"
+group = "attributes"
+
+    [SC518.W]
+    explain = """
+    # a field that '@packed' does not pack on this target
+
+    `@packed` lays the fields of a record out back to back. on Linux, FreeBSD, Windows (gnu),
+    WebAssembly and UEFI that does not reach a field whose type is itself a record: a struct, a
+    class, a nullable, an enum with payloads, a tuple, a `string`. such a field keeps the
+    alignment of its type there, so the record is larger than its fields. macOS and Windows
+    (msvc) pack it. a file or a network message read through the record is read at the wrong
+    offsets on the targets that do not. an array, a packed record, a struct of a C header and a
+    class of such structs with no constructor are packed on every target.
+
+    ```kairo
+    struct Inner { var a: u8 = 0; var b: u32 = 0 }
+    @packed struct Outer { var x: u8 = 0; var i: Inner = Inner {} }
+    // warning at 'i': 'Outer' is 12 bytes; packed, it would be 9
+    ```
+
+    a base class of a `@packed` class is packed by Windows (msvc) alone. everywhere else, macOS
+    included, the class is aligned as its base is, and the warning stands at the base.
+
+    reported once for each record, and for a generic record once for each instance.
+
+    ## how to fix
+
+    make the field an array of one, `[Inner; 1]`: an array is packed on every target. where the
+    fields of `Inner` are meant to be packed as well, put `@packed` on `Inner`; a packed record
+    is packed inside another one. in place of a base, hold an array field, `[Base; 1]`:
+    `@packed` on `Base` would pack the fields of `Base` as well. `-A SC518` turns the warning
+    off.
+    """
+
+[SC519]
+brief = "'= default' on a type with no default value"
+group = "initialization"
+
+    [SC519.E]
+    explain = """
+    # '= default' on a type with no default value
+
+    `var x: T = default` starts `x` from the default value of `T`, as `var x: T` does. the message says why this type has none: `bool` and a mask have no zero state, a safe pointer is never null, no variant of an enum with payloads is its default, a closed enum may have no variant of value 0, a record may have no usable default constructor, and a type parameter may have no bound that declares a constructor taking no arguments. a tuple or an array of such a type has none either.
+
+    without the word, a local of such a type may be assigned later, and a constructor may set such a field. `= default` asks for the value at the declaration, so neither makes it legal.
+
+    ```kairo
+    var n: i32 = default           // 0
+    var ok: bool = default         // error: 'bool' has no zero state
+    ok = true                      // does not help: the value was asked for above
+
+    var late: bool                 // fine: assigned before it is used
+    late = true
+    ```
+
+    ## how to fix
+
+    write the value, or leave `= default` out and assign the variable on every path before it is used.
+    """
+
+[SC520]
+brief = "a line that reads as the rest of the line above"
+group = "lint"
+
+    [SC520.W]
+    explain = """
+    # a line that reads as the rest of the line above
+
+    a newline ends a statement. `+`, `-`, `*`, `&` and `(` can open one, so a line that starts with one of them stands alone, and the line above ends without it. the program computes another value than the two lines show, so this is an error by default.
+
+    ```kairo
+    var sum = a
+        + b        // sum is a
+    ```
+
+    ## how to fix
+
+    put the operator at the end of the line above, or the whole expression in parentheses.
+
+    ```kairo
+    var sum = a +
+        b
+    ```
+
+    `-W SC520W` makes it a warning, `-A SC520W` allows it. after an empty line the statement is only unused (SC268).
+    """
+
+[SC521]
+brief = "a positional argument after a named one"
+group = "calls"
+
+    [SC521.W]
+    explain = """
+    # a positional argument after a named one
+
+    names claim their parameters first, wherever they are written, and the positional arguments fill the parameters left, in order. a positional argument after a named one is legal, but nothing at the argument says which parameter it goes to.
+
+    ```kairo
+    fn sub(a: i32, b: i32) -> i32 { return a - b }
+
+    sub(b: 1, 3)        // warning: a = 3, b = 1
+    sub(3, b: 1)        // the same call
+    ```
+
+    ## how to fix
+
+    write the positional arguments first. every parameter gets the argument it had; the arguments are evaluated in their new order.
+    """

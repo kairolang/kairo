@@ -1,24 +1,22 @@
-#!/usr/bin/env python3
 """Pack sysroot roots for the ci-deps releases that CI unpacks.
 
-    pack_sysroots.py --from DIR --out DIR --lit NAME root...    one archive of every root
-                                                                 (Scripts/ci/lit_sysroots.py)
-    pack_sysroots.py --from DIR --out DIR root...               sysroot-<root>-llvm<major>.tar.zst
+    ci.py pack-sysroots --from DIR --out DIR --lit NAME root...    one archive of every root
+                                                                 (ci.py lit-sysroots)
+    ci.py pack-sysroots --from DIR --out DIR root...               sysroot-<root>-llvm<major>.tar.zst
                                                                  each (ci-target.yml's sysroot input)
-    pack_sysroots.py --share DIR --out DIR                      kairo-share-llvm<major>.tar.zst: the
+    ci.py pack-sysroots --share DIR --out DIR                      kairo-share-llvm<major>.tar.zst: the
                                                                  share/kairo/{runtimes,sdk-overlays,sysroot}
                                                                  a release carries, staged from the ksys
-                                                                 input tree DIR (package_release.stage_share_tree)
+                                                                 input tree DIR (package.stage_share_tree)
 
-Every root must record the LLVM major Lib/llvm-runtimes pins (package_release.check_roots_version):
+Every root must record the LLVM major Lib/llvm-runtimes pins (package.check_roots_version):
 a root from another LLVM links with the compiler under test and is refused by it. Each root is
-staged the way a release copies it (package_release.copy_root: links made relative or dropped,
+staged the way a release copies it (package.copy_root: links made relative or dropped,
 ld scripts naming host paths rewritten), then archived as regular files and directories only,
 symlinks resolved to files and no hard links, so a Windows runner unpacks them like a Linux one.
 Paths start at <root>/. Writes SHA256SUMS beside the archives.
 """
 import argparse
-import hashlib
 import io
 import os
 import subprocess
@@ -27,9 +25,9 @@ import tarfile
 import tempfile
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-import package_release  # noqa: E402
-import cross_llvm  # noqa: E402
+from common import sha256
+from llvm import cross
+from release import package
 
 
 def add_root(tar: tarfile.TarFile, base: Path, name: str) -> int:
@@ -79,7 +77,7 @@ def pack(out: Path, base: Path, names: list[str]) -> None:
     # staged beside the output: copy_root hard-links, so the staging costs no copy on one disk
     with tempfile.TemporaryDirectory(dir=out.parent, prefix=".stage-") as tmp:
         for n in names:
-            package_release.copy_root(base / n, Path(tmp) / n)
+            package.copy_root(base / n, Path(tmp) / n)
         archive(out, Path(tmp), names)
 
 
@@ -89,8 +87,8 @@ SHARE_DIRS = ["runtimes", "sdk-overlays", "sysroot"]
 def pack_share(out: Path, share: Path) -> None:
     with tempfile.TemporaryDirectory(dir=out.parent, prefix=".stage-") as tmp:
         dst = Path(tmp)
-        package_release.stage_share_tree(dst, share)
-        package_release.check_banned(dst)
+        package.stage_share_tree(dst, share)
+        package.check_banned(dst)
         archive(out, dst / "share" / "kairo", SHARE_DIRS)
 
 
@@ -104,7 +102,7 @@ def main() -> None:
     a = ap.parse_args()
     out = Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
-    major = cross_llvm.src_llvm_version(package_release.ROOT / "Lib" / "llvm-runtimes").split(".")[0]
+    major = cross.src_llvm_version(package.ROOT / "Lib" / "llvm-runtimes").split(".")[0]
     made = []
     if a.share:
         made.append(out / f"kairo-share-llvm{major}.tar.zst")
@@ -113,7 +111,7 @@ def main() -> None:
         if not a.src or not a.roots:
             ap.error("--from and at least one root are needed without --share")
         src = Path(a.src).resolve()
-        package_release.check_roots_version(src, a.roots)
+        package.check_roots_version(src, a.roots)
         if a.lit:
             made.append(out / f"{a.lit}.tar.zst")
             pack(made[-1], src, a.roots)
@@ -123,8 +121,4 @@ def main() -> None:
                 pack(made[-1], src, [n])
     with open(out / "SHA256SUMS", "a") as sums:
         for m in made:
-            sums.write(f"{hashlib.sha256(m.read_bytes()).hexdigest()}  {m.name}\n")
-
-
-if __name__ == "__main__":
-    main()
+            sums.write(f"{sha256(m)}  {m.name}\n")

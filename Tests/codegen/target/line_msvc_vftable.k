@@ -13,6 +13,6 @@ fn main() -> i32 {
 // --- lit wiring -----------------------------------------------------------
 // REQUIRES: shell, sysroot-x86_64-windows-msvc
 // RUN: rm -rf %t.sys %t.obj
-// RUN: python3 %S/../../../Scripts/sys_gen.py gen --out %t.sys
+// RUN: python3 %S/../../../Scripts/gen.py sys gen --out %t.sys
 // RUN: %kairo --target=x86_64-windows-msvc --sys-dir %t.sys -c %s -o %t.obj
 // RUN: test -s %t.obj

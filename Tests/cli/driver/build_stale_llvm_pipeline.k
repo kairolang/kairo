@@ -17,7 +17,7 @@
 // CHECK-NEXT: flag use: ready=True
 // CHECK-NEXT: warning: the cross LLVM
 // CHECK-NEXT: pipeline: rebuilding x86_64-linux-musl's LLVM with
-// CHECK-NEXT: rebuild: cross_llvm.py x86_64-linux-musl
+// CHECK-NEXT: rebuild: llvm.py cross x86_64-linux-musl
 // CHECK-NEXT: flag rebuild: ready=True
 // CHECK-NEXT: warning: the cross LLVM
 // CHECK-NEXT: asked: rebuild LLVM for x86_64-linux-musl, or link with the built one? [r/L]
@@ -25,13 +25,13 @@
 // CHECK-NEXT: warning: the cross LLVM
 // CHECK-NEXT: asked: rebuild LLVM
 // CHECK-NEXT: pipeline: rebuilding
-// CHECK-NEXT: rebuild: cross_llvm.py
+// CHECK-NEXT: rebuild: llvm.py cross
 // CHECK-NEXT: r: ready=True
 // CHECK-NEXT: warning: the cross LLVM
 // CHECK-NEXT: pipeline: rebuilding
-// CHECK-NEXT: rebuild: cross_llvm.py
+// CHECK-NEXT: rebuild: llvm.py cross
 // CHECK-NEXT: no terminal: ready=True
 // CHECK-NEXT: pipeline: rebuilding
-// CHECK-NEXT: rebuild: cross_llvm.py
+// CHECK-NEXT: rebuild: llvm.py cross
 // CHECK-NEXT: not built: ready=True
 // CHECK-NOT: NOT ASKED

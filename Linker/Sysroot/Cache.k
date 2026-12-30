@@ -118,6 +118,11 @@ pub class SysCache {
         return "1"
     }
 
+    /// The file ksys writes into every root it builds
+    pub static fn record_name() -> string {
+        return ".kairo-sysroot.json"
+    }
+
     /// With caches off, cache_root() is "" so only a directory
     /// $KAIRO_SYSROOT_CACHE names outright is a root: no sysroot is read
     /// from or built into the toolchain cache.
@@ -172,8 +177,10 @@ pub class SysCache {
     /// lookup(), but an entry published under another share tree than
     /// `share_dir` is a miss: the share's registry.toml names the hash of
     /// every input, so a rebuilt share changes the key the entry was built
-    /// for. "" for `share_dir` skips the check (SDK-staged and hand-made
-    /// entries have no share), as does an entry with no stamp.
+    /// for. "" for `share_dir` skips the check (SDK-staged entries have no
+    /// share). Without a stamp an entry made by hand is served, wherever its
+    /// root comes from, and a root that ksys built into this cache is a miss:
+    /// 0.3.3 and older wrote none, for their own libc and LLVM
     pub fn lookup_current(self, const name: string, const share_dir: string) -> string {
         var dir = self.lookup(name)
         if dir.is_empty() || share_dir.is_empty() {
@@ -181,8 +188,14 @@ pub class SysCache {
         }
 
         var stamp = ""
-        if LinkFS::read(f"{self.root}/by-name-share/{name}", &stamp)
-            && LinkText::trim(stamp) != SysCache::_share_id(share_dir) {
+        if LinkFS::read(f"{self.root}/by-name-share/{name}", &stamp) {
+            if LinkText::trim(stamp) != SysCache::_share_id(share_dir) {
+                return ""
+            }
+        } else if LinkFS::is_file(f"{dir}/{SysCache::record_name()}")
+            && LinkFS::real(LinkFS::parent(dir)) == LinkFS::real(
+                f"{self.root}/sysroots",
+            ) {
             return ""
         }
 

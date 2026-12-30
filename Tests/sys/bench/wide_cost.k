@@ -5,7 +5,7 @@
 
 // REQUIRES: shell, host-linux, host-x86_64, perf, run-x86_64-linux-musl
 // RUN: rm -rf %t && mkdir -p %t
-// RUN: python3 %S/../../../Scripts/sys_gen.py gen --out %t/sys
+// RUN: python3 %S/../../../Scripts/gen.py sys gen --out %t/sys
 // RUN: %kairo --sys-dir %t/sys -O2 %S/../dispatch/lib/wide_prog.k -o %t/wide
 // RUN: python3 %S/wide_cost.py %t/wide ascii=224 mixed=1768 cjk=3382 | %FileCheck %s
 // CHECK: ascii: within 224{{$}}

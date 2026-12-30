@@ -93,6 +93,7 @@ pub class LibraryRoot {
 pub const BUILTIN_ROOT: usize = 0
 pub const STD_ROOT:     usize = 1
 pub const OS_ROOT:      usize = 2
+pub const SYS_ROOT:     usize = 3
 
 fn _library_root(const name:     string,
                  const spelling: string,

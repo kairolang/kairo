@@ -19,7 +19,7 @@ fn main() -> i32 {
 //
 // RUN: rm -rf %t && mkdir -p %t && sed -e '/var q = const a/d' %s > %t/m.k
 // RUN: { %kairo %t/m.k --syntax-only 2>&1 || true; } > %t/diag.txt
-// RUN: python3 %S/../../../Scripts/apply_fixits.py --from %t/diag.txt 2>&1 | %FileCheck %s --check-prefix=APPLIED
+// RUN: python3 %S/../../../Scripts/check.py fixits --from %t/diag.txt 2>&1 | %FileCheck %s --check-prefix=APPLIED
 // RUN: grep -c "unsafe const &a" %t/m.k
 // RUN: %kairo %t/m.k -w -o %t/m.exe --cache-dir %t/c
 // RUN: %t/m.exe

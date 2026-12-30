@@ -590,7 +590,7 @@ inline const char *llvm_version_string() noexcept { return LLVM_VERSION_STRING; 
 extern "C" const char *kairo_version_cstr() noexcept;
 inline const char *version_string() noexcept { return kairo_version_cstr(); }
 /// The LLVM fork revision the runtimes come from (build.py
-/// runtimes_revision(), the same string Scripts/package_release.py writes to
+/// runtimes_revision(), the same string Scripts/release/package.py writes to
 /// share/kairo/runtimes/REVISION). ksys refuses a share tree whose REVISION
 /// differs: its runtimes would not match this compiler's headers and ABI.
 extern "C" const char *kairo_runtimes_revision_cstr() noexcept;

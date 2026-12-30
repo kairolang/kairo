@@ -4,7 +4,7 @@
 
 // REQUIRES: host-linux, host-x86_64, strace
 // RUN: rm -rf %t && mkdir -p %t
-// RUN: python3 %S/../../../Scripts/sys_gen.py gen --out %t/sys
+// RUN: python3 %S/../../../Scripts/gen.py sys gen --out %t/sys
 // RUN: %kairo --sys-dir %t/sys -O2 %S/hot.k -o %t/hot
 // RUN: python3 %S/run.py --check-calls --exe %t/hot | %FileCheck %s
 // CHECK: read: sys 1 (read 1) os 1 (read 1){{$}}

@@ -11,7 +11,7 @@
 ///   which is all a link reads. A stub cannot run a program: its entry
 ///   point (entry_source) prints that it is a link-only stand-in and exits
 ///   127, so running the stub ld.so, or a program whose interpreter it is,
-///   fails with that message. Scripts/glibc_stubs.py is the reference for
+///   fails with that message. Scripts/sysroot/glibc_stubs.py is the reference for
 ///   the link-visible contents and FORMAT.md the input contract (abilist,
 ///   .compat, libs.toml).
 ///
@@ -24,16 +24,16 @@
 ///   release for any arch from four inputs, the design after Zig's
 ///   src/libs/glibc.zig (no code copied):
 ///     glibc/abilists  every release's abilists merged, each entry with the
-///                     releases that export it (Scripts/glibc_abilists.py);
+///                     releases that export it (Scripts/sysroot.py glibc-abilists);
 ///                     the stubs are the target release's projection;
 ///     glibc/headers   the newest release's install-headers for every arch,
 ///                     deduplicated: generic/ + <arch>/ (into include/ and
 ///                     include/<multiarch>/) minus [omit]; features.h gets
-///                     the target's __GLIBC_MINOR__ (Scripts/glibc_headers.py);
+///                     the target's __GLIBC_MINOR__ (Scripts/sysroot.py glibc-headers);
 ///     glibc/src, glibc/crt  the crt objects and libc_nonshared.a, compiled
 ///                     from glibc's own sources with the compiles glibc's
 ///                     make ran, per era (2.32, 2.33, 2.34+) and arch
-///                     (Scripts/glibc_crt_recipe.py).
+///                     (Scripts/sysroot.py glibc-crt).
 ///
 ///   Part of the Kairo Project, under the Apache License v2.0 with the
 ///   Kairo Runtime Library Exception.
@@ -772,7 +772,7 @@ pub class GlibcProvider derives SysrootProvider {
         return true
     }
 
-    /// One release of a merged abilist (glibc_abilists.py project): the
+    /// One release of a merged abilist (sysroot.py glibc-abilists project): the
     /// entries whose releases hold `v`, @ / @@ by the newest-is-default
     /// rule unless a .compat row active at `v` says compat, the absolute
     /// version-name symbol of every node defined by `v`; `nodes` gets

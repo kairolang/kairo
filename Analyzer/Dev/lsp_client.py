@@ -7,8 +7,11 @@ import json, os, queue, subprocess, threading, time
 
 class Client:
     def __init__(self, exe, root, trace=False, env=None):
+        env = dict(env or {})
+        if "TMPDIR" in env:  # Windows reads TMP and TEMP, never TMPDIR
+            env.update(TMP=env["TMPDIR"], TEMP=env["TMPDIR"])
         self.p = subprocess.Popen([exe], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                                  env=dict(os.environ, **(env or {})))
+                                  env=dict(os.environ, **env))
         self.root, self.trace, self.id = root, trace, 0
         self.q, self.notes, self.pending = queue.Queue(), [], {}
         threading.Thread(target=self._read, daemon=True).start()

@@ -37,7 +37,7 @@ fn main() -> i32 {
 // CXX: template<> struct Graph_witness< ::associated_type::Road> {
 // CXX-NEXT: using Node = [[CXX_I64]];
 // CXX-NEXT: static Node first(const::associated_type::Road * self) noexcept {
-// CXX: typename::associated_type::Graph_witness<G>::Node n = ::associated_type::Graph_witness<G>::first((& g));
+// CXX: typename::associated_type::Graph_witness<G>::Node n = ::associated_type::Graph_witness<G>::first((__builtin_addressof(g)));
 
 // REQUIRES: clang
 // RUN: rm -rf %t.d

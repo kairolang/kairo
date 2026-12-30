@@ -9,7 +9,7 @@ fn main() -> i32 {
 // --- lit wiring -----------------------------------------------------------
 // REQUIRES: shell, sysroot-wasm32-wasip2, wasm-component-ld, wasmtime
 // RUN: rm -rf %t.sys %t.dir %t.wasm && mkdir %t.dir
-// RUN: python3 %S/../../Scripts/sys_gen.py gen --out %t.sys
+// RUN: python3 %S/../../Scripts/gen.py sys gen --out %t.sys
 // RUN: env KAIRO_WASM_COMPONENT_LD=%wasm_component_ld %kairo --sys-dir %t.sys --target wasm32-wasip2 %S/wasi_fs_tty_run.k -o %t.wasm
 // RUN: %wasmtime run --dir %t.dir::/data %t.wasm < /dev/null | %FileCheck %s
 // CHECK: wasi tty ok

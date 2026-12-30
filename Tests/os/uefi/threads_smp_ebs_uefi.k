@@ -11,7 +11,7 @@
 // --- lit wiring -----------------------------------------------------------
 // REQUIRES: sysroot-x86_64-uefi, uefi-run-x86_64, shell
 // RUN: rm -rf %t.sys %t.efi
-// RUN: python3 %S/../../../Scripts/sys_gen.py gen --out %t.sys
+// RUN: python3 %S/../../../Scripts/gen.py sys gen --out %t.sys
 // RUN: %kairo --sys-dir %t.sys %S/../legacy/inputs/threads_smp_program.k %S/../legacy/inputs/threads_smp.c -DEBS --target=x86_64-unknown-uefi -o %t.efi
 // RUN: %uefi_run x86_64 %t.efi '--qemu=-smp 2' --until "smp: done" --timeout 90 | %FileCheck %s --check-prefix=C2
 // RUN: %uefi_run x86_64 %t.efi '--qemu=-smp 4' --until "smp: done" --timeout 90 | %FileCheck %s --check-prefix=C4

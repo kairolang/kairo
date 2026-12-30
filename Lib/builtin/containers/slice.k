@@ -1400,7 +1400,7 @@ priv eval fn <T> sort_shift_by_element() -> bool {
 /// or less, and for trivially copyable ones of up to eight words, which
 /// move as one or two vector registers. While it shifts, the element being
 /// inserted is outside the range and one slot holds a copy of its
-/// neighbour, so the wider form is kept to elements with nothing to
+/// neighbor, so the wider form is kept to elements with nothing to
 /// destroy.
 priv eval fn <T> sort_insert_by_shift() -> bool {
     return __builtin_is_trivially_relocatable<T>()

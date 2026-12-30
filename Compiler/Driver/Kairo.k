@@ -238,6 +238,10 @@ pub fn main(argc: i32, argv: unsafe *(unsafe *c_char)) -> i32 {
         return unwrap!(ci)->run_init()
     }
 
+    if unwrap!(ci)->wants_emit_project() {
+        return unwrap!(ci)->run_emit_project()
+    }
+
     // --incr-replay: the entry is checked by a live session of its own
     // (Tooling/IncrReplay.k), which makes its instances from the command
     // line; this one only parsed the flags.

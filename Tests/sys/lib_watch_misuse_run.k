@@ -44,11 +44,11 @@ fn main() -> i32 {
 }
 
 // RUN: rm -rf %t && mkdir -p %t
-// RUN: python3 %S/../../Scripts/sys_gen.py gen --out %t/sys
+// RUN: python3 %S/../../Scripts/gen.py sys gen --out %t/sys
 // RUN: %kairo --sys-dir %t/sys %s -o %t/misuse.exe
 // RUN: env WATCH_MISUSE=drop not --crash %t/misuse.exe 2>&1 | %FileCheck --check-prefix=DROP %s
 // RUN: env WATCH_MISUSE=take not --crash %t/misuse.exe 2>&1 | %FileCheck --check-prefix=TAKE %s
-// REQUIRES: shell, host-linux
+// REQUIRES: shell, host-linux || host-darwin
 
 // DROP: sys::watch: a Watcher dropped while it is open or closing
 // TAKE: sys::watch: take of a completion that is not the watcher's

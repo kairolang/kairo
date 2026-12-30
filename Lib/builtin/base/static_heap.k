@@ -29,8 +29,8 @@
 ///     bit scans.
 ///
 ///     Invariants the functions below keep:
-///       - no two neighbouring blocks are both free (a freed block joins
-///         its free neighbours before it is listed);
+///       - no two neighboring blocks are both free (a freed block joins
+///         its free neighbors before it is listed);
 ///       - a block's size, added to its payload address, is the next
 ///         header, and that header's back link is the block;
 ///       - a free block is on the list of its size class, and a class's bit
@@ -179,7 +179,7 @@ priv fn list_insert(b: unsafe *Block) {
     }
 }
 
-/// Takes a free block off its list. Traps when a neighbour on the list does
+/// Takes a free block off its list. Traps when a neighbor on the list does
 /// not link back to it: something wrote to the block after it was freed.
 priv fn list_remove(b: unsafe *Block) {
     unsafe {
@@ -470,7 +470,7 @@ priv fn audit() -> (bool, usize) {
 /// The heap of a program with no operating system: a general-purpose
 /// allocator over a static buffer and any memory the program adds.
 ///
-/// Blocks are freed in any order and a freed block joins its free neighbours
+/// Blocks are freed in any order and a freed block joins its free neighbors
 /// at once, so the space is reused. `alloc`, `free` and `resize` take a
 /// bounded number of steps whatever the heap holds.
 ///
@@ -505,7 +505,7 @@ pub class StaticHeap impl FullAllocator {
     /// Returns `size` bytes aligned to `align`, or `&null` when no free block
     /// holds them and the grow hook gives no region that does.
     ///
-    /// Any power-of-two `align` is honoured. A request of more than two
+    /// Any power-of-two `align` is honored. A request of more than two
     /// words of alignment needs a free block of about `size + align` bytes,
     /// and what it skips to reach an aligned address stays free.
     ///
@@ -696,7 +696,7 @@ pub class StaticHeap impl FullAllocator {
     }
 
     /// Returns whether the heap's bookkeeping is consistent: every block
-    /// links to its neighbours, no two free blocks touch, and the free lists
+    /// links to its neighbors, no two free blocks touch, and the free lists
     /// hold exactly the free blocks. With `live_blocks() == 0` it follows
     /// that every region is one free block.
     ///

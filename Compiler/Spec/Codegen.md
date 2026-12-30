@@ -167,6 +167,8 @@ CGEN-22 The words of CGEN-20 are part of the key of the stored objects.
 
 CGEN-23 With no C library or os layer in the link, the code generated for a Kairo translation unit forms no library call of its own. A loop or a copy is then not turned into a call to a function that the link does not hold.
 
+CGEN-90 The LLVM IR and the object that a `.k` file makes name `kairo` and its release as the compiler. A C or C++ file keeps the line of clang.
+
 ### 3.3 Size of a zero-sized type
 
 CGEN-24 The size of a zero-sized type is the answer of Kairo, 0, and never the `sizeof` of the backend.

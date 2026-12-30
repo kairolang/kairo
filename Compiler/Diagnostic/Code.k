@@ -184,7 +184,7 @@ pub fn diag_from_bare_code(const text: string) -> [DiagID] {
 /// digits, Kairo's three, and a diagnostic prints at least three.
 /// Matching the text alone missed every Clang code below 1000 as
 /// printed. So the number's padding is dropped and each table width
-/// is tried; gen_diag.py rejects two codes that share category,
+/// is tried; gen.py diag rejects two codes that share category,
 /// number and severity, so at most one of them is registered.
 pub fn diag_from_code(const text: string) -> DiagID {
     var id = diag_from_string(text.copy())

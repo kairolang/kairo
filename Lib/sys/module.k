@@ -10,7 +10,7 @@
 ///   (`import sys::fs`), so it pays for no other.
 ///
 ///   The files here are the generator's input: a function is a signature
-///   under `//@` lines that name its os call per target. Scripts/sys_gen.py
+///   under `//@` lines that name its os call per target. Scripts/gen.py sys
 ///   writes the tree the compiler builds.
 ///
 ///   Part of the Kairo Project, under the Apache License v2.0 with the

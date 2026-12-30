@@ -68,6 +68,8 @@ d. The objects of the Kairo library, when it is linked (see KS-TLC-0002 1.0-w01 
 
 LINK-11 The objects of the Kairo library are lazy members, which the link takes only when something needs them.
 
+LINK-131 A link takes one copy of each runtime file. Where the run compiles the runtime for its own objects and a cached Kairo library holds it too, the copy that the run compiled takes the place of the copy of the library.
+
 LINK-12 An object that two inputs share is linked once.
 
 LINK-13 The list holds what the run emitted and never the contents of a directory.
@@ -115,7 +117,7 @@ LINK-26 The flag `--no-icf` turns the folding off. At `-O0` the folding is off b
 
 LINK-27 An optimized build also drops unreferenced sections.
 
-LINK-28 The flag `-fgc-sections` is on by default at `-O1`, `-O2`, `-O3`, `-Os` and `-Oz`, and off at `-O0` and `-Og`.
+LINK-28 The flag `-fgc-sections` is on by default at `-O1`, `-O2`, `-O3`, `-Os` and `-Oz`, and off at `-O0` and `-Og`. In a link of LINK-129 it is on at every level.
 
 LINK-29 The flag `-fno-gc-sections` turns the drop of unreferenced sections off.
 
@@ -248,6 +250,10 @@ LINK-62 The compiler refuses a link of an object that sets the global allocator 
 
 LINK-63 The error names the object to rebuild (see KS-TLC-0002 1.0-w01 3.1.3).
 
+LINK-133 Kairo objects and libraries of an earlier release do not link with those of this release (`L008E`). The link compares only the files that it takes. `kld` run by hand makes the same check.
+
+LINK-134 With an `@handler(oom)`, the link rejects Kairo code compiled without `__KAIRO_OOM_HANDLER_SET__` that can run into undefined code after a retry.
+
 LINK-64 An object that carries no such record, such as a C or C++ object, is not compared.
 
 The link also compares the ABI numbers of its shared libraries.
@@ -261,6 +267,10 @@ LINK-125 A library whose ABI number differs is an `L008E` error.
 The same error holds for a library of Kairo code with no number beside an object that has one, and for the reverse.
 
 LINK-126 A library that exports only C functions is not compared.
+
+LINK-135 DLLs are not compared.
+
+LINK-132 A dynamic glibc or BSD link binds its symbols at load (`-z now`), and `-z lazy` turns this off. A program whose library lacks a symbol fails at start. A `@preserve_*` function keeps its registers on the first call into a shared library.
 
 LINK-127 The comparison covers the Executable and Linkable Format and Mach-O, and not the Portable Executable.
 
@@ -484,10 +494,22 @@ a. An `--entry` names another symbol.
 
 b. The flag `--no-oslib` is given.
 
-c. The code is 16-bit code, without `--image=flat`.
+c. The code is 16-bit code, without `--image=flat` and without the layout of LINK-129.
 
 
 The 16-bit code reaches its statics with 16-bit addresses, and a boot sector has no room for the start code.
+
+LINK-129 The link of a 16-bit x86 program with the builtin library takes the layout of `--image=flat` when the command line names no layout. Its output is an executable of the Executable and Linkable Format.
+
+LINK-130 Each of these on the command line names a layout:
+
+a. The flag `--image`.
+
+b. A linker script.
+
+c. A linker word that places a section or picks the format of the output.
+
+d. The flag `--pkg-config`, whose words can be such words.
 
 ##### 3.5.3.2 Thread-local storage of the main thread
 
@@ -497,7 +519,7 @@ The template consists of `.tdata` and `.tbss`. An image has no program headers f
 
 LINK-109 On such a target the link also reserves the block of the main thread in zero-initialized memory.
 
-LINK-110 The block lies in the `.bss` of the image under `--image`, and after `.bss` otherwise.
+LINK-110 The block lies in the `.bss` of the image under `--image` and in a link of LINK-129, and after `.bss` otherwise.
 
 LINK-111 The block holds the copy of the template and what the thread register points at, on every layout of the target.
 

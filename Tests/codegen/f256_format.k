@@ -3,7 +3,7 @@
 // other float. `{}` is the shortest text that reads back to the same value
 // (at most 73 / 149 digits); a precision is C's (`e`: digits after the point,
 // `g`: significant digits), every digit exact and the last rounded to even.
-// The expected text comes from an exact oracle (Scripts/softfloat_oracle/
+// The expected text comes from an exact oracle (Scripts/gen/softfloat_oracle/
 // textor.py); width, fill, alignment, sign and `{x=}` go through the same
 // number_ path as f64.
 

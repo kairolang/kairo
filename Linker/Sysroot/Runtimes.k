@@ -5,8 +5,8 @@
 ///   from the share tree's runtimes source with NO CMake or ninja: one kcc
 ///   compile per source and one archive write per library, all read from
 ///   the tables in runtimes-recipe/ (build/sysroot-share/FORMAT.md,
-///   "runtimes-recipe"; made by Scripts/runtimes_recipe.py). This is a port
-///   of Scripts/build_runtimes_direct.py, the reference runner, step for
+///   "runtimes-recipe"; made by Scripts/sysroot.py runtimes-recipe). This is a port
+///   of Scripts/sysroot/runtimes_build.py, the reference runner, step for
 ///   step:
 ///
 ///     1. targets/<name>.toml: the table key of each runtime and where every
@@ -532,7 +532,7 @@ pub class SysRuntimes {
         if want != ctx->target.clang_triple {
             return out.refuse(
                 f"{tpath} was derived for {want}, and this target compiles as {ctx->target.clang_triple}",
-                "regenerate runtimes-recipe/ (Scripts/ship_sysroot_inputs.py --only runtimes-recipe)",
+                "regenerate runtimes-recipe/ (Scripts/sysroot.py inputs --only runtimes-recipe)",
             )
         }
 
@@ -544,14 +544,7 @@ pub class SysRuntimes {
         if with_build && !bkey.is_empty() {
             var man = f"{env.trees}/build/{bkey}.toml"
             var gen = f"{env.trees}/build/{bkey}"
-            if !SysRuntimes::_materialise(
-                man,
-                gen,
-                env.src,
-                env.build,
-                true,
-                &out,
-            ) {
+            if !SysRuntimes::_materialise(man, gen, env.src, env.build, &out) {
                 return false
             }
         }
@@ -684,14 +677,13 @@ pub class SysRuntimes {
 
     /// A build/ or headers/ manifest: every [files] entry under `dst`,
     /// `src:<path>` from the runtimes source, `gen:<path>` from `gen`.
-    /// `hard` links instead of copying (the build tree is scratch; the
-    /// installed headers are not, and must not share inodes with the share
-    /// tree).
+    /// Copies, never links: every process that builds a sysroot reads the
+    /// same share, and a link would put their work folders on one file, which
+    /// Windows shares or refuses as a whole
     priv static fn _materialise(const man:  string,
                                 const gen:  string,
                                 const src:  string,
                                 const dst:  string,
-                                hard:       bool,
                                 @inout out: SysOutcome) -> bool {
         var m = SysRecipe()
         if !m.load(man) {
@@ -716,7 +708,7 @@ pub class SysRuntimes {
             var kind = LinkText::slice(how, 0, colon)
             var rel  = LinkText::slice(how, colon + 1, how.size())
             var from = if (kind == "src") => (src.copy() + "/" + rel) else => gen.copy() + "/" + rel
-            if !SysRun::put_file(from, dst.copy() + "/" + m.raw_keys[i], hard) {
+            if !SysRun::put_file(from, dst.copy() + "/" + m.raw_keys[i], false) {
                 return out.fail(f"cannot copy {from}", "")
             }
 
@@ -894,7 +886,7 @@ pub class SysRuntimes {
         LinkFS::remove_tree(to)
         var man = f"{env->trees}/headers/{key}.toml"
         var gen = f"{env->trees}/headers/{key}"
-        return SysRuntimes::_materialise(man, gen, env->src, to, false, &out)
+        return SysRuntimes::_materialise(man, gen, env->src, to, &out)
     }
 
     /// The object a member ref `<runtime>:<entry>` was compiled to.

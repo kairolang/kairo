@@ -31,7 +31,6 @@ import AST::Node::CanonicalNodes::{
     BuiltinKind,
     BuiltinType,
     builtin_info,
-    canon_unqual,
 }
 import AST::Node::Casting::{
     cast,
@@ -40,7 +39,10 @@ import AST::Node::Casting::{
     isa,
     isa_and_present,
 }
-import AST::Node::Declarations::FieldDecl
+import AST::Node::Declarations::{
+    FieldDecl,
+    SlotType,
+}
 import AST::Node::Expressions::{
     AssignOperatorExpr,
     ParenExpr,
@@ -52,7 +54,6 @@ import AST::Node::PrimaryExpressions::{
     NamedIdentExpr,
 }
 import AST::Node::Statements::ExpressionStmt
-import AST::Node::Types::PointerType
 import AST::OperatorFacts::OperatorFacts
 import Codegen::Emit::Convert
 import Codegen::Emit::Decls
@@ -60,6 +61,7 @@ import Codegen::Emit::EmitIR::EmitIR
 import Codegen::Emit::Exprs
 import Codegen::Emit::Literals
 import Codegen::Emit::Locals
+import Codegen::Emit::Names
 import Codegen::Emit::Stmts
 import Codegen::Spell::Spell::Speller
 import Diagnostic::Code::DiagCode
@@ -213,33 +215,23 @@ extend EmitIR {
                            v:           fn(),
                            t:           *Type,
                            postfix_old: bool) {
-        if place->steps.size() != 1 {
-            self._ice(
-                n->range,
-                "EmitIR: a bit-field written through a multi-step chain whose object has an effect; bind the object first",
-            )
-        }
-
-        var at = n->range
-        var *s = self._cg->out()
-        var d  = self._bind_depth
+        var last = place->steps.size() - 1
+        var at   = n->range
+        var *s   = self._cg->out()
+        var d    = self._bind_depth
         self._bind_depth += 1
         var o    = LowerTargets::wrap_tmp("p", d)
         var old  = LowerTargets::wrap_tmp("o", d)
-        var *fd  = cast<FieldDecl>(unwrap!(place->steps.get(0)->resolved_decl))
-        var *bt? = unwrap!(place->base)->type_
-        var arrow = bt != &null
-            && bt->canonical != &null
-            && isa_and_present<PointerType>(canon_unqual(bt->canonical))
+        var *fd  = cast<FieldDecl>(unwrap!(place->steps.get(last)->resolved_decl))
+        var stmt = self._stmt_node == n
+        self._form_open(at)
+        s->spell(at, "auto&& " + o + " = (")
+        var arrow = self._chain_prefix(place, last)
+        s->spell(at, "); ")
         var mem = o.copy() + (if (arrow) => ("->") else => ".") + self._spell.leaf(
             fd,
         )
 
-        var stmt = self._stmt_node == n
-        self._form_open(at)
-        s->spell(at, "auto&& " + o + " = (")
-        self.emit(unwrap!(place->base))
-        s->spell(at, "); ")
         if postfix_old && !stmt {
             s->spell(at, "auto " + old + " = " + mem + "; ")
         }
@@ -367,7 +359,10 @@ extend EmitIR {
 
         self._ns_init  = ns
         self._se_value = saved_se
-        self._cg->out()->spell(se->range, " }(" + given + ")")
+        self._cg->out()->spell(
+            se->range,
+            (if (se->value_type == SlotType::Same) => (" }, ") else => " }(") + given + ")",
+        )
     }
 
     /// A binding form's brackets: a statement expression, or at namespace
@@ -778,7 +773,10 @@ extend EmitIR {
         if self._stmt_node != n {
             s->spell(at, " ")
             self._form_value(at)
-            s->spell(at, (if (as_place) => ("&") else => "") + p + ";")
+            s->spell(
+                at,
+                (if (as_place) => (Speller::address_of(n->lhs->type_, p)) else => p) + ";",
+            )
         }
 
         self._form_close(at)
@@ -886,7 +884,10 @@ extend EmitIR {
                 if old {
                     s->spell(at, o.copy() + ";")
                 } else {
-                    s->spell(at, (if (as_place) => ("&") else => "") + p + ";")
+                    s->spell(
+                        at,
+                        (if (as_place) => (Speller::address_of(t, p)) else => p) + ";",
+                    )
                 }
             }
         }

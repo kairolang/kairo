@@ -17,7 +17,7 @@ REPO = HERE.parents[3]
 sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(REPO / "Scripts"))
 import ksys_env  # noqa: E402
-import runtimes_template as rtt  # noqa: E402
+from sysroot import runtimes_template as rtt  # noqa: E402
 
 
 def view(share: Path, tmpl: Path, out: Path):

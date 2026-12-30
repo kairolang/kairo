@@ -1,4 +1,4 @@
-// Scripts/sema_fuzz.py: which files of a test tree it takes as seeds, what a finding looks like on
+// Scripts/fuzz.py sema: which files of a test tree it takes as seeds, what a finding looks like on
 // disk, and that its compiler flags are still the compiler's. A script that exits 7 stands in for a
 // compiler that crashes and one that exits 0 for a compiler that accepts everything, so none of
 // the layout and finding checks needs a real compile; the last two run the real compiler once.
@@ -16,13 +16,13 @@ fn main() -> i32 { return 0 }
 //
 // Seeds: a file with a RUN line and a file under inputs/ are runnable; a file with neither, and
 // the trees that are not suites (clang/, bugs/triage/), are skipped.
-// RUN: %if !host-windows %{ python3 %S/../../Scripts/sema_fuzz.py --kairo %t/ok.sh --corpus %t/c --out %t/out-ok --seeds-only -j 2 2>&1 | %FileCheck %s --check-prefix=SEEDS %}
+// RUN: %if !host-windows %{ python3 %S/../../Scripts/fuzz.py sema --kairo %t/ok.sh --corpus %t/c --out %t/out-ok --seeds-only -j 2 2>&1 | %FileCheck %s --check-prefix=SEEDS %}
 // SEEDS: seeds   2 runnable
 // SEEDS: skipped: no RUN line and not a fixture: 1, not in a suite: 2
 // SEEDS: hits per oracle: none
 //
 // A compiler that crashes: one finding, kept in a directory of its own with its inputs and a repro.
-// RUN: %if !host-windows %{ { python3 %S/../../Scripts/sema_fuzz.py --kairo %t/crash.sh --corpus %t/c --out %t/out-crash --seeds-only -j 2 2>&1 || true; } | %FileCheck %s --check-prefix=CRASH %}
+// RUN: %if !host-windows %{ { python3 %S/../../Scripts/fuzz.py sema --kairo %t/crash.sh --corpus %t/c --out %t/out-crash --seeds-only -j 2 2>&1 || true; } | %FileCheck %s --check-prefix=CRASH %}
 // CRASH: NEW [crash] crash/{{[0-9a-f]+}}: tc rc=7
 // CRASH: 1 new signature(s)
 // CRASH: hits per oracle: crash: 2
@@ -33,15 +33,15 @@ fn main() -> i32 { return 0 }
 // FILES-DAG: out.txt
 // FILES-DAG: repro.sh
 // FILES-DAG: signature.txt
-// RUN: %if !host-windows %{ { python3 %S/../../Scripts/sema_fuzz.py --kairo %t/crash.sh --repro %t/c/sema/ok.k 2>&1 || true; } | %FileCheck %s --check-prefix=REPRO %}
+// RUN: %if !host-windows %{ { python3 %S/../../Scripts/fuzz.py sema --kairo %t/crash.sh --repro %t/c/sema/ok.k 2>&1 || true; } | %FileCheck %s --check-prefix=REPRO %}
 // REPRO: [crash] tc: exit 7
 // REPRO: 1 finding(s)
-// RUN: %if !host-windows %{ { python3 %S/../../Scripts/parser_fuzz.py --kairo %t/crash.sh --repro %t/c/sema/ok.k 2>&1 || true; } | %FileCheck %s --check-prefix=PREPRO %}
+// RUN: %if !host-windows %{ { python3 %S/../../Scripts/fuzz.py parser --kairo %t/crash.sh --repro %t/c/sema/ok.k 2>&1 || true; } | %FileCheck %s --check-prefix=PREPRO %}
 // PREPRO: [crash] exit 7
 // PREPRO: 1 finding(s)
 //
 // The real compiler accepts the flags the script passes and finds nothing in a clean file.
-// RUN: python3 %S/../../Scripts/sema_fuzz.py --kairo %kairo_bin --repro %t/c/sema/ok.k 2>&1 | %FileCheck %s --check-prefix=REAL
+// RUN: python3 %S/../../Scripts/fuzz.py sema --kairo %kairo_bin --repro %t/c/sema/ok.k 2>&1 | %FileCheck %s --check-prefix=REAL
 // REAL: 0 finding(s)
-// RUN: python3 %S/../../Scripts/parser_fuzz.py --kairo %kairo_bin --repro %t/c/sema/ok.k 2>&1 | %FileCheck %s --check-prefix=PREAL
+// RUN: python3 %S/../../Scripts/fuzz.py parser --kairo %kairo_bin --repro %t/c/sema/ok.k 2>&1 | %FileCheck %s --check-prefix=PREAL
 // PREAL: 0 finding(s)

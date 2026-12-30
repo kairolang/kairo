@@ -64,6 +64,8 @@ eval if defined!(__UEFI__) {
     import os::uefi::misc as efi_misc
     import os::uefi::uefibasetype as efi_base
     import os::uefi::uefispec as efi_spec
+    import module::standin::calendar
+    import module::standin::clock as standin_clock
 }
 
 eval if backend!(legacy16, legacy) {
@@ -2617,59 +2619,6 @@ eval if backend!(uefi, legacy16, legacy) {
         }
     }
 
-    // Days from 1970-01-01 to the civil date y-m-d, and back: Howard
-    // Hinnant's days_from_civil and civil_from_days
-    // (howardhinnant.github.io/date_algorithms.html).
-    priv fn days_from_civil(year: i64, month: i64, day: i64) -> i64 {
-        const y   = if month <= 2 => year - 1 else => year
-        const era = (if y >= 0 => y else => y - 399) / 400
-        const yoe = y - era * 400
-        const doy = (153 * (if month > 2 => month - 3 else => month + 9) + 2) / 5 + day - 1
-        const doe = yoe * 365 + yoe / 4 - yoe / 100 + doy
-        return era * 146097 + doe - 719468
-    }
-
-    // A time in nanoseconds since 1970 UTC as a civil date and time.
-    priv struct Civil {
-        var year:   i64 = 0
-        var month:  i64 = 0
-        var day:    i64 = 0
-        var hour:   i64 = 0
-        var minute: i64 = 0
-        var second: i64 = 0
-        var nano:   i64 = 0
-    }
-
-    priv fn civil_of(ns: i64, @inout c: Civil) {
-        var s = ns / 1000000000
-        var n = ns % 1000000000
-        if n < 0 {
-            n += 1000000000
-            s -= 1
-        }
-
-        var days = s / 86400
-        var sec  = s % 86400
-        if sec < 0 {
-            sec += 86400
-            days -= 1
-        }
-
-        const z   = days + 719468
-        const era = (if z >= 0 => z else => z - 146096) / 146097
-        const doe = z - era * 146097
-        const yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365
-        const doy = doe - (365 * yoe + yoe / 4 - yoe / 100)
-        const mp  = (5 * doy + 2) / 153
-        c.day    = doy - (153 * mp + 2) / 5 + 1
-        c.month  = if mp < 10 => mp + 3 else => mp - 9
-        c.year   = yoe + era * 400 + (if c.month <= 2 => 1 else => 0)
-        c.hour   = sec / 3600
-        c.minute = (sec / 60) % 60
-        c.second = sec % 60
-        c.nano   = n
-    }
-
     priv fn current_dir_noos() panic(FsError!) -> OsString {
         var held = sync::Hold(&cwd_word)
         if noos_cwd.size() == 0 {
@@ -2909,26 +2858,17 @@ eval if defined!(__UEFI__) {
 
 
     // EFI_TIME as nanoseconds since 1970 UTC; null for the zero time a file
-    // system that keeps no such time reports. The local time it holds is
-    // UTC less TimeZone minutes; an unspecified zone (FAT's) is taken as UTC.
+    // system that keeps no such time reports. A time that states no zone
+    // (FAT's) is in the machine clock's
     priv fn time_ns(t: efi_base::EFI_TIME) -> i64? {
-        if t.Year == 0 {
-            return null
-        }
-
-        const day     = days_from_civil(t.Year, t.Month, t.Day)
-        var   s:  i64 = day * 86400 + (t.Hour as i64) * 3600 + (t.Minute as i64) * 60 + t.Second
-        if (t.TimeZone as i32) != efi_spec::EFI_UNSPECIFIED_TIMEZONE {
-            s += (t.TimeZone as i64) * 60
-        }
-
-        return s * 1000000000 + (t.Nanosecond as i64)
+        var c = calendar::Civil()
+        calendar::civil_of_efi(t, &c)
+        return calendar::civil_ns(c, standin_clock::file_zone())
     }
 
-
     priv fn efi_time(ns: i64, @inout t: efi_base::EFI_TIME) {
-        var c = Civil()
-        civil_of(ns, &c)
+        var c = calendar::Civil()
+        calendar::civil_of(ns, standin_clock::file_zone(), &c)
         t.Year       = c.year as u16
         t.Month      = c.month as u8
         t.Day        = c.day as u8
@@ -3437,55 +3377,16 @@ eval if backend!(legacy16, legacy) {
         return absolute_in(standin_fat::dir_path(dir.value), path)
     }
 
-    // FAT's date, time and hundredths as nanoseconds since 1970, the
-    // local time FAT keeps read as UTC; null for the zero date of a time
-    // never written
-    priv fn fat_ns(date: u32, time: u32, cs: u32) -> i64? {
-        if date == 0 {
-            return null
-        }
-
-        const day = days_from_civil(
-            ((date >> 9) + 1980) as i64,
-            ((date >> 5) & 15) as i64,
-            (date & 31) as i64,
-        )
-
-        const s = day * 86400 + (time >> 11) as i64 * 3600 + ((time >> 5) & 63) as i64 * 60
-        +((time & 31) * 2 + cs / 100) as i64
-        return s * 1000000000 + (cs % 100) as i64 * 10000000
-    }
-
-    // `ns` as FAT's date and time, held to the years FAT has (1980-2107)
-    priv fn fat_date(ns: i64, @inout date: u32, @inout time: u32) {
-        var c = Civil()
-        civil_of(ns, &c)
-        if c.year < 1980 {
-            date = (1 << 5) | 1
-            time = 0
-            return
-        }
-
-        if c.year > 2107 {
-            date = (127 << 9) | (12 << 5) | 31
-            time = (23 << 11) | (59 << 5) | 29
-            return
-        }
-
-        date = (((c.year - 1980) << 9) | (c.month << 5) | c.day) as u32
-        time = ((c.hour << 11) | (c.minute << 5) | (c.second / 2)) as u32
-    }
-
     priv fn fat_metadata(i: standin_fat::Info) -> Metadata {
-        const modified? = fat_ns(i.wdate, i.wtime, 0)
-        const accessed? = fat_ns(i.adate, 0, 0)
+        const modified? = standin_fat::ns_of(i.wdate, i.wtime, 0)
+        const accessed? = standin_fat::ns_of(i.adate, 0, 0)
         return Metadata {
             file_type: if (i.attr & standin_fat::ATTR_DIR) != 0 => FileType::Dir
                        else => FileType::File,
             size:      i.size as u64,
             modified:  modified ?? 0,
             accessed:  accessed ?? (modified ?? 0),
-            created:   fat_ns(i.cdate, i.ctime, i.ctenth),
+            created:   standin_fat::ns_of(i.cdate, i.ctime, i.ctenth),
             mode:      if (i.attr & standin_fat::ATTR_RDONLY) != 0 => 0o444 as u16
                        else => 0o666 as u16,
         }
@@ -3669,13 +3570,14 @@ eval if backend!(legacy16, legacy) {
         var wtime: u32? = null
         var d:     u32  = 0
         var t:     u32  = 0
+        var c:     u32  = 0
         if accessed != null {
-            fat_date(accessed ?? 0, &d, &t)
+            standin_fat::date_of(accessed ?? 0, &d, &t, &c)
             adate = d
         }
 
         if modified != null {
-            fat_date(modified ?? 0, &d, &t)
+            standin_fat::date_of(modified ?? 0, &d, &t, &c)
             wdate = d
             wtime = t
         }

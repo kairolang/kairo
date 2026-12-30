@@ -62,6 +62,7 @@ import Server::TextUtil::*
 import Server::Tokens::*
 import Server::Workers::*
 import Support::FileIO::Path::Path
+import Support::ProjectFile::project_file_name
 import TextScan::{
     InterfacePlan,
     Span,
@@ -73,7 +74,6 @@ import Tuning::*
 import Workspace::CompileCommandsLoader::{
     Project,
     compile_db_name,
-    project_file_name,
 }
 import std::io
 
@@ -553,7 +553,9 @@ pub class Entry {
     /// Files the live worker has still to re-check after an edit (they
     /// import an edited file). Their rows and diagnostics are the ones from
     /// before the edit until then: positions in their own text are exact,
-    /// what they say about the edited file may not be.
+    /// what they say about the edited file may not be. A worker that ends
+    /// leaves the count as it is, since the rows are no newer for that: the
+    /// entry is due then, and the run that lands sets it to 0 (finish_index)
     pub var live_pending: usize = 0
 
     /// The declaration tables of the entry's graph (DeclTables.k), kept
@@ -596,10 +598,17 @@ pub class Entry {
     }
 }
 
+/// The requests whose rows an editor draws between its lines and takes away on
+/// an error: they wait for a slow run too, and are never refused
+pub fn is_drawn_row(const method: string) -> bool {
+    return (method == M_INLAY_HINT) || (method == M_CODE_LENS)
+}
+
 /// A request waiting for a fresh snapshot.
 pub class Parked {
     pub var msg:   string = ""
     pub var since: i64    = 0  ///< now_ms() when it was parked
+    pub var limit: i64    = 0  ///< how long it waits, in ms (Tuning.k)
 
     fn Parked(self) = default
 
@@ -607,6 +616,7 @@ pub class Parked {
         var o = Parked()
         o.msg   = self.msg.copy()
         o.since = self.since
+        o.limit = self.limit
         return o
     }
 }
@@ -1293,10 +1303,11 @@ extend Server {
         return self.debounce_ms
     }
 
-    fn park(self, const msg: string) {
+    fn park(self, const msg: string, limit: i64) {
         var p = Parked()
         p.msg   = msg.copy()
         p.since = now_ms()
+        p.limit = limit
         self.parked.push(p)
     }
 
@@ -1307,7 +1318,7 @@ extend Server {
         self.parked.clear()
         for var i: usize = 0; i < old.size(); ++i {
             var waited = now_ms() - old[i].since
-            var stale  = force && (waited >= PARK_LIMIT_MS)
+            var stale  = force && (waited >= old[i].limit)
             // A first index that has not come after two minutes is not coming.
             if !self.feature(old[i].msg, stale, waited >= FIRST_INDEX_LIMIT_MS) {
                 self.parked.push(old[i].copy())

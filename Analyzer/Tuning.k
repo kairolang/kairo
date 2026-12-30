@@ -102,6 +102,14 @@ pub const SLOW_RUN_MS: i64 = 1000
 /// snappier editor during long runs.
 pub const PARK_LIMIT_MS: i64 = 3000
 
+/// The same, for the rows an editor draws between its lines (inlay hints, code
+/// lenses). While the request is open the editor keeps the rows it has and
+/// moves them with the text, so an early answer, without the hints of the
+/// edited lines, shows less than none. Longer: fewer hints that blink during a
+/// long run; shorter: sooner hints on lines scrolled into view during one.
+/// Below an editor's own request timeout, which would drop every row
+pub const DRAWN_PARK_LIMIT_MS: i64 = 10000
+
 /// How long a request waits for an entry's FIRST index before that is taken
 /// as not coming (a crashing or hung worker).
 pub const FIRST_INDEX_LIMIT_MS: i64 = 120000
@@ -274,6 +282,13 @@ pub const LIVE_ASK_TIMEOUT_MS: i64 = 10000
 /// is re-checked. Higher: fewer snapshots installed while importers are
 /// re-checked; lower: an edit pre-empts sooner.
 pub const LIVE_SLICE_FILES: usize = 4
+
+/// How long the editor has to be quiet before the live worker checks the
+/// whole graph for an edit whose own file is re-checked and shown already.
+/// Nothing interrupts that check, so an edit that arrives in it waits for
+/// all of it. Higher: the other files' results come later; lower: a pause
+/// in the typing is more often followed by such a wait
+pub const LIVE_WHOLE_QUIET_MS: i32 = 1000
 
 /// Below LIVE_RSS_FACTOR_PCT a live worker is restarted too when it has
 /// grown past its plateau, once the editor has been quiet for

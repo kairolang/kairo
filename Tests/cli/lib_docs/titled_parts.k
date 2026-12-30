@@ -3,7 +3,7 @@
 
 // --- lit wiring -----------------------------------------------------------
 // RUN: rm -rf %t.d
-// RUN: python3 %S/../../../Scripts/gen_lib_docs.py --lib %S/inputs/titled --docs %t.d/docs
+// RUN: python3 %S/../../../Scripts/gen.py lib-docs --lib %S/inputs/titled --docs %t.d/docs
 // RUN: %FileCheck %s --implicit-check-not='### P' --implicit-check-not='### R' < %t.d/docs/library/std/io.mdx
 // CHECK: {{^}}**Parameters**{{$}}
 // CHECK: {{^}}**Returns**{{$}}

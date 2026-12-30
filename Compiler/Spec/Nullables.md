@@ -358,6 +358,8 @@ NULLABLE-115 The program evaluates an operand of `unwrap!` that is not a place e
 
 NULLABLE-116 The expression `unwrap!(x)` needs no proof of `x`. After it, a place `x` is NonNull.
 
+NULLABLE-219 After `a ?? unwrap!(b)`, or `a ?? ({ return 0; 1 })`, `b` is not proven, because the right side may not have run. `a` is proven when the right side never returns.
+
 NULLABLE-117 On null, `unwrap!(x)` terminates the program. It writes "unwrap!(x) on null at `<file>`:`<line>`:`<col>`" to standard error and aborts.
 
 NULLABLE-118 The termination of NULLABLE-117 is not a panic. No `try` catches it, and it is in no panic set.
@@ -399,7 +401,11 @@ NULLABLE-128 Unreachable code takes no part in a join, and a read there is allow
 
 NULLABLE-129 An assignment to a place drops what is known of every path under that place.
 
-NULLABLE-130 A `->` step and a subscript are not places. A value read through one is `SC265E`, with the advice to copy it to a local.
+NULLABLE-130 A `->` step and a subscript are not places. A value read through one is `SC265E`, with the advice to copy it to a local. So is a subscript whose base is a nullable that is no place, such as the result of a call, a field reached through `->` or the value of `?.`.
+
+NULLABLE-217 The iterable of a `for` and the right side of `in` read the value of a nullable. A proven place is used as its value, and an unproven one, or one that is no place, is `SC265E`.
+
+NULLABLE-218 A `for` over a proven nullable reads it on every round. A body that may leave it, or a nullable on the way to it, null for a later round is `SC265E` at the iterable. So is a loop over a global, or over a place that a pointer may write.
 
 #### 3.3.3 Definitions and conditions
 
@@ -458,6 +464,10 @@ NULLABLE-144 When `&x` has escaped, every later call weakens `x`, and so does ev
 The writes `*p = v`, `p->f = v`, `++*p` and a mutable `(*p).m()` are writes that the analysis cannot place.
 
 NULLABLE-145 A `const` pointer, a call with `const self` and a pass by value weaken nothing, except that every call makes a global Maybe (see 3.3.8).
+
+NULLABLE-220 A call that the program writes as an operator, a conversion, a `for`, `in`, a format hole, a method called through its type or a C++ reference parameter weakens as the written call does, also after a `where` guard. A `yield` weakens `self`, `@inout` parameters and globals.
+
+NULLABLE-221 `p->f.m()`, with `m` changing `self` and `p` able to point at the object, ends the check of the field, as `x.f.m()` does.
 
 NULLABLE-146 A move does not change the state. The compiler reports a later use as a use after a move (`SC052E`).
 

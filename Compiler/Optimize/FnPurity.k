@@ -151,8 +151,8 @@
 ///                          a fixed array or a lane vector; both operands;
 ///                          the pointee; the element's type.
 ///       a unary operator   the function called, else the operand is
-///                          _builtin; `*` a pointer; `&` an operand with no
-///                          `operator&` of its own or of a base
+///                          _builtin; `*` a pointer; `&` an operand that is no
+///                          C++ class or enum and has none as a base
 ///                          (_own_address); `++`, `--` a write.
 ///       a binary operator  the function called, else both operands
 ///                          _builtin; a divisor by its value in its own type.
@@ -1599,8 +1599,8 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
     }
 
     /// An operator of an extension gets its operand by reference and takes
-    /// its address before the body runs, which no node shows: the operand's
-    /// class may have an `operator&` of its own.
+    /// its address before the body runs, which no node shows. The address of
+    /// a C++ class or enum stays unknown (_own_address)
     priv fn _addresses_self(self, f: *FunctionDecl) -> bool {
         var *x? = decl_extension_of(f)
         return f->is_operator
@@ -1959,9 +1959,10 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
         }
     }
 
-    /// `&` of a value of type `t` gives its address and runs nothing: `t` is
-    /// no C++ class or enum, and derives from none, whose own `operator&` the
-    /// `&` would call.
+    /// The address of a value of type `t` is known to run nothing: `t` is no
+    /// C++ class or enum and derives from none. `&` never calls an
+    /// `operator&`; a C++ class or enum stays out as every other operation
+    /// of one does
     priv fn _own_address(self, t: *Type?, depth: u32 = 0) -> bool {
         var *v? = self._tu.object_of(t)
         if v == &null || depth > 16 {

@@ -25,12 +25,12 @@ pub fn crash_with() {}
 // RUN: cp %s %t.d/Lib/builtin/num/bigint.k
 // RUN: cp %s %t.d/Lib/builtin/num/softfloat.k
 // RUN: cp %s %t.d/Lib/builtin/num/softfloat_text.k
-// RUN: python3 %S/../../../Scripts/gen_lib_docs.py --lib %t.d/Lib --docs %t.d/docs
+// RUN: python3 %S/../../../Scripts/gen.py lib-docs --lib %t.d/Lib --docs %t.d/docs
 // RUN: %FileCheck %s < %t.d/docs/library/core/errors-panics.mdx
 // RUN: %FileCheck %s --check-prefix=NONE < %t.d/docs/library/core/errors-panics.mdx
 // RUN: %FileCheck %s --check-prefix=NUM < %t.d/docs/library/core/numbers.mdx
 // RUN: mkdir -p %t.d/op/Lib/builtin/base && cp %s %t.d/op/Lib/builtin/base/pow.k
-// RUN: python3 %S/../../../Scripts/gen_lib_docs.py --lib %t.d/op/Lib --docs %t.d/op/docs
+// RUN: python3 %S/../../../Scripts/gen.py lib-docs --lib %t.d/op/Lib --docs %t.d/op/docs
 // RUN: %FileCheck %s --check-prefix=POW --implicit-check-not='`pow`' --implicit-check-not='fn pow' < %t.d/op/docs/library/core/numbers.mdx
 // CHECK: description: "The function behind crash! and the error of an array conversion."
 // CHECK: ##{{.*}}`crash_with`

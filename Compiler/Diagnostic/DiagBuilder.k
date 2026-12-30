@@ -507,6 +507,13 @@ pub class DiagBuilder {
         return &self
     }
 
+    /// --Werror leaves it a warning (Diagnostic::stays_warning)
+    pub fn stay_warning(self) {
+        if self._diag != &null {
+            unwrap!(self._diag)->stays_warning = true
+        }
+    }
+
     /// ## Emission
 
     /// Emits the diagnostic to `DiagEngineVBase`; later calls are no-ops.

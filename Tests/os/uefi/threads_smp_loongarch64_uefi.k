@@ -31,7 +31,7 @@
 // --- lit wiring -----------------------------------------------------------
 // REQUIRES: shell, sysroot-loongarch64-uefi
 // RUN: rm -rf %t.sys %t.s.efi %t.m.efi %t.f.efi %t.e.efi %t.p2.efi %t.p4.efi
-// RUN: python3 %S/../../../Scripts/sys_gen.py gen --out %t.sys
+// RUN: python3 %S/../../../Scripts/gen.py sys gen --out %t.sys
 // RUN: %kairo --sys-dir %t.sys %S/../legacy/inputs/threads_smp_program.k %S/inputs/threads_la_core.c -DSPREAD --target=loongarch64-unknown-uefi -o %t.s.efi
 // RUN: %if uefi-run-loongarch64 %{ %uefi_run loongarch64 %t.s.efi --until "smp: done" --timeout 90 | %FileCheck %s --check-prefix=S1 %}
 // RUN: %if uefi-run-loongarch64 %{ %uefi_run loongarch64 %t.s.efi '--qemu=-smp 2' --until "smp: done" --timeout 90 | %FileCheck %s --check-prefix=S2 %}

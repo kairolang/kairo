@@ -71,10 +71,7 @@ import TextScan::{
 }
 import Tuning::*
 import WorkerArgs::*
-import Workspace::CompileCommandsLoader::{
-    Project,
-    project_file_name,
-}
+import Workspace::CompileCommandsLoader::Project
 import std::io
 
 /// Is the graph of snapshot `doc` within WIDE_INDEX_LIMIT? By the worker's own
@@ -633,6 +630,11 @@ extend Server {
         self.entries[ei].snap     = doc.copy()
         self.entries[ei].has_snap = true
         self.entries[ei].snap_rev = j->rev
+        // A process checks every file. A live worker's count is live_answer's
+        if !j->live {
+            self.entries[ei].live_pending = 0
+        }
+
         var t3 = now_us()
         var t4 = t3
         if (doc.count(doc.get(doc.root, SK_FILES)) > 0) && self.index_installs(ei, const &doc) {
@@ -791,7 +793,25 @@ extend Server {
             self.docs.docs[k].sync()
             var disk: string = ""
             if (!changed) && LinkFS::read(kp, &disk) && (disk == self.docs.docs[k].text) {
-                continue
+                if self.entries[ei].idx_rev != j->rev {
+                    continue
+                }
+
+                // The index is of the buffer's text, though older by its
+                // revision: without this the file would answer as one changed
+                // since, with no run due. A large graph has rows for the
+                // buffers the run was given only, so there it runs again
+                if self.file_node(ei, kp) != json_none() {
+                    self.entries[ei].idx_paths.push(kp.copy())
+                    self.entries[ei].idx_texts.push(disk.copy())
+                    self.docs.docs[k].set_indexed(
+                        disk,
+                        j->rev,
+                        self.entries[ei].entry,
+                    )
+
+                    continue
+                }
             }
 
             self.rev += 1
@@ -878,6 +898,15 @@ extend Server {
             if self.refresh_inlays {
                 self.request(M_INLAY_HINT_REFRESH)
             }
+        }
+
+        // Lenses count uses in other files. An entry due again, or with files
+        // still to be re-checked, is compared when its last run lands
+        if self.refresh_lenses
+            && self.entries[ei].fresh()
+            && (self.entries[ei].live_pending == 0)
+            && self.lenses_changed(ei) {
+            self.request(M_CODE_LENS_REFRESH)
         }
     }
 }

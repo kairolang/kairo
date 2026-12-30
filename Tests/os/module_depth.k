@@ -8,5 +8,5 @@ fn main() -> i32 {
 
 // --- lit wiring -----------------------------------------------------------
 // REQUIRES: shell
-// RUN: python3 %S/../../Scripts/check_os_depth.py %S/../../Lib/os | %FileCheck %s
+// RUN: python3 %S/../../Scripts/check.py os-depth %S/../../Lib/os | %FileCheck %s
 // CHECK: os depth: ok

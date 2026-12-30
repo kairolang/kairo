@@ -146,7 +146,7 @@ eval if defined!(_WIN32) {
     /// CreateThread's context: the thread runs `start(arg)` and exits with its
     /// result. Owned by the caller, valid until the thread returns from start.
     pub type THREAD_START = c::os::thread_start
-    /// RegisterWaitForSingleObject's context: when the object is signalled, one
+    /// RegisterWaitForSingleObject's context: when the object is signaled, one
     /// packet (`bytes`, `key`, no OVERLAPPED) is posted to `port`. Owned by the
     /// caller, valid until UnregisterWaitEx has returned.
     pub type WAIT_POST = c::os::wait_post

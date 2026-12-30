@@ -11,7 +11,7 @@ fn main() -> i32 {
 // --- lit wiring -----------------------------------------------------------
 // REQUIRES: shell, wine, sysroot-x86_64-windows-gnu
 // RUN: rm -rf %t && mkdir -p %t
-// RUN: python3 %S/../../Scripts/sys_gen.py gen --out %t/sys
+// RUN: python3 %S/../../Scripts/gen.py sys gen --out %t/sys
 // RUN: %kairo --sys-dir %t/sys --target=x86_64-windows-gnu %S/net_tcp_run.k -o %t/tcp.exe --cache-dir %t/c
 // RUN: %wine %t/tcp.exe | %FileCheck %s
 // RUN: %kairo --sys-dir %t/sys --target=x86_64-windows-gnu %S/net_udp_run.k -o %t/udp.exe --cache-dir %t/c

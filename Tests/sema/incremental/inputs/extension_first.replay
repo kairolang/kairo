@@ -1,0 +1,10 @@
+# Tests/sema/incremental/replay_extension_first.k, over inputs/extension_first in
+# s/: w.k's extension gives X the associated type of Holder, e.k imports w.k and
+# extends X too, and k.k, which is checked after e.k, does not import w.k.
+# The order of main.k's imports is the order of the check: it stays unsorted.
+step e_asks
+replace s/e.k:::return 1:::return size_of(X())
+step e_a_member_body
+replace s/e.k:::return 5:::return 6
+step e_stops
+replace s/e.k:::return size_of(X()):::return 1

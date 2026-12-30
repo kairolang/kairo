@@ -216,6 +216,7 @@ pub struct PointerShorthand {
     pub var depth:     u32         = 0
     pub var is_unsafe: bool        = false
     pub var range:     SourceRange
+    pub var unsafe_at: SourceRange = SourceRange::invalid() ///< where its `unsafe` is spelled
 }
 
 // TODO(DUCK-GENERIC): T uses _consume_mode, _index_skip_block, _index_skip_stmt, _index_skip_to_body, _is_terminator_tok, _peek_mode, pay_close, _reject_mode_binding, _restore_cursor, advance, advance_raw, apply_annotations_to_decl, ... (60). Stage 0 was duck-typed; bound it or keep `: type`.
@@ -623,16 +624,17 @@ pub class <T: type> DeclParse {
 
     /// leading modifiers consumed before the decl keyword.
     struct LeadMods {
-        var abi:          Declarations::AbiKind
-        var is_final:     bool                     = false
-        var any:          bool                     = false ///< true if any modifier was consumed.
-        var fn_mods:      Declarations::FnModifier ///< leading `inline`/`eval`, folded into fd->modifiers.
-        var is_const_fn:  bool                     = false ///< leading `const` before `fn`: FunctionDecl::is_const_fn.
-        var const_range:  SourceRange ///< that `const`, for the fix-it that removes it.
-        var abi_range:    SourceRange ///< the `static` / `virtual` / `override` `abi` was read from: FunctionDecl::abi_at.
-        var static_range: SourceRange ///< `static`, for the fix-it that removes it beside `virtual` or `override`.
-        var final_range:  SourceRange ///< `final`, for the fix-it that removes it from a struct or union.
-        var range:        SourceRange
+        var abi:           Declarations::AbiKind
+        var is_final:      bool                     = false
+        var any:           bool                     = false ///< true if any modifier was consumed
+        var fn_mods:       Declarations::FnModifier ///< leading `inline`/`eval`, folded into fd->modifiers
+        var is_const_fn:   bool                     = false ///< leading `const` before `fn`: FunctionDecl::is_const_fn
+        var const_range:   SourceRange ///< that `const`, for the fix-it that removes it
+        var abi_range:     SourceRange ///< the `static` / `virtual` / `override` `abi` was read from: FunctionDecl::abi_at
+        var static_range:  SourceRange ///< `static`, for the fix-it that removes it beside `virtual` or `override`
+        var virtual_range: SourceRange ///< `virtual`, for the fix-it that removes it beside `override`
+        var final_range:   SourceRange ///< `final`, for the fix-it that removes it from a struct or union
+        var range:         SourceRange
     }
 
     /// `requires <expr>` after a declaration head, or null when there is
@@ -840,14 +842,15 @@ pub class <T: type> DeclParse {
     /// its keyword still on the cursor.
     priv fn _consume_leading_modifiers(self, require_decl_head: bool = true) -> Self::LeadMods {
         var m = Self::LeadMods{}
-        m.abi          = Declarations::AbiKind::None
-        m.is_final     = false
-        m.any          = false
-        m.fn_mods      = Declarations::FnModifier::None
-        m.is_const_fn  = false
-        m.abi_range    = SourceRange::invalid()
-        m.static_range = SourceRange::invalid()
-        m.final_range  = SourceRange::invalid()
+        m.abi           = Declarations::AbiKind::None
+        m.is_final      = false
+        m.any           = false
+        m.fn_mods       = Declarations::FnModifier::None
+        m.is_const_fn   = false
+        m.abi_range     = SourceRange::invalid()
+        m.static_range  = SourceRange::invalid()
+        m.virtual_range = SourceRange::invalid()
+        m.final_range   = SourceRange::invalid()
 
         var start = self._cur_range()
         m.range = start
@@ -857,7 +860,7 @@ pub class <T: type> DeclParse {
         while true {
             if self.dyn()->check(TokenKind::KwStatic) && to_fn {
                 // in either order `virtual` is the one kept, and SC375E
-                // names it: _refuse_static_dispatch on a method with a
+                // names it: _refuse_dispatch_pairs on a method with a
                 // `self`, CallConvCheck on one with none
                 m.static_range = self._cur_range()
                 if m.abi != Declarations::AbiKind::Virtual
@@ -872,9 +875,15 @@ pub class <T: type> DeclParse {
             }
 
             if self.dyn()->check(TokenKind::KwVirtual) {
-                m.abi       = Declarations::AbiKind::Virtual
-                m.abi_range = self._cur_range()
-                m.any       = true
+                // beside `override`, in either order, `override` is the one
+                // kept (_refuse_dispatch_pairs)
+                m.virtual_range = self._cur_range()
+                if m.abi != Declarations::AbiKind::Override {
+                    m.abi       = Declarations::AbiKind::Virtual
+                    m.abi_range = m.virtual_range
+                }
+
+                m.any = true
                 self.dyn()->advance()
                 continue
             }
@@ -2562,7 +2571,7 @@ pub class <T: type> DeclParse {
         }
 
         if has_self_param {
-            self._refuse_static_dispatch(lead)
+            self._refuse_dispatch_pairs(lead)
         }
 
         // function modifiers: volatile unsafe eval async final panic inline
@@ -3552,6 +3561,12 @@ pub class <T: type> DeclParse {
             } else if self.dyn()->check(TokenKind::KwUnsafe) {
                 fd->modifiers |= Declarations::FnModifier::IsUnsafe
                 fd->unsafe_at = self._cur_range()
+                self.dyn()->note_unsafe(
+                    unsafe (fd as usize),
+                    fd->unsafe_at,
+                    self.dyn()->spelled_range(self.dyn()->current_ptr()),
+                )
+
                 self.dyn()->advance()
             } else if self.dyn()->check(TokenKind::KwEval) {
                 fd->modifiers |= Declarations::FnModifier::IsEval
@@ -3590,10 +3605,22 @@ pub class <T: type> DeclParse {
         }
     }
 
-    /// `static` beside `virtual` or `override` on a method that takes
-    /// `self`: the two exclude each other, and the method keeps the one
-    /// that `self` agrees with.
-    priv fn _refuse_static_dispatch(self, lead: *Self::LeadMods) {
+    /// Two of `static`, `virtual` and `override` on a method that takes
+    /// `self`: they exclude each other. `static` goes, since `self` says
+    /// the method has an object, and `virtual` goes beside `override`
+    priv fn _refuse_dispatch_pairs(self, lead: *Self::LeadMods) {
+        if lead->virtual_range.is_valid() && lead->abi == Declarations::AbiKind::Override {
+            var v = self.dyn()->diag->report(
+                DiagID::SC375E,
+                lead->virtual_range.start,
+                "a method cannot be both 'virtual' and 'override'; one that overrides is virtual already",
+            )
+
+            v.first(lead->virtual_range)
+            v.remove(lead->virtual_range, "remove 'virtual'")
+            self.dyn()->emit_repaired(&v)
+        }
+
         if !lead->static_range.is_valid() || lead->abi == Declarations::AbiKind::Static {
             return
         }
@@ -3837,6 +3864,7 @@ pub class <T: type> DeclParse {
         if self.dyn()->check(TokenKind::KwUnsafe) && self.dyn()->check_peek(TokenKind::OpStar) {
             sh.range     = self._cur_range()
             sh.is_unsafe = true
+            sh.unsafe_at = self.dyn()->spelled_range(self.dyn()->current_ptr())
             self.dyn()->advance() // consume `unsafe`
         }
 
@@ -3982,9 +4010,59 @@ pub class <T: type> DeclParse {
         return h
     }
 
+    /// parses the optional initializer of a variable or a field. `default` is
+    /// no expression: its range goes to `default_at` and the result is null,
+    /// as for a declaration with no initializer.
+    /// Grammar:  ('=' (expr | 'default'))?
+    priv fn _parse_binding_init(self, @inout default_at: SourceRange) -> *Expr? {
+        if !self.dyn()->check(TokenKind::OpEqual) {
+            return &null
+        }
+
+        self.dyn()->advance(T::SkipNL::After) // consume `=`
+        if self.dyn()->check(TokenKind::KwDefault) {
+            default_at = self._cur_range()
+            self.dyn()->advance()
+            self._reject_default_tail()
+            return &null
+        }
+
+        var init: *Expr? = self.dyn()->parse_expr()
+        return if (init != &null && !is_recovery(init)) => (init) else => &null
+    }
+
+    /// `= default` takes no operator, call or braces: a token on its line that
+    /// would continue an expression is reported, and the rest of the
+    /// declaration skipped. A token that begins a new statement or
+    /// declaration is left to it, as after any other initializer
+    priv fn _reject_default_tail(self) {
+        var k = self.dyn()->ig_kind()
+        if !self.dyn()->at_value_expr_continuation()
+            && k != TokenKind::OpColonColon
+            && k != TokenKind::OpPlusPlus
+            && k != TokenKind::OpMinusMinus
+            && k != TokenKind::OpQuestion
+            && k != TokenKind::OpEllipsis
+            && k != TokenKind::OpLBrace
+            && k != TokenKind::KwDefault {
+            return
+        }
+
+        var r = self._cur_range()
+        var b = self.dyn()->diag->report(
+            DiagID::S045E,
+            r.start,
+            "'= default' is the whole initializer; nothing can continue it",
+        )
+
+        b.first(r)
+        b.emit()
+        self.dyn()->_index_skip_stmt()
+    }
+
     /// parses a var/const/static/eval binding as a VariableDecl.
     /// Grammar:  ('var'|'const'|'static'|'eval') identifier (':' type)?
-    ///     ('=' expr)?
+    ///     ('=' (expr | 'default'))?
     ///
     /// **Note:** destructuring (`var (a, b) = ...`) is handled by StmtParse at
     /// statement scope; this path is for plain single-name bindings,
@@ -4017,7 +4095,7 @@ pub class <T: type> DeclParse {
         var name = self.dyn()->current()
         self.dyn()->advance()
 
-        var vd = Declarations::VariableDecl::create(
+        var vd: *Declarations::VariableDecl = Declarations::VariableDecl::create(
             self.dyn()->ctx,
             start,
             name,
@@ -4030,6 +4108,7 @@ pub class <T: type> DeclParse {
         vd->pointer_depth  = ptr.depth
         vd->pointer_unsafe = ptr.is_unsafe
         vd->pointer_range  = ptr.range
+        self.dyn()->note_unsafe(unsafe (vd as usize), ptr.range, ptr.unsafe_at)
 
         // `var x? = e`: the nullable shorthand. Read before the index-mode
         // skip so both parses see the same name; left for the statement
@@ -4137,14 +4216,7 @@ pub class <T: type> DeclParse {
             }
         }
 
-        // optional `= init`
-        if self.dyn()->check(TokenKind::OpEqual) {
-            self.dyn()->advance(T::SkipNL::After) // consume `=`
-            var init: *Expr? = self.dyn()->parse_expr()
-            if init != &null && !is_recovery(init) {
-                vd->init = init
-            }
-        }
+        vd->init = self._parse_binding_init(&vd->default_init)
 
         // bind into the current scope for subsequent lookups.
         self.dyn()->scope.bind(
@@ -4159,7 +4231,7 @@ pub class <T: type> DeclParse {
 
     /// parses a class/struct/union member field as a FieldDecl.
     /// Grammar:  'mutable'? ('var'|'const'|'static'|'eval') name ':' type
-    ///     ('=' expr)?
+    ///     ('=' (expr | 'default'))?
     ///
     /// fields require an explicit type (no inference at member scope)
     /// except where a default initializer is present; sema enforces.
@@ -4296,14 +4368,7 @@ pub class <T: type> DeclParse {
         fd->is_mutable    = is_mutable
         fd->is_thread     = head.is_thread
         fd->const_binding = head.const_binding
-
-        if self.dyn()->check(TokenKind::OpEqual) {
-            self.dyn()->advance(T::SkipNL::After) // consume `=`
-            var init: *Expr? = self.dyn()->parse_expr()
-            if init != &null && !is_recovery(init) {
-                fd->init = init
-            }
-        }
+        fd->init          = self._parse_binding_init(&fd->default_init)
 
         fd->range = start | self.dyn()->prev().range
         return fd
@@ -5749,9 +5814,15 @@ pub class <T: type> DeclParse {
             id->generic_params,
         )
 
-        var fields:  llvm::SmallVector<*Declarations::FieldDecl, 8> // sema rejects fields in interfaces
+        var fields:  llvm::SmallVector<*Declarations::FieldDecl, 8>    // reported below
         var methods: llvm::SmallVector<*Declarations::FunctionDecl, 8>
         self._parse_member_body(id, name, &fields, &methods, true)
+        self._refuse_fields(
+            &fields,
+            "an interface",
+            "require a function that returns the value instead",
+        )
+
         id->methods.from_buf(methods.data(), methods.size(), self.dyn()->ctx)
 
         id->mark_definition()
@@ -5759,6 +5830,34 @@ pub class <T: type> DeclParse {
         self.dyn()->exit_scope()
         self.dyn()->exit_depth()
         return id
+    }
+
+    /// An interface's or an extension's body holds functions and types and no
+    /// field: none of its node's lists takes one, so `fields` is reported
+    /// here and dropped. EvalIfFolding says the same of an `eval if` branch.
+    /// A field with no type has its own syntax error already
+    priv fn _refuse_fields(self,
+                           fields:     *llvm::SmallVector<*Declarations::FieldDecl, 8>,
+                           const what: string,
+                           const hint: string) {
+        for var i: usize = 0; i < fields->size(); ++i {
+            var *f = (*fields)[i]
+            if f->type_ == &null {
+                continue
+            }
+
+            var at = f->name.range
+            var nm = self.dyn()->ctx->get_spelling(f->name)
+            var b = self.dyn()->diag->report(
+                DiagID::S048E,
+                at.start,
+                f"'{nm}' is a field in {what} body, which declares functions and types only",
+            )
+
+            b.first(at)
+            b.note(DiagCode(DiagID::S048N), hint.copy())
+            b.emit()
+        }
     }
 
     //  Extension
@@ -5844,9 +5943,14 @@ pub class <T: type> DeclParse {
             ed->generic_params,
         )
 
-        var fields:  llvm::SmallVector<*Declarations::FieldDecl, 8> // not valid in extends; sema rejects
+        var fields:  llvm::SmallVector<*Declarations::FieldDecl, 8>    // reported below
         var methods: llvm::SmallVector<*Declarations::FunctionDecl, 8>
         self._parse_member_body(ed, Token(), &fields, &methods, true)
+        self._refuse_fields(
+            &fields,
+            "an extension",
+            "declare it in the body of the type or at file scope, or add a static function that returns the value",
+        )
 
         ed->methods.from_buf(methods.data(), methods.size(), self.dyn()->ctx)
 

@@ -27,6 +27,7 @@
 
 ffi "c++" import "llvm/ADT/DenseMap.h"
 ffi "c++" import "llvm/ADT/DenseSet.h"
+ffi "c++" import "llvm/ADT/MapVector.h"
 ffi "c++" import "llvm/Support/xxhash.h"
 ffi "c++" import "Native/Types.hh"
 ffi "c++" import "vector"
@@ -38,6 +39,7 @@ import AST::Context::DepLog::DepLog
 import AST::Context::GlobalDisambigTable::GlobalDisambigTable
 import AST::Context::InstantiationRegistry::{
     BuiltValue,
+    ConformanceRow,
     InstanceEntry,
     InstantiationRegistry,
     PartialOracle,
@@ -125,6 +127,11 @@ import Support::NullAddr::unset_ptr
 /// MemberLookup's extension index for one TU: canonical target -> the
 /// `extend` blocks on it. MemberLookup builds and reads it; it lives here so
 /// every MemberLookup of a TU can share one (SemaContext::ext_stable).
+///
+/// MapVector, in walk order: a call only the instance can resolve takes its
+/// candidates from every target (MemberLookup::extension_members_named), and
+/// the unit's text lists their bodies in that order. A map keyed by address
+/// gives another text, and so another object key, in each run
 pub class ExtensionIndex {
     /// record decl (canonical link) -> extensions targeting it. A key not in
     /// split_decl holds EVERY resolved extension on it, seen or not, in walk
@@ -132,17 +139,17 @@ pub class ExtensionIndex {
     /// seen ones here and moves the rest to hidden_by_decl. Every key exists
     /// from the build on, so a split never inserts here: pointers the lookups
     /// hand out into these values stay valid.
-    pub var by_decl:     llvm::DenseMap<u64, [*ExtensionDecl]>
+    pub var by_decl:     llvm::MapVector<u64, [*ExtensionDecl]>
     pub var fid_by_decl: llvm::DenseMap<u64, [u32]>
     pub var split_decl:  llvm::DenseSet<u64>
     /// The same for canonical non-record targets (MemberLookup::_type_key).
-    pub var by_type:     llvm::DenseMap<u64, [*ExtensionDecl]>
+    pub var by_type:     llvm::MapVector<u64, [*ExtensionDecl]>
     pub var fid_by_type: llvm::DenseMap<u64, [u32]>
     pub var split_type:  llvm::DenseSet<u64>
     /// The extensions of a split key this TU does not see
     /// (extension_visible): only read for the "import it to use it" note.
-    pub var hidden_by_decl: llvm::DenseMap<u64, [*ExtensionDecl]>
-    pub var hidden_by_type: llvm::DenseMap<u64, [*ExtensionDecl]>
+    pub var hidden_by_decl: llvm::MapVector<u64, [*ExtensionDecl]>
+    pub var hidden_by_type: llvm::MapVector<u64, [*ExtensionDecl]>
     /// Unseen extensions whose target T has not resolved yet (their file is
     /// checked after this one): matched by the target's spelled leaf.
     pub var hidden_unresolved: [*ExtensionDecl]
@@ -470,6 +477,155 @@ pub struct LiteralCalls {
     var reserve_inst: *InstanceEntry? = null
     var add:          *Decl?          = null
     var add_inst:     *InstanceEntry? = null
+}
+
+/// What OpenConformances held when a question, or a part of a clause, began
+pub struct OpenMark {
+    pub var rests: usize = 0
+    pub var held:  usize = 0
+    pub var links: usize = 0
+    pub var tests: usize = 0
+}
+
+/// The conformances being decided in one TU (ConformanceChecking::conforms).
+/// An associated type can lead a question back to itself (`Item =
+/// Kids<Tree>`, whose extension asks whether Tree has that Item). It counts
+/// as met there: a conformance holds when assuming it leads to no
+/// contradiction. A row found under that assumption is held back until the
+/// question it rests on closes: with yes it is a fact and joins the table,
+/// with no it is dropped, and asked again when it is needed. A row that is
+/// not ok is a fact at once, since more was assumed than may be true
+pub class OpenConformances {
+    /// Innermost last: conformer, interface, conformer, interface
+    pub var asked: [*Type]
+    /// The outermost open question the answers since the last mark rest on,
+    /// 0 for the first one asked; usize::MAX for none
+    pub var rests: usize = usize::MAX
+    /// The rows held back, and the outermost question each rests on
+    pub var held:    [*ConformanceRow]
+    pub var held_on: [usize]
+    /// A question that was asked inside itself has no row to name yet: the
+    /// row that asked (null while it is being made) and the question
+    pub var link_from: [*ConformanceRow?]
+    pub var link_to:   [usize]
+    /// The tests that hold only where an open question ends with no, and the
+    /// outermost question each rests on
+    pub var tests:    [*Expr]
+    pub var tests_on: [usize]
+    /// The rows that are not ok, kept while any question is open
+    pub var unmet: [*ConformanceRow]
+    /// Rows of the table whose bodies' rows wait until no question is open
+    /// (ConformanceChecking::_witness_body_rows)
+    pub var bodies: [*ConformanceRow]
+    /// The tests reported, each once
+    pub var told: [*Expr]
+    /// The question answered with `given_is` inside itself, null for met, and
+    /// nothing found meanwhile is kept (ConformanceChecking::_row_given);
+    /// usize::MAX for none
+    pub var given:    usize            = usize::MAX
+    pub var given_is: *ConformanceRow? = null
+    /// Too many questions are open inside each other: every further one counts
+    /// as met until none is open. `endless_told`: the file has the error
+    pub var endless:      bool = false
+    pub var endless_told: bool = false
+    pub fn OpenConformances(self) { }
+
+    /// Begin a part whose answers are kept or forgotten together
+    pub fn mark(self) -> OpenMark {
+        var m = OpenMark{}
+        m.rests    = self.rests
+        m.held     = self.held.size()
+        m.links    = self.link_to.size()
+        m.tests    = self.tests.size()
+        self.rests = usize::MAX
+        return m
+    }
+
+    /// The part since `m` counts
+    pub fn keep(self, const m: OpenMark) {
+        self.rest_on(m.rests)
+    }
+
+    /// The part since `m` does not count: nothing found in it is kept
+    pub fn forget(self, const m: OpenMark) {
+        self.held.truncate(m.held)
+        self.held_on.truncate(m.held)
+        self.link_from.truncate(m.links)
+        self.link_to.truncate(m.links)
+        self.tests.truncate(m.tests)
+        self.tests_on.truncate(m.tests)
+        self.rests = m.rests
+    }
+
+    pub fn rest_on(self, question: usize) {
+        if question < self.rests {
+            self.rests = question
+        }
+    }
+
+    /// Hold `row` back with what the current part rests on; nothing for null
+    pub fn hold(self, row: *ConformanceRow?) {
+        if row != &null {
+            self.held.push(unwrap!(row))
+            self.held_on.push(self.rests)
+        }
+    }
+
+    /// `cond` holds only where the question the current part rests on ends
+    /// with no
+    pub fn deny(self, cond: *Expr) {
+        self.tests.push(cond)
+        self.tests_on.push(self.rests)
+    }
+
+    /// What is known of (`x`, `iface`) while a question is open: true with
+    /// its row in `out`, null where it is open itself
+    pub fn answer(self, x: *Type, iface: *Type, out: *(*ConformanceRow?)) -> bool {
+        for var i: usize = 0; i < self.asked.size(); i += 2 {
+            if self.asked[i] == x && self.asked[i + 1] == iface {
+                self.rest_on(i / 2)
+                self.link_from.push(&null)
+                self.link_to.push(i / 2)
+                *out = if (i / 2 == self.given) => (self.given_is) else => &null
+                return true
+            }
+        }
+
+        for var i: usize = 0; i < self.held.size(); ++i {
+            if self.held[i]->conformer == x && self.held[i]->iface == iface {
+                self.rest_on(self.held_on[i])
+                *out = self.held[i]
+                return true
+            }
+        }
+
+        for var i: usize = 0; i < self.unmet.size(); ++i {
+            if self.unmet[i]->conformer == x && self.unmet[i]->iface == iface {
+                *out = self.unmet[i]
+                return true
+            }
+        }
+
+        return false
+    }
+
+    /// Question `q`, asked at `m`, closed with yes and rests on an outer one
+    /// (`rests`): what rested on `q` rests on that
+    pub fn hand_on(self, q: usize, const m: OpenMark) {
+        for var i = m.held; i < self.held.size(); ++i {
+            if self.held_on[i] >= q {
+                self.held_on[i] = self.rests
+            }
+        }
+
+        for var i = m.tests; i < self.tests.size(); ++i {
+            if self.tests_on[i] >= q {
+                self.tests_on[i] = self.rests
+            }
+        }
+
+        self.keep(m)
+    }
 }
 
 /// imports_reach's answers (`pub_only` off) for every file of one Sema run,
@@ -825,12 +981,13 @@ pub class SemaContext {
     /// Asked when a lookup first reaches the extension's target, and the
     /// answer is a lookup per path.
     pub var gate_answers: llvm::DenseMap<u64, bool>
-    /// No file MemberLookup's extension index reads changes while this TU's
-    /// Sema runs, so its MemberLookups share ext_index instead of each
-    /// building one. The driver sets it for a front group's TUs
+    /// No file MemberLookup's extension index reads changes during the rest
+    /// of this TU's Sema, so its MemberLookups share ext_index instead of each
+    /// building one. True for a front group's TUs from the start
     /// (SemaSlot::run_front): they declare no extension, and a barrier
     /// group, the only kind whose extensions change, never runs beside them.
-    /// The Semas die with their group, before any file is checked again.
+    /// For any other TU once T is done with its group (Sema::type_bodies).
+    /// The Semas die with their group, before any file is checked again
     pub var ext_stable: bool           = false
     pub var ext_index:  ExtensionIndex
     /// The virtual methods of the larger base classes (overridden_at).
@@ -1007,6 +1164,14 @@ pub class SemaContext {
     /// Set and put back by each pass that walks a body
     /// (TypeUtil::enter_body, enter_branch).
     pub var clause_bounds: [*ConstraintExpr]
+
+    /// The conformances being decided in this TU
+    pub var open_rows: OpenConformances
+    /// Conformer, interface, conformer, interface: the pairs that do not
+    /// conform though a generic declaration's witness stands for them in C++
+    /// (ConformanceRow::refused). ConformanceChecking::_carry_refused gives
+    /// each conformer's instance its row
+    pub var turned_away: [*Type]
 
     /// Every `where` dispatch group of this TU that WhereGuardCheck passed,
     /// flat: one group is a run of members sharing `where_lead`, in

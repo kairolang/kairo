@@ -435,6 +435,10 @@ extend IndexWalker {
                 w->field_bool(K_PADDING_RIGHT, true)
             }
 
+            if !self.inlays[i].tooltip.is_empty() {
+                w->field(K_TOOLTIP, self.inlays[i].tooltip)
+            }
+
             w->end_object()
         }
 

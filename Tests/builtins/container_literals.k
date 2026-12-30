@@ -14,7 +14,7 @@ fn main() -> i32 { return 0 }
 // --- lit wiring ---
 // RUN: %kairo %s --type-check-only
 // RUN: %kairo %s --print-ir 2>&1 | %FileCheck %s
-// CHECK: __kairo_ext_HashMap::reserve< ::builtin::string::string, signed int>((& m), static_cast<decltype(sizeof(0))>(2));
-// CHECK: __kairo_ext_HashMap::insert< ::builtin::string::string, signed int>((& m), ::builtin::string::string( ::__kairo_slit_1_{{[0-9a-f]+}}.b, 1, 1), 1);
-// CHECK: __kairo_ext_HashSet::reserve<signed int>((& s), static_cast<decltype(sizeof(0))>(3));
-// CHECK: __kairo_ext_HashSet::insert<signed int>((& s), 1);
+// CHECK: __kairo_ext_HashMap::reserve< ::builtin::string::string, signed int>((__builtin_addressof(m)), static_cast<decltype(sizeof(0))>(2));
+// CHECK: __kairo_ext_HashMap::insert< ::builtin::string::string, signed int>((__builtin_addressof(m)), ::builtin::string::string( ::__kairo_slit_1_{{[0-9a-f]+}}.b, 1, 1), 1);
+// CHECK: __kairo_ext_HashSet::reserve<signed int>((__builtin_addressof(s)), static_cast<decltype(sizeof(0))>(3));
+// CHECK: __kairo_ext_HashSet::insert<signed int>((__builtin_addressof(s)), 1);

@@ -170,6 +170,7 @@ import Sema::Check::ClassLifecycle::{
     lifecycle_of,
 }
 import Sema::Check::ConstEval::ConstEval
+import Sema::Resolve::AccessCheck::AccessCheck
 import Sema::Resolve::NameLookup::NameLookup
 import Sema::SemaContext::{
     SemaContext,
@@ -819,6 +820,7 @@ pub class CtorInitCheck derives RecursiveASTVisitor<CtorInitCheck> {
             var split = self._split_ctor_dependent(d, fields, def, index)
                 || self._split_ctor(d, fields, def, index)
             self._defer_unset(d, fields, def)
+            self._judge_left_out(fields, def)
             if split {
                 index += 1
                 // The in-class declaration carries the facts too: the class
@@ -936,16 +938,7 @@ pub class CtorInitCheck derives RecursiveASTVisitor<CtorInitCheck> {
                 continue
             }
 
-            var built = false
-            if f->ci_split != 0 {
-                for var j: usize = 0; j < f->ci_slots.size(); ++j {
-                    if f->ci_slots[j] == fd && f->ci_dense[j] {
-                        built = true
-                    }
-                }
-            }
-
-            if built {
+            if self._builds(f, fd) {
                 continue
             }
 
@@ -962,6 +955,48 @@ pub class CtorInitCheck derives RecursiveASTVisitor<CtorInitCheck> {
             }
 
             unwrap!(reg)->add_extent_literal(x)
+        }
+    }
+
+    /// Constructor `f` builds field `fd` from the value it assigns, on every
+    /// path
+    priv fn _builds(self, f: *FunctionDecl, fd: *FieldDecl) -> bool {
+        if f->ci_split == 0 {
+            return false
+        }
+
+        for var j: usize = 0; j < f->ci_slots.size(); ++j {
+            if f->ci_slots[j] == fd && f->ci_dense[j] {
+                return true
+            }
+        }
+
+        return false
+    }
+
+    /// A field that constructor `f` does not build is built before the body,
+    /// by a constructor of no arguments that nothing names: AccessCheck
+    /// judges it, once a constructor. A defaulted transfer builds each field
+    /// from the other object's
+    priv fn _judge_left_out(self, fields: FrozenList<*FieldDecl>, f: *FunctionDecl) {
+        if self._failed
+            || f->body_kind == FnBodyKind::Delete
+            || f->body_kind == FnBodyKind::Default && f->transfer != TransferKind::NotTransfer {
+            return
+        }
+
+        for var i: usize = 0; i < fields.size(); ++i {
+            var *fd = fields[i]
+            if is_null_addr(fd)
+                || fd->is_const()
+                || !Substitution(self.sc).built_from_nothing(fd)
+                || self._builds(f, fd) {
+                continue
+            }
+
+            if AccessCheck(self.sc).check_left_out(f, fd->type_, fd) {
+                return
+            }
         }
     }
 
@@ -1014,7 +1049,7 @@ pub class CtorInitCheck derives RecursiveASTVisitor<CtorInitCheck> {
                     b.first(at)
                     b.note(
                         fd->range.start,
-                        f"'{nm}' is declared here without an initializer; give it one, or write the constructor",
+                        f"'{nm}' is declared here {fd->no_value_text()}; give it one, or write the constructor",
                     )->child_first(fd->name.range)
                     b.emit()
                 } else {
@@ -1028,7 +1063,7 @@ pub class CtorInitCheck derives RecursiveASTVisitor<CtorInitCheck> {
                     b.first(at)
                     b.note(
                         fd->range.start,
-                        f"'{nm}' is declared here without an initializer; give it one, or write the constructor",
+                        f"'{nm}' is declared here {fd->no_value_text()}; give it one, or write the constructor",
                     )->child_first(fd->name.range)
                     b.emit()
                 }
@@ -1849,7 +1884,7 @@ pub class CtorInitCheck derives RecursiveASTVisitor<CtorInitCheck> {
         b.first(at)
         b.note(
             f->range.start,
-            f"'{nm}' is declared here without an initializer; the constructor must build it whole first ('self.{nm} = ...'), or give it an initializer",
+            f"'{nm}' is declared here {f->no_value_text()}; the constructor must build it whole first ('self.{nm} = ...'), or give it an initializer",
         )->child_first(f->name.range)
         var how = self._part_note(f)
         if how.size() > 0 {
@@ -2094,6 +2129,11 @@ pub class CtorInitCheck derives RecursiveASTVisitor<CtorInitCheck> {
             return false
         }
 
+        // refused where it is declared (InitCheck): one error
+        if !Substitution(self.sc).why_default_refused(unwrap!(f)).is_empty() {
+            return false
+        }
+
         for var j: usize = 0; j < self._dependent.size(); ++j {
             if self._dependent[j] == f {
                 return true
@@ -2219,7 +2259,7 @@ pub class CtorInitCheck derives RecursiveASTVisitor<CtorInitCheck> {
             b.first(at)
             b.note(
                 fd->range.start,
-                f"'{nm}' is declared here without an initializer; assign it in every constructor, or give it one",
+                f"'{nm}' is declared here {fd->no_value_text()}; assign it in every constructor, or give it one",
             )->child_first(fd->name.range)
             b.emit()
             return
@@ -2235,7 +2275,7 @@ pub class CtorInitCheck derives RecursiveASTVisitor<CtorInitCheck> {
         b.first(at)
         b.note(
             fd->range.start,
-            f"'{nm}' is declared here without an initializer; assign it whole in every constructor ('self.{nm} = ...'), or give it one",
+            f"'{nm}' is declared here {fd->no_value_text()}; assign it whole in every constructor ('self.{nm} = ...'), or give it one",
         )->child_first(fd->name.range)
         // Writing its elements one by one is the likely attempt: they need
         // the whole value to exist first.

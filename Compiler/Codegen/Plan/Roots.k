@@ -60,6 +60,7 @@ import Codegen::Plan::Early
 import Codegen::Plan::EmitPlan::{
     EmitPlan,
     ExtScope,
+    OwnText,
     PlanMode,
     PlanNeed,
 }
@@ -312,6 +313,7 @@ extend EmitPlan {
             return i
         }
 
+        var own   = OwnText(&self)
         var fresh = ExtScope()
         fresh.ns   = ns
         fresh.name = name.copy()
@@ -766,7 +768,8 @@ extend EmitPlan {
     /// visible_bodies chooses: the foreign ones a preamble declares, a header's
     /// own, both for an include. An importer cannot read an `extern const` in
     /// a constant expression, so the definition, like a consteval body, is part
-    /// of the interface.
+    /// of the interface. A written header's hidden constants come with them
+    /// (Speller::header_copy)
     fn visible_eval_vars(self) -> [*Declarations::VariableDecl] {
         if self._mode == PlanMode::Include {
             return self.include_eval_vars()
@@ -792,7 +795,11 @@ extend EmitPlan {
         var pick: [*Declarations::VariableDecl]
         for var i: usize = 0; i < self._set.size(); ++i {
             var *v? = dyn_cast<Declarations::VariableDecl>(self._set[i])
-            if v == &null || !v->is_eval() || v->init == &null || v->is_poisoned() {
+            if v == &null || v->init == &null || v->is_poisoned() {
+                continue
+            }
+
+            if !v->is_eval() && !self._spell.header_copy(v) {
                 continue
             }
 

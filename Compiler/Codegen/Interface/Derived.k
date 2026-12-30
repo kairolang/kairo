@@ -47,6 +47,7 @@ import Codegen::Plan::EmitPlan::PlanTier
 import Codegen::Spell::Spell::Speller
 import Codegen::WrapForms::WrapForms
 import Location::SourceRange::SourceRange
+import Support::Escape::c_string_literal
 import Support::NullAddr::is_null_addr
 import Token::TokenKind::TokenKind
 
@@ -61,7 +62,7 @@ extend InterfaceEmitter {
     /// eval fn, an eval binding, a record with eval members). Which foreign
     /// body holds a literal is not known here, so any eval entry counts.
     /// `inline constexpr unsigned char __kairo_estrh_<len>_<hash>[len + 1] =
-    /// {b..., 0};` for each long compile-time string the plan holds
+    /// "...";` for each long compile-time string the plan holds
     /// (EmitPlan::big_strs, Compiler/Spec/Eval.md#value-nodes), at global scope. `inline` and
     /// named for its content, so every TU and header that writes one writes
     /// the same entity, which the linker keeps once; a header guards each
@@ -108,12 +109,7 @@ extend InterfaceEmitter {
             var s = "inline constexpr unsigned char " + LowerTargets::eval_str_hashed(
                 h,
                 len,
-            ) + "[" + f"{len + 1}" + "] = {"
-            for var b: usize = 0; b < len; ++b {
-                s += f"{(p[b] as u32)}, "
-            }
-
-            s += "0};"
+            ) + "[" + f"{len + 1}" + "] = " + c_string_literal(p, len) + ";"
             self._cg->out()->spell(self._tu_at(), s)
             self._cg->out()->brk()
             if header {
@@ -125,11 +121,13 @@ extend InterfaceEmitter {
     }
 
     /// `inline constexpr ::__kairo_slit_t<len + 1> __kairo_slit_<len>_<hash>
-    /// = {cp, {b..., 0}};`: one string literal of the two-word library
+    /// = {cp, "..."};`: one string literal of the two-word library
     /// (LowerTargets::lit_str), its codepoint count in the word before its
     /// bytes. A constant with a constant initializer, so it is read-only
     /// data; `inline` and named for its content, as a long compile-time
-    /// string is. The struct template is written once, before the first.
+    /// string is. The bytes and their NUL are one string literal: a list of
+    /// them is a token, an expression and a conversion a byte to clang. The
+    /// struct template is written once, before the first.
     priv fn _lit_str(self, h: u64, len: usize, p: kairo::std::ConstPtr<u8>, header: bool) {
         // estr_seen holds these objects too (one TU spells a literal one
         // way), and LowerTargets::lit_str_type_key once the struct template
@@ -188,12 +186,7 @@ extend InterfaceEmitter {
         var s = "inline constexpr ::" + LowerTargets::lit_str_type() + "<" + f"{len + 1}" + "> " + LowerTargets::lit_str(
             h,
             len,
-        ) + " = {" + f"{cp}" + ", {"
-        for var b: usize = 0; b < len; ++b {
-            s += f"{(p[b] as u32)}, "
-        }
-
-        s += "0}};"
+        ) + " = {" + f"{cp}" + ", " + c_string_literal(p, len) + "};"
         self._cg->out()->spell(self._tu_at(), s)
         self._cg->out()->brk()
         if header {
@@ -540,7 +533,7 @@ extend InterfaceEmitter {
         }
     }
 
-    /// ` { if (this != &o) { this->X::~X(); ::new (static_cast<void*>(this))
+    /// ` { if (this != address of o) { this->X::~X(); ::new (static_cast<void*>(this))
     /// X(o); } return *this; }` (`static_cast<X&&>(o)` from a `@move`
     /// constructor). Nothing on self-assignment: destroying first would
     /// leave nothing to build from. The destructor call is qualified, so it
@@ -559,7 +552,9 @@ extend InterfaceEmitter {
                   else => "o"
         var place = if (x->is_constexpr()) => ("::std::" + LowerTargets::cx_construct_at() + "(this, " + src + ");")
                     else => ("::new (static_cast<void*>(this)) " + nm + "(" + src + ");")
-        return " { if (this != &o) { this->" + nm + "::~" + nm + "(); " + place + " } return *this; }"
+        return " { if (this != " + LowerTargets::address_of(
+            "o",
+        ) + ") { this->" + nm + "::~" + nm + "(); " + place + " } return *this; }"
     }
 
     /// What a Constrained `op =` asks of an instance: every by-value field
@@ -853,7 +848,9 @@ extend InterfaceEmitter {
         )
 
         self._cg->out()->brk()
-        var s = "template <class H, class... R> union " + pu + "<H, R...> { H " + hd + "; " + pu + "<R...> " + rs + "; " + pu + "() noexcept {} " + "template <class F> " + pu + "(" + vt + "<0>, F&& f) noexcept : " + hd + "(static_cast<F&&>(f)()) {} " + "template <" + u + " K, class F> requires (K > 0) " + pu + "(" + vt + "<K>, F&& f) noexcept : " + rs + "(" + vt + "<K - 1>{}, static_cast<F&&>(f)) {} " + pu + "(const " + pu + "&) requires " + tc + " = default; " + pu + "(const " + pu + "&) noexcept requires (!" + tc + ") {} " + pu + "(" + pu + "&&) requires " + tc + " = default; " + pu + "(" + pu + "&&) noexcept requires (!" + tc + ") {} " + pu + "& operator=(const " + pu + "&) requires " + tc + " = default; " + pu + "& operator=(" + pu + "&&) requires " + tc + " = default; " + "~" + pu + "() requires " + td + " = default; " + "~" + pu + "() noexcept requires (!" + td + ") {} " + "template <" + u + " K> auto& " + get + "() noexcept { if constexpr (K == 0) { return " + hd + "; } else { return " + rs + ".template " + get + "<K - 1>(); } } " + "template <" + u + " K> const auto& " + get + "() const noexcept { if constexpr (K == 0) { return " + hd + "; } else { return " + rs + ".template " + get + "<K - 1>(); } } " + "void " + ds + "(" + u + " k) noexcept { if (k == 0) { " + hd + ".~H(); } else { " + rs + "." + ds + "(k - 1); } } " + "template <class O> void " + cf + "(" + u + " k, O&& o) noexcept { if (k == 0) { new (&" + hd + ") H(static_cast<O&&>(o)." + hd + "); } " + "else { " + rs + "." + cf + "(k - 1, static_cast<O&&>(o)." + rs + "); } } };"
+        var s = "template <class H, class... R> union " + pu + "<H, R...> { H " + hd + "; " + pu + "<R...> " + rs + "; " + pu + "() noexcept {} " + "template <class F> " + pu + "(" + vt + "<0>, F&& f) noexcept : " + hd + "(static_cast<F&&>(f)()) {} " + "template <" + u + " K, class F> requires (K > 0) " + pu + "(" + vt + "<K>, F&& f) noexcept : " + rs + "(" + vt + "<K - 1>{}, static_cast<F&&>(f)) {} " + pu + "(const " + pu + "&) requires " + tc + " = default; " + pu + "(const " + pu + "&) noexcept requires (!" + tc + ") {} " + pu + "(" + pu + "&&) requires " + tc + " = default; " + pu + "(" + pu + "&&) noexcept requires (!" + tc + ") {} " + pu + "& operator=(const " + pu + "&) requires " + tc + " = default; " + pu + "& operator=(" + pu + "&&) requires " + tc + " = default; " + "~" + pu + "() requires " + td + " = default; " + "~" + pu + "() noexcept requires (!" + td + ") {} " + "template <" + u + " K> auto& " + get + "() noexcept { if constexpr (K == 0) { return " + hd + "; } else { return " + rs + ".template " + get + "<K - 1>(); } } " + "template <" + u + " K> const auto& " + get + "() const noexcept { if constexpr (K == 0) { return " + hd + "; } else { return " + rs + ".template " + get + "<K - 1>(); } } " + "void " + ds + "(" + u + " k) noexcept { if (k == 0) { " + hd + ".~H(); } else { " + rs + "." + ds + "(k - 1); } } " + "template <class O> void " + cf + "(" + u + " k, O&& o) noexcept { if (k == 0) { new (" + LowerTargets::address_of(
+            hd,
+        ) + ") H(static_cast<O&&>(o)." + hd + "); } " + "else { " + rs + "." + cf + "(k - 1, static_cast<O&&>(o)." + rs + "); } } };"
         self._cg->out()->spell(at, s)
         self._cg->out()->brk()
     }

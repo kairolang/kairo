@@ -14,7 +14,7 @@
 // --- lit wiring -----------------------------------------------------------
 // REQUIRES: sysroot-x86_64-uefi, uefi-run-x86_64, shell
 // RUN: rm -rf %t.sys %t.os %t.*.efi && cp -r %S/../../../Lib/os %t.os
-// RUN: python3 %S/../../../Scripts/sys_gen.py gen --out %t.sys
+// RUN: python3 %S/../../../Scripts/gen.py sys gen --out %t.sys
 // RUN: { echo "#define OS_LATE_CORES_MS 6000"; cat %S/../../../Lib/os/include/thread_rt.c %S/inputs/threads_late_lent.c; } > %t.os/include/thread_rt.c
 // RUN: %kairo --os-dir %t.os --sys-dir %t.sys %S/inputs/threads_late_lent_program.k -DIN --target=x86_64-unknown-uefi -o %t.in.efi
 // RUN: %uefi_run x86_64 %t.in.efi '--qemu=-smp 2' --until "lent: done" --timeout 90 | %FileCheck %s --check-prefix=IMAGE

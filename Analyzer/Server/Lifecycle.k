@@ -69,10 +69,7 @@ import TextScan::{
     spans,
 }
 import Tuning::*
-import Workspace::CompileCommandsLoader::{
-    Project,
-    project_file_name,
-}
+import Workspace::CompileCommandsLoader::Project
 import std::io
 
 extend Server {
@@ -193,6 +190,9 @@ extend Server {
             self.inlay_max = iml as usize
         }
 
+        self.inlay_defaults = (d->get(opts, OPT_INLAY_DEFAULTS) == json_none())
+            || d->get_bool(opts, OPT_INLAY_DEFAULTS)
+
         // On unless the client says `liveCheck: false` (the default, see
         // LanguageServer.md section 10). The environment
         // decides for a whole session whatever the editor sends:
@@ -297,6 +297,11 @@ extend Server {
 
         self.refresh_inlays = d->get_bool(
             d->get(ws, "inlayHint"),
+            K_REFRESH_SUPPORT,
+        )
+
+        self.refresh_lenses = d->get_bool(
+            d->get(ws, "codeLens"),
             K_REFRESH_SUPPORT,
         )
 

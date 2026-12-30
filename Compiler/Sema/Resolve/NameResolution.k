@@ -96,6 +96,7 @@ import AST::DeclFacts::{
     decl_is_ffi,
     decl_is_ffi_tag,
     decl_name_imm,
+    decl_name_tok,
     decl_requires_clause,
     decl_set_spec_kind,
     decl_spec_args,
@@ -120,7 +121,10 @@ import AST::LangItems::{
     self_formatting_class,
     to_string,
 }
-import AST::Mixin::Annotation::AnnotationKind
+import AST::Mixin::Annotation::{
+    AnnotationKind,
+    VisibilityKind,
+}
 import AST::Node::Base::{
     AstPattern,
     Decl,
@@ -184,7 +188,10 @@ import AST::Node::Types::{
     TypeOfType,
 }
 import AST::OperatorFacts::OperatorFacts
-import AST::VisibilityFacts::overlay_target_visible
+import AST::VisibilityFacts::{
+    overlay_target_visible,
+    visibility_word,
+}
 import AST::Visitor::RecursiveASTVisitor::RecursiveASTVisitor
 import Diagnostic::Code::DiagCode
 import Diagnostic::DiagBuilder::DiagBuilder
@@ -782,12 +789,17 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
         // reaching into a header's namespace is Foreign's, not this file's.
         for var k: usize = 0; k < scopes.size(); ++k {
             var *s = (scopes)[k]
-            if s->dc_symbols == &null || NameLookup::tu_of(s) != self.sc->tu {
+            if NameLookup::tu_of(s) != self.sc->tu {
                 return
             }
         }
 
         for var k: usize = 0; k < scopes.size(); ++k {
+            // An empty block has no table, and nothing to judge
+            if scopes[k]->dc_symbols == &null {
+                continue
+            }
+
             var rows: [SymbolTable::Entry]
             unwrap!(scopes[k]->dc_symbols)->collect_entries(&rows)
             for var r: usize = 0; r < rows.size(); ++r {
@@ -1609,9 +1621,123 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
                 self._link_group<Declarations::EnumDecl>(e, *group)
             } case DeclKind::ModuleDecl {
                 self._link_group<Declarations::ModuleDecl>(e, *group)
+                self._one_visibility(e, *group)
             } default {
                 self._redefinition(dc, e, *group, "redefined")
             }
+        }
+    }
+
+    /// The blocks of one module that write a visibility write the same one
+    /// (modules.mdx, Reopening Rules): a use from another file reads the first
+    /// block's alone, so a `priv` on a later one would hide nothing. A block
+    /// with no modifier has no visibility of its own: beside a `pub` one it
+    /// changes nothing, beside a `priv` or `prot` one the use would take one
+    /// answer for both blocks, so the pair is refused (_bare_beside).
+    /// `group` holds the blocks of a file-scope `eval if` after the others, so
+    /// the first one is found by its place in the file
+    priv fn _one_visibility(self, e: SymbolTable::Entry, const group: [*Decl]) {
+        var *sm           = self.sc->ctx->sm
+        var first: *Decl? = null
+        for var i: usize = 0; i < group.size(); ++i {
+            var *d = (group)[i]
+            if !d->has_visibility() {
+                continue
+            }
+
+            if first == &null {
+                first = d
+                continue
+            }
+
+            var here  = decl_name_tok(d).range.start
+            var there = decl_name_tok(first).range.start
+            if sm->same_file(here, there) && here.raw() < there.raw() {
+                first = d
+            }
+        }
+
+        if first == &null {
+            return
+        }
+
+        if first->visibility != VisibilityKind::Public {
+            self._bare_beside(e, group, unwrap!(first))
+        }
+
+        for var i: usize = 0; i < group.size(); ++i {
+            var *d = (group)[i]
+            if !d->has_visibility() || d->visibility == first->visibility {
+                continue
+            }
+
+            var name = e.name.describe(self.sc->ctx)
+            var was  = visibility_word(first->visibility)
+            var at   = decl_name_tok(d).range
+            var home = decl_name_tok(first).range
+            var which = if (sm->same_file(at.start, home.start)) => "its first block"
+                        else => "another block"
+            var b = self.sc->diag->report(
+                DiagID::R001E,
+                at.start,
+                f"module '{name}' is reopened as '{visibility_word(d->visibility)}', but {which} is '{was}'; every block of a module has one visibility",
+            )
+
+            b.first(at)
+            b.note(
+                DiagCode(DiagID::R001N),
+                home.start,
+                f"'{name}' is '{was}' here",
+            )->child_first(home)
+
+            // a group's keyword covers its other members too, and a module a
+            // macro wrote has the macro call at its keyword: no edit there
+            var kw = d->visibility_range()
+            if kw.is_valid()
+                && sm->get_text(kw) == visibility_word(d->visibility)
+                && !("{" in sm->get_text(SourceRange(kw.end, at.start))) {
+                b.fix(kw, was, f"reopen it as '{was}'")
+            }
+
+            b.emit()
+            d->poison()
+        }
+    }
+
+    /// Refuse a block of `group` with no modifier beside `shut`, the module's
+    /// first block that writes one, a `priv` or `prot`. Reported once, at the
+    /// later of the two
+    priv fn _bare_beside(self, e: SymbolTable::Entry, const group: [*Decl], shut: *Decl) {
+        for var i: usize = 0; i < group.size(); ++i {
+            var *d = (group)[i]
+            if d->has_visibility() {
+                continue
+            }
+
+            var *sm  = self.sc->ctx->sm
+            var bare = decl_name_tok(d).range
+            var home = decl_name_tok(shut).range
+            var ahead = sm->same_file(bare.start, home.start) && bare.start.raw() < home.start.raw()
+            var at   = if (ahead) => home else => bare
+            var name = e.name.describe(self.sc->ctx)
+            var word = visibility_word(shut->visibility)
+            var b = self.sc->diag->report(
+                DiagID::R001E,
+                at.start,
+                f"module '{name}' has a '{word}' block and one that writes no visibility; this is not supported yet, write '{word}' on every block or on none",
+            )
+
+            b.first(at)
+            b.note(
+                DiagCode(DiagID::R001N),
+                if (ahead) => bare.start else => home.start,
+                if (ahead) => f"'{name}' writes no visibility here"
+                else => f"'{name}' is '{word}' here",
+            )->child_first(if (ahead) => bare else => home)
+
+            b.emit()
+            d->poison()
+            return
         }
     }
 

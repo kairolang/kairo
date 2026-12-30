@@ -20,7 +20,7 @@
 // REQUIRES: qemu-system-x86, shell
 // RUN: rm -rf %t.sys %t.os %t.i686 %t.crash %t.stage %t.x64 && cp -r %S/../../../Lib/os %t.os
 // RUN: { echo "#define OS_LATE_CORES_MS 5000"; cat %S/../../../Lib/os/include/thread_rt.c; } > %t.os/include/thread_rt.c
-// RUN: python3 %S/../../../Scripts/sys_gen.py gen --out %t.sys
+// RUN: python3 %S/../../../Scripts/gen.py sys gen --out %t.sys
 // RUN: %kairo --os-dir %t.os --sys-dir %t.sys %S/../uefi/inputs/threads_late_program.k %S/../uefi/inputs/threads_cores.c %S/inputs/threads_late_page.c -DJOIN -DPAGE --target=i686-unknown-none-elf --image=multiboot2 -o %t.i686
 // RUN: python3 %S/inputs/qemu_kernel.py %t.i686 --smp 4 --until "late: done" | %FileCheck %s --check-prefix=JOIN
 // RUN: %kairo --os-dir %t.os --sys-dir %t.sys %S/../uefi/inputs/threads_late_program.k %S/../uefi/inputs/threads_cores.c -DCRASH --target=i686-unknown-none-elf --image=multiboot2 -o %t.crash

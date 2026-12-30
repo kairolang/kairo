@@ -53,6 +53,7 @@
 
 ffi "c++" import "llvm/ADT/StringMap.h"
 ffi "c++" import "llvm/ADT/StringSet.h"
+ffi "c++" import "llvm/BinaryFormat/Magic.h"
 ffi "c++" import "llvm/Support/FileSystem.h"
 ffi "c++" import "llvm/Support/Path.h"
 ffi "c++" import "llvm/ADT/SmallString.h"
@@ -1096,6 +1097,20 @@ pub class HeaderSet {
         return order
     }
 
+    /// Whether the file at `path` is a program, an object or an archive, so
+    /// no header whatever its name: `kairo m.k -o mutex` puts one where a
+    /// later `ffi import "mutex"` in m.k looks first. A text stub library
+    /// counts as text: any file that starts with a brace has its magic
+    pub static fn holds_code(const path: string) -> bool {
+        var magic = llvm::file_magic()
+        if llvm::identify_magic(llvm::Twine(kairo::sref(path)), &magic).value() != 0 {
+            return false
+        }
+
+        var kind = (magic as llvm::file_magic::Impl)
+        return kind != llvm::file_magic::unknown && kind != llvm::file_magic::tapi_file
+    }
+
     /// Whether `spelled` (as written in the .k, unquoted) was imported `ffi "c"`.
     fn is_c_header(self, const spelled: string) -> bool {
         for var i: usize = 0; i < self.headers.size(); ++i {
@@ -1608,11 +1623,28 @@ pub class HeaderSet {
                 self._main_header.push(i as u32)
             }
 
-            self._main.push_string("#include \"")
-            self._main.push_string(self.headers[i])
-            self._main.push_string("\"\n")
-            self._main_locs.push(at)
-            self._main_header.push(i as u32)
+            // The quoted search starts in import_dir (below), the angled one
+            // after it: clang reads what resolve_spelling names. Tested first,
+            // as clang retries a failed angled include as a quoted one
+            var *h              = &self.headers[i]
+            var lines: [string] = [f"#include \"{*h}\""]
+            if self.import_dir.size() > 0 && HeaderSet::holds_code(f"{self.import_dir}/{*h}") {
+                lines = [
+                    f"#if __has_include(<{*h}>)",
+                    f"#include <{*h}>",
+                    "#else",
+                    f"#error '{*h}' file not found: the file of that name beside the import is a program, an object or an archive",
+                    "#endif",
+                ]
+            }
+
+            for *l in lines {
+                self._main.push_string(*l)
+                self._main.push_string("\n")
+                self._main_locs.push(at)
+                self._main_header.push(i as u32)
+            }
+
             if c {
                 self._main.push_string("}\n")
                 self._main_locs.push(SourceRange::invalid())
@@ -1711,6 +1743,11 @@ pub class HeaderSet {
         self._act       = kairo::std::create<HeaderSetAction>()
         self._act->_set = &self
 
+        // A file that is no C++ gives an error per token, each formatted and
+        // kept. Only the parse is capped: past the limit clang stops
+        // instantiating, and Sema asks a live set for instances
+        self._ci->getDiagnostics().setErrorLimit(be->error_limit())
+
         // BeginSourceFile + Execute, NOT ExecuteAction: EndSourceFile would
         // destroy the ASTContext, and the whole point is that it lives on.
         var ran = begin_and_execute(
@@ -1719,6 +1756,8 @@ pub class HeaderSet {
             fe->Inputs[0],
             &self._began,
         )
+
+        self._ci->getDiagnostics().setErrorLimit(0)
 
         // The parser leaves no current scope, and a later instantiation of a
         // body (a range-for) reads it.
@@ -1744,6 +1783,11 @@ pub class HeaderSet {
         a->ksm       = unwrap!(self._ksm)
         a->fidmap    = unsafe &self.cfid_to_kfid
         a->main_locs = unsafe &self._main_locs
+        var *be? = self.backend()
+        if be != null {
+            a->lib_roots = be->library_dirs()
+        }
+
         var *de = &self._ci->getDiagnostics()
         self._clients.push(de->getClient())
         de->setClient(a, false)

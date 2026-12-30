@@ -1,18 +1,18 @@
 name: Language design proposal
-description: A change to syntax, semantics, or the type system. Substantive proposals only, small changes go in Discussions first.
+description: A change to syntax, semantics, or the type system
 title: "[design] "
 labels: ["language-design", "needs-discussion"]
 body:
   - type: markdown
     attributes:
       value: |
-        Design proposals require justification beyond preference. If this is exploratory, open a thread in [Discussions](https://github.com/kairolang/kairo/discussions) first.
+        Small changes and open ideas go to [Discussions](https://github.com/kairolang/kairo/discussions) first
 
   - type: textarea
     id: summary
     attributes:
       label: Summary
-      description: One paragraph describing the proposed change.
+      description: One paragraph
     validations:
       required: true
 
@@ -20,7 +20,7 @@ body:
     id: motivation
     attributes:
       label: Motivation
-      description: What problem does this solve? Reference concrete examples where the current language is inadequate.
+      description: The problem, with examples in the current language
     validations:
       required: true
 
@@ -28,7 +28,7 @@ body:
     id: proposal
     attributes:
       label: Proposed design
-      description: Syntax, semantics, type rules. Include code samples showing the proposed behavior.
+      description: Syntax, semantics, and type rules, with code samples
       render: rust
     validations:
       required: true
@@ -37,7 +37,6 @@ body:
     id: alternatives
     attributes:
       label: Alternatives considered
-      description: Other designs that could solve the same problem, and why this one was chosen.
     validations:
       required: true
 
@@ -51,4 +50,4 @@ body:
     id: drawbacks
     attributes:
       label: Drawbacks and open questions
-      description: Costs of the proposal, edge cases, unresolved aspects.
+      description: Costs, edge cases, unresolved points

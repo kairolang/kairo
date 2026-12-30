@@ -1,0 +1,5 @@
+# As extension_reads.replay, where k.k's extension implements an interface.
+step v_imports_what_k_does
+replace s/v.k:::import lib::*:::import lib::*\nimport late::*
+step k_implements_for_another
+replace s/k.k:::\npub fn k(:::\nextend D impl Named {\n    pub fn name(self) -> i32 {\n        return 2\n    }\n}\n\npub fn k(

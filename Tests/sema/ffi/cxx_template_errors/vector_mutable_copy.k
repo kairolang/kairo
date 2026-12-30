@@ -31,7 +31,7 @@ fn main() -> i32 {
 // RUN: { %kairo %t/box.k -o %t/box.exe --cache-dir %t/c1 2>&1 || true; } > %t/diag.txt
 // RUN: %FileCheck %s --input-file=%t/diag.txt --implicit-check-not="error [" --implicit-check-not="in instantiation of"
 // RUN: { %kairo %t/box.k -o %t/box.exe --cache-dir %t/c1 --diag-cxx-chain 2>&1 || true; } | %FileCheck %s --check-prefix=CHAIN
-// RUN: python3 %S/../../../../Scripts/apply_fixits.py --from %t/diag.txt 2>&1 | %FileCheck %s --check-prefix=APPLIED
+// RUN: python3 %S/../../../../Scripts/check.py fixits --from %t/diag.txt 2>&1 | %FileCheck %s --check-prefix=APPLIED
 // RUN: %kairo %t/box.k -o %t/fixed.exe --cache-dir %t/c2
 // RUN: %t/fixed.exe
 //

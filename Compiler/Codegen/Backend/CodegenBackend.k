@@ -112,10 +112,10 @@ import Codegen::Sink::TokenStreamPrinter::{
     PrintedStreams,
     TokenStreamPrinter,
 }
-import Config::LibraryRoots::library_roots
 import Diagnostic::BufferedDiagSink::BufferedDiagSink
 import Diagnostic::ClangDiagAdapter::ClangDiagAdapter
 import Diagnostic::Code::DiagCode
+import Diagnostic::Diagnostic::Diagnostic
 import Diagnostic::Registry::DiagID
 import Interop::Clang::ClangBackend::{
     ClangBackend,
@@ -162,6 +162,7 @@ import Sema::Type::LaneRules::{
 import Support::Ascii::string_from_ref
 import Support::FileIO::AtomicFile::publish_bytes
 import Support::FileIO::Path::Path
+import Support::FileIO::RecordedPaths::RecordedPaths
 import Support::NullAddr::is_null_addr
 import Support::NullAddr::unset_ptr
 import Support::TimeReport::{
@@ -262,6 +263,7 @@ pub class CodegenBackend derives TokenFiller {
     priv var _agree_said:  bool           = false
     priv var _agree_found: [AgreeFinding]
     priv var _saw_time:    bool           = false ///< saw_time
+    priv var _unasked:     bool           = false ///< unasked_place
     /// Kairo fids of the header files in _sets outside every include closure
     /// of this file's ffi imports: their strong definitions are another
     /// TU's to emit (defines_from).
@@ -993,6 +995,7 @@ pub class CodegenBackend derives TokenFiller {
         ktime_clang_end(*clang_time)
         self._agree_report(inj)
         self._saw_time = self._saw_time || inj->saw_time
+        self._unasked  = self._unasked || inj->agree != &null && inj->agree->unasked_places > 0
         return ok
     }
 
@@ -1038,12 +1041,19 @@ pub class CodegenBackend derives TokenFiller {
         self._agree_said = false
         self._agree_found.clear()
         self._saw_time = false
+        self._unasked  = false
     }
 
     /// A run of this TU expanded __DATE__, __TIME__ or __TIMESTAMP__ itself
     /// (KairoInject::saw_time).
     fn saw_time(self) -> bool {
         return self._saw_time
+    }
+
+    /// A run of this TU put a place of Kairo code into the object that the
+    /// fill did not ask for (SemaAgreeTable::unasked_places)
+    fn unasked_place(self) -> bool {
+        return self._unasked
     }
 }
 
@@ -1187,6 +1197,11 @@ pub fn line_levels(be: *ClangBackend, const text: string, arch: LaneArch) -> Lin
 /// CODEGEN_PCH_GROUP.
 pub
 const CODEGEN_GROUP: u8 = 11
+
+/// ThreadPool group of the interface PCHs, which are built while the
+/// fan-out's group hashes streams. 13 is NATIVE_GROUP, 15 SEMA_GROUP
+pub
+const INTERFACE_GROUP: u8 = 14
 
 /// What every TU of one _codegen shares, read-only during the
 /// fan-out: the backend, the plan's tables, the merged PCH and the
@@ -1342,10 +1357,16 @@ pub class CodegenJob {
     /// -source-date-epoch fixes them: the object holds when it was built,
     /// so it is neither fetched nor stored.
     pub var time_macro: bool = false
-    /// How many of ctx->diag_sink's diagnostics predate hash_stream: a
-    /// TU that compiles drops what the hash's fill reported, since its own
-    /// fill reports the same again.
-    pub var diag_mark: usize = 0
+    /// `stream` holds the position of each token: under -g, and for a stream
+    /// with a call that asks for its place (HashSink::asks_place)
+    pub var place_keyed: bool = false
+    /// Clang put a place of Kairo code into the object, and `stream` holds
+    /// none: the object is not stored
+    pub var place_unkeyed: bool = false
+    /// What hash_stream's fill reported, kept apart from ctx->diag_sink: the
+    /// codegen-time diagnostics of a TU the cache serves (replay_hashed). A
+    /// TU that compiles leaves them here, its own fill reports the same
+    priv var _hashed: [*Diagnostic]
     /// The disagreements the Sema agreement pass found in this TU: its
     /// walk's when the TU compiled, the ones stored beside its object when
     /// the object is reused (ObjectCache::fetch). The driver stores them
@@ -1558,26 +1579,15 @@ pub class CodegenJob {
             kairo::std::destroy(a)
         }
 
-        a->sink     = &self.sink
-        a->ksm      = be->ksm()
-        a->kfid     = self.fid
-        a->locmap   = locmap
-        a->reanchor = true
+        a->sink      = &self.sink
+        a->ksm       = be->ksm()
+        a->kfid      = self.fid
+        a->locmap    = locmap
+        a->reanchor  = true
+        a->lib_roots = be->library_dirs()
         var *ci = self.ctx->ci
         if !is_null_addr(ci) {
             a->cxx_chain = ci->diag.cxx_chain
-            // The library's own files are never the anchor: its root as the
-            // resource layout places it, and the directories passed in its
-            // place.
-            for var row: usize = 0; row < library_roots()->size(); ++row {
-                if !ci->target.resource_dir.is_empty() {
-                    a->lib_roots.push(
-                        ci->target.resource_dir.copy() + "/" + (*library_roots())[row].subdir,
-                    )
-                }
-
-                a->lib_roots.push(ci->pp.root_dir(row))
-            }
         }
 
         var cg = CodegenBackend(
@@ -1617,6 +1627,8 @@ pub class CodegenJob {
         // and a TU that is not clean is rare enough to pay for twice.
         if self.iface != &null && self.sink.size() > 0 {
             self.sink.discard()
+            // clang counts the errors in its client, and a run after one fails
+            a->clear()
             self.written.clear()
             cg.set_interface_pch(&null)
             cg.forget_runs()
@@ -1627,6 +1639,10 @@ pub class CodegenJob {
         // Of the runs that wrote the object kept.
         if cg.saw_time() {
             self.time_macro = true
+        }
+
+        if cg.unasked_place() && !self.place_keyed {
+            self.place_unkeyed = true
         }
 
         // The driver already put the interface PCH's findings for this TU's
@@ -1647,6 +1663,8 @@ pub class CodegenJob {
         for var c: *CodegenJob in self.companions {
             @destroy c
         }
+
+        self._free_hashed()
 
         if self.plan != &null {
             @destroy self.plan
@@ -1672,16 +1690,27 @@ pub class CodegenJob {
     ///
     /// Any thread, as the fan-out's fills are: it reads what Sema
     /// finished and prepare_shared filled, and writes only its own
-    /// context and this TU's diag_sink. What that fill reports is
-    /// the TU's codegen-time diagnostics: kept for a TU the cache
-    /// serves (they are its replay), dropped for one that compiles
-    /// (diag_mark).
-    pub fn hash_stream(self, r: *CodegenRun, with_locs: bool) {
-        self.diag_mark = self.ctx->diag_sink.size()
-        var hs = HashSink(self.ctx->sm, self.ctx->tcm, with_locs)
+    /// context and this TU's diag_sink, both under the plan's lease: the
+    /// interface PCH's stream may ask for the same plan at the same time
+    ///
+    /// `places`: hash token positions too, each file by its path in the form
+    /// `paths` gives. Without, a stream that turns out to need them is hashed
+    /// again
+    pub fn hash_stream(self, r: *CodegenRun, paths: *RecordedPaths, places: bool) {
+        self.place_keyed = places || self._hash_fill(r, &null)
+        if self.place_keyed {
+            self._hash_fill(r, paths)
+        }
+    }
+
+    /// One fill of hash_stream. Whether a call of the stream asks for its
+    /// place
+    priv fn _hash_fill(self, r: *CodegenRun, paths: *RecordedPaths?) -> bool {
+        var hs = HashSink(self.ctx->sm, self.ctx->tcm, paths)
         self.make_plan(r)
         var *plan = unwrap!(self.plan)
         var lease = PlanLease(plan, &hs, self.ctx)
+        var mark  = self.ctx->diag_sink.size()
         var *cg   = plan->cg()
         var ir    = EmitIR(cg)
         var ie    = InterfaceEmitter(cg, plan)
@@ -1689,8 +1718,24 @@ pub class CodegenJob {
         ie.run()
         ir.emit_tu(plan)
         ie.emit_home_instantiations()
+        self._free_hashed()
+        self._hashed      = self.ctx->diag_sink.take_after(mark)
         self.stream       = hs.digest()
         self.stream_files = hs.files()
+        return hs.asks_place
+    }
+
+    priv fn _free_hashed(self) {
+        for var d: *Diagnostic in self._hashed {
+            @destroy d
+        }
+
+        self._hashed.clear()
+    }
+
+    /// Reports what hash_stream's fill found: the TU is not compiled
+    pub fn replay_hashed(self) {
+        self.ctx->diag_sink.give_back(&self._hashed)
     }
 
     /// The Preamble plan of this TU, on its own context with no sink yet,
@@ -1773,11 +1818,12 @@ pub enum QueueStep derives u8 {
 pub class CodegenQueue {
     pub var run:  *CodegenRun = unset_ptr<CodegenRun>()
     pub var step: QueueStep   = QueueStep::Compile
-    /// HashStream only: hash token positions too (ObjectCache::with_locs).
-    pub var  with_locs: bool                      = false
-    priv var _jobs:     [*CodegenJob]
-    priv var _order:    [usize]
-    priv var _next:     kairo::std::Atomic<usize> = kairo::std::Atomic<usize>(0)
+    /// HashStream only: hash_stream's
+    pub var  paths:  *RecordedPaths            = unset_ptr<RecordedPaths>()
+    pub var  places: bool                      = false
+    priv var _jobs:  [*CodegenJob]
+    priv var _order: [usize]
+    priv var _next:  kairo::std::Atomic<usize> = kairo::std::Atomic<usize>(0)
 
     pub fn add(self, j: *CodegenJob) {
         self._jobs.push(j)
@@ -1816,7 +1862,7 @@ pub class CodegenQueue {
             }
 
             if self.step == QueueStep::HashStream {
-                job->hash_stream(self.run, self.with_locs)
+                job->hash_stream(self.run, self.paths, self.places)
                 continue
             }
 

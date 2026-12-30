@@ -59,6 +59,7 @@ ffi "c++" import "llvm/ADT/SmallVector.h"
 import API::EnvNames::no_cache
 import AST::ASTSupport::FrozenList
 import AST::Context::ASTContext::ASTContext
+import AST::Context::CanonicalTypes::canon_mix
 import AST::Context::DeclContext::DeclContext
 import AST::Context::DepLog::DepLogScope
 import AST::Context::GlobalDisambigTable::GlobalDisambigTable
@@ -137,6 +138,7 @@ import Codegen::Backend::CodegenBackend::{
     CodegenJob,
     CodegenQueue,
     CodegenRun,
+    INTERFACE_GROUP,
     QueueStep,
     line_levels,
 }
@@ -164,6 +166,7 @@ import Codegen::Sink::TextSink::TextSink
 import Codegen::Sink::TokenStreamPrinter::PrintedStreams
 import Codegen::Spell::Spell::Speller
 import Command::FlagTranslator::FlagTranslator
+import Config::Frontend::PrintUnsafe
 import Config::LibraryRoots::library_roots
 import Config::ResourceLayout::ResourceLayout
 import Diagnostic::Code::DiagCode
@@ -204,7 +207,6 @@ import Interop::Clang::HeaderSetCache::HeaderSetCache
 import Location::SourceLocation::SourceLocation
 import Location::SourceRange::SourceRange
 import Native::GlobalRecycler::GlobalRecycler
-import Native::ObjCache::objcache_hash128_bytes
 import Native::Shims::{
     header_set_late_uses,
     header_set_revivals,
@@ -272,6 +274,7 @@ import Support::Ascii::{
 import Support::Escape::json_string
 import Support::FileIO::Path::Path
 import Support::NullAddr::is_null_addr
+import Support::SourceHash::hash_source
 import Support::StrongComponents::strong_components
 import Support::TimeReport::{
     TimeRegion,
@@ -321,6 +324,9 @@ pub class FrontendAction {
     priv var _rearmed_was: [string]         ///< parallel: what each was, for the reason
     /// More about the last refresh()'s refusal (which instance), for a log.
     pub var refresh_detail: string = ""
+    /// The last refresh() ran Sema over all its files: a reason it then gave is
+    /// about the rest of the graph
+    pub var refresh_checked: bool = false
     /// The files the last check_spec_overlaps reported in: with a queue, ones
     /// an earlier slice re-checked.
     pub var overlap_files: [string]
@@ -375,9 +381,6 @@ pub class FrontendAction {
     /// Found through an include, not named on the command line
     /// (InputKind::discovered): its object never goes to -o.
     pub var discovered: bool = false
-    /// The Kairo library's own action (_build_kairo_lib). The inputs' actions
-    /// run after it, and their Sema reads the header sets it built.
-    pub var before_inputs: bool = false
 
     pub fn FrontendAction(
         self,
@@ -458,7 +461,9 @@ pub class FrontendAction {
         var *fe = &self._ci->invocation()->frontend
         // Past the action's own stop when a C++ input may include this file:
         // the include needs it analysed (CompilerInstance::kairo_feeds_includes).
+        // And for a make rule: Sema finds which headers an ffi import reaches
         var feed = self._ci->kairo_feeds_includes()
+            || fe->stops_at_preprocess() && self._ci->asks_make_rule()
         if fe->stops_at_preprocess() && !feed {
             self._stage = TUStage::Done
             return
@@ -577,8 +582,7 @@ pub class FrontendAction {
     /// no input follows it. An imported declaration keeps a pointer into its
     /// set's clang AST, and nothing checks that pointer before it is read.
     priv fn _is_last_header_reader(self) -> bool {
-        return !self.before_inputs
-            && self._ci->kairo_only_input_count() == 1
+        return self._ci->kairo_only_input_count() == 1
             && !self._ci->kairo_feeds_includes()
             && self._ci->headers() != &null
     }
@@ -984,6 +988,10 @@ pub class FrontendAction {
             var *rt? = if (rc != &null) => (rc->tu) else => &null
             if rt != &null {
                 rt->root_input = f == self._file_id || self._ci->is_root_input(f)
+                // before Sema folds `eval if`: a branch it drops is listed too
+                if self._ci->invocation()->frontend.print_unsafe != PrintUnsafe::Off {
+                    self._ci->unsafe_uses.collect(unwrap!(rt))
+                }
             }
         }
 
@@ -1913,7 +1921,8 @@ pub class FrontendAction {
     /// **Precondition:** `fids` is closed under "imports one of them": no file left out
     /// points into one that is in.
     pub fn refresh(self, fids: [const u32;]) -> string {
-        self.refresh_detail = ""
+        self.refresh_detail  = ""
+        self.refresh_checked = false
         var t         = self.cost.tick()
         var *fe       = &self._ci->invocation()->frontend
         var sema_opts = PrintOptions::diag()
@@ -2012,6 +2021,7 @@ pub class FrontendAction {
         reg->relive_at  = &null
         reg->set_floor_rank(group_rank(rank_base, ngroups))
         self.cost.add(StepPhase::Sema, &t, fids.size())
+        self.refresh_checked = true
 
         // An instance's once-only reports belong to its FIRST use in the
         // order files are checked. Two ways a re-check of some files can
@@ -2173,7 +2183,7 @@ pub class FrontendAction {
         insts->fn_spec_primaries(&prims)
         for var i: usize = 0; i < prims.size(); ++i {
             var here: [SpecOverlap]
-            member_spec_overlaps(prims[i], insts, &here)
+            member_spec_overlaps(prims[i], self._global_scope, &here)
             if here.is_empty() || !self._specs_known(Speller::fid_of(prims[i])) {
                 continue
             }
@@ -3458,6 +3468,11 @@ pub class FrontendAction {
                 self._print_unchecked(&sem->sc)
             }
 
+            if self._ci->invocation()->frontend.print_unsafe != PrintUnsafe::Off
+                && sem->sc.tu != &null {
+                self._ci->unsafe_uses.settle(unwrap!(sem->sc.tu))
+            }
+
             // The same pin, for incremental Sema's facts: an interface is
             // what the CHECKED tree says, and the lowerings below rewrite it
             // (Compiler/Spec/IncrementalSema.md).
@@ -3652,6 +3667,10 @@ pub class FrontendAction {
             workers = (fe->sema_threads as usize)
         }
 
+        if fe->sema_order_seed != 0 && workers < 2 {
+            workers = 2 // _reorder acts in the parallel driver
+        }
+
         if fe->print_sema || fe->print_lowered {
             workers = 1
         }
@@ -3767,6 +3786,8 @@ pub class FrontendAction {
             )
         }
 
+        var order = self._ci->invocation()->frontend.sema_order_seed as u64
+
         var unsafe *rec                = TimeReport::current()
         var        next_barrier: usize = 0
         for var r: usize = 0; r < m; ++r {
@@ -3775,12 +3796,19 @@ pub class FrontendAction {
                 next_barrier += 1
             }
 
+            var ready: [usize]
             for var h: usize = r; h < m && h < next_barrier; ++h {
-                var *sh = slots[h]
-                if sh->queued || !sh->front || maxdep[h] > r {
-                    continue
+                if !slots[h]->queued && slots[h]->front && maxdep[h] <= r {
+                    ready.push(h)
                 }
+            }
 
+            if order != 0 {
+                ready = Self::_reorder(ready, r, &order)
+            }
+
+            for var h: usize in ready {
+                var *sh = slots[h]
                 // Constructing a Sema can mint (lang records), so it counts as
                 // the group's own requests, as it does in the one-thread loop.
                 sh->enter()
@@ -3878,6 +3906,24 @@ pub class FrontendAction {
                 @destroy slots[g]
             }
         }
+    }
+
+    /// Another order in which the driver may hand out the fronts in `ready` at
+    /// turn `r`, chosen by `seed` (--sema-order-seed), which it moves on: `r`
+    /// itself and about half of the others, shuffled. One left out is ready
+    /// again at the next turn. Every such order gives the same output, and with
+    /// one thread each front runs whole as it is handed out, so an order that
+    /// does not can be run again
+    priv static fn _reorder(const ready: [usize], r: usize, seed: *u64) -> [usize] {
+        var out: [usize]
+        for var h: usize in ready {
+            *seed = canon_mix(*seed)
+            if h == r || (*seed & 1) != 0 {
+                out.insert(((*seed >> 1) % (out.size() as u64 + 1)) as usize, h)
+            }
+        }
+
+        return out
     }
 
     /// The group's turn for the once-per-build reports its front deferred
@@ -4424,6 +4470,10 @@ pub class FrontendAction {
                 }
 
                 self._ensure_parent_dir(out)
+                if k == 0 && self._ci->asks_make_rule() {
+                    self._ci->main_outputs[fid] = self._ci->final_path(out)
+                }
+
                 job->kinds.push(kinds[k])
                 job->outs.push(out)
             }
@@ -4726,16 +4776,16 @@ pub class FrontendAction {
             )
         }
 
-        // Per flavour: the first TU's module.
-        var iface_first: [string]
+        // Per flavour: the first TU, usize::MAX for none
+        var iface_first: [usize]
         for var fl: usize = 0; fl <= (LINE_FLAVOUR as usize); ++fl {
-            iface_first.push("")
+            iface_first.push(usize::MAX)
         }
 
         for var oi: usize in iface_order {
             var fl = flavours[oi] as usize
-            if iface_first[fl].is_empty() {
-                iface_first[fl] = jkeys[oi].copy()
+            if iface_first[fl] == usize::MAX {
+                iface_first[fl] = oi
             }
         }
 
@@ -4766,6 +4816,9 @@ pub class FrontendAction {
         // stream a reused TU would never write.
         progress_begin(PROGRESS_CODEGEN, jobs.size())
         var ocache = ObjectCache()
+        // The agreement walk says which TUs hold a place (place_unkeyed):
+        // without it, any may
+        var no_walk = self._ci->invocation()->codegen.sema_agreement == 0
         var caching = kinds.size() == 1
             && kinds[0] == EmitKind::Obj
             && !fe->print_cg
@@ -4775,10 +4828,67 @@ pub class FrontendAction {
                 be,
                 self._ci->object_store_dir(),
                 self._ci->invocation()->linker.cache_dir.is_empty(),
+                no_walk
+                    || FlagTranslator::tu_words_hold_lines(
+                        self._ci->invocation()->codegen.cxx_flags,
+                    ),
             )
+
+        // The interface PCHs: every TU's declarations and template / inline
+        // bodies parsed once, chained on the header PCH, so each TU parses
+        // only what its object defines. One per flavour, whose TUs iface_jobs
+        // lists. A flavour none of whose TUs compiles this run reads none
+        var iface_jobs: [[*CodegenJob]]
+        var ifaces:     [*InterfacePCH?]
+        for var flavour: u8 = 0; flavour < 2; ++flavour {
+            var mine: [*CodegenJob]
+            for var i: usize in iface_order {
+                if flavours[i] == flavour && jobs[i]->iface_on {
+                    mine.push(jobs[i])
+                }
+            }
+
+            iface_jobs.push(mine)
+            ifaces.push(&null)
+        }
+
+        finally {
+            self._ci->pool()->wait_group(INTERFACE_GROUP)
+            for var p: *InterfacePCH? in ifaces {
+                if p != &null {
+                    var dp: *InterfacePCH = unwrap!(p)
+                    @destroy dp
+                }
+            }
+        }
 
         if caching {
             var _tk = TimeRegion("CacheKeys")
+            // Which TUs compile is known once every key is, but a TU whose
+            // source changed almost surely does: its flavour's PCH is built
+            // beside the keys
+            for var flavour: usize = 0; flavour < ifaces.size(); ++flavour {
+                for var j: *CodegenJob in iface_jobs[flavour] {
+                    // Where an earlier run left it: "" is "written in place"
+                    var kept = self._ci->kept_path(j->outs[0])
+                    if kept.is_empty() {
+                        kept = j->outs[0].copy()
+                    }
+
+                    var src = hash_source(self._ci->sm(), j->fid)
+                    if fe->force_recompile || ocache.likely_compiles(kept, src) {
+                        ifaces[flavour] = self._start_interface(
+                            &iface_jobs[flavour],
+                            flavour,
+                            &crun,
+                            _tk.record(),
+                        )
+
+                        break
+                    }
+                }
+            }
+
             // Which header files each TU can reach (ObjectCache::tu_headers):
             // the graph's modules and their import edges.
             var merged_time: [string]
@@ -4831,9 +4941,10 @@ pub class FrontendAction {
             {
                 var _th = TimeRegion("HashStreams")
                 var q   = CodegenQueue()
-                q.run       = &crun
-                q.step      = QueueStep::HashStream
-                q.with_locs = ocache.with_locs
+                q.run    = &crun
+                q.step   = QueueStep::HashStream
+                q.paths  = &ocache.paths
+                q.places = ocache.with_locs
                 for var j: *CodegenJob in jobs {
                     q.add(j)
                 }
@@ -4915,9 +5026,15 @@ pub class FrontendAction {
             // Serial: each TU's headers, key and store lookup.
             var _tl = TimeRegion("Lookup")
             for var ji: usize = 0; ji < jobs.size(); ++ji {
-                var *j = jobs[ji]
-                var writer = if (j->iface_on) => (iface_first[flavours[ji] as usize].copy())
-                             else => ""
+                var *j     = jobs[ji]
+                var writer = ""
+                if j->iface_on {
+                    var fi = iface_first[flavours[ji] as usize]
+                    writer = jkeys[fi].copy() + " " + ocache.paths.of(
+                        self._ci->sm()->get_filename(jobs[fi]->fid),
+                    )
+                }
+
                 // A carrier of findings in files that are no TU of the PCH
                 // (walk_carrier): its object depends on which TUs reach them.
                 var walk = ""
@@ -4986,6 +5103,7 @@ pub class FrontendAction {
                 }
 
                 if hit {
+                    j->replay_hashed()
                     j->reused = true
                     j->ok     = true
                     j->written.push(j->outs[0].copy())
@@ -4998,19 +5116,11 @@ pub class FrontendAction {
                     continue
                 }
 
-                // It compiles: its own fill reports what the hash's did.
-                j->ctx->diag_sink.truncate(j->diag_mark)
-                var src  = ""
-                var buf? = self._ci->sm()->get_buffer(j->fid)
-                if buf != null && buf.is_valid() {
-                    src = objcache_hash128_bytes(buf.data(), buf.size())
-                }
-
                 j->record = ocache.record_text(
                     ocache.record(
                         j->key,
                         ObjectCache::clean(modname),
-                        src,
+                        hash_source(self._ci->sm(), j->fid),
                         j->stream,
                     ),
                 )
@@ -5055,74 +5165,33 @@ pub class FrontendAction {
         progress_reuse(PROGRESS_OPT, jobs.size() - todo.size())
         progress_reuse(PROGRESS_EMIT, jobs.size() - todo.size())
 
-        // The interface PCHs: every TU's declarations and template / inline
-        // bodies parsed once, chained on the header PCH, so each TU parses
-        // only what its object defines. A flavour none of whose TUs compiles
-        // this run builds none.
-        var ifaces: [*InterfacePCH]
-        finally {
-            for var p: *InterfacePCH? in ifaces {
-                if p != &null {
-                    var dp: *InterfacePCH = unwrap!(p)
-                    @destroy dp
+        // What no key's start built, and some TU needs
+        {
+            var _ti = TimeRegion("InterfacePCHs")
+            for var flavour: usize = 0; flavour < ifaces.size(); ++flavour {
+                for var j: *CodegenJob in iface_jobs[flavour] {
+                    if ifaces[flavour] == &null && !j->reused {
+                        ifaces[flavour] = self._start_interface(
+                            &iface_jobs[flavour],
+                            flavour,
+                            &crun,
+                            _ti.record(),
+                        )
+                    }
                 }
             }
+
+            self._ci->pool()->wait_group(INTERFACE_GROUP)
         }
 
-        for var flavour: u8 = 0; flavour < 2; ++flavour {
-            if flavour_on[flavour as usize] == (0 as u8) {
+        for var flavour: usize = 0; flavour < ifaces.size(); ++flavour {
+            if ifaces[flavour] == &null {
                 continue
             }
 
-            var mine:  [*CodegenJob]
-            var needed               = false
-            for var i: usize in iface_order {
-                if flavours[i] != flavour {
-                    continue
-                }
-
-                mine.push(jobs[i])
-                if !jobs[i]->reused {
-                    needed = true
-                }
-            }
-
-            if !needed {
-                continue
-            }
-
-            // The plans first, side by side: the stream runs each, and so
-            // does each TU's compile. Each TU has its plan already
-            // (GraphFacts); this puts the ones no key fill ran under the
-            // assigned homes (CodegenJob::make_plan).
-            {
-                var _tp = TimeRegion("InterfacePlans")
-                var *cr = &crun
-                for var j: *CodegenJob in mine {
-                    self._ci->pool()->enqueue(
-                        kairo::SmallFunction<64>(
-                            fn () |j, cr| { j->make_plan(cr) },
-                        ),
-                        CODEGEN_GROUP,
-                    )
-                }
-
-                self._ci->pool()->wait_group(CODEGEN_GROUP)
-            }
-
-            var *iface = @create InterfacePCH()
-            ifaces.push(iface)
-            iface->path = HeaderSet::vfs_root() + f"/pch/interface-{flavour}.pch"
-            for var j: *CodegenJob in mine {
-                iface->add(j->ctx, j->fid, j->ksize, j->plan)
-            }
-
-            var *icg = &self._ci->invocation()->codegen
-            if icg->sema_agreement != 0 {
-                iface->agree_start(icg->sema_agreement_repair != 0, fe->verbose)
-            }
-
-            iface->build(unwrap!(be), merged, &crun.mounts, psym, insts)
+            var *mine  = &iface_jobs[flavour]
+            var *iface = unwrap!(ifaces[flavour])
+            iface->log_built()
             if fe->verbose && !iface->ok {
                 iface->diag.drain_into(self._ci->diag(), self._ci->sm())
             } else {
@@ -5139,9 +5208,9 @@ pub class FrontendAction {
             // whose object is reused has it among its stored findings.
             for *f in iface->agree_found {
                 var fid       = self._ci->sm()->get_fid(f->at.start)
-                var hi: usize = mine.size()
-                for var k: usize = 0; k < mine.size(); ++k {
-                    if mine[k]->fid == fid {
+                var hi: usize = mine->size()
+                for var k: usize = 0; k < mine->size(); ++k {
+                    if (*mine)[k]->fid == fid {
                         hi = k
                         break
                     }
@@ -5153,34 +5222,42 @@ pub class FrontendAction {
                 // A file no TU's stream reached has no carrier (with the
                 // cache off, none has): the flavour's first TU says it, and
                 // a store keeps no object holding it (agree_unkeyed).
-                if hi == mine.size() && !mine.is_empty() {
+                if hi == mine->size() && !mine->is_empty() {
                     hi = 0
                     var c = walk_carrier.find(
                         ((flavour as u64) << 32) | (fid as u64),
                     )
 
                     if c != walk_carrier.end() {
-                        for var k: usize = 0; k < mine.size(); ++k {
-                            if mine[k]->fid == jobs[c->second as usize]->fid {
+                        for var k: usize = 0; k < mine->size(); ++k {
+                            if (*mine)[k]->fid == jobs[c->second as usize]->fid {
                                 hi = k
                                 break
                             }
                         }
                     } else {
-                        mine[0]->agree_unkeyed = true
+                        (*mine)[0]->agree_unkeyed = true
                     }
                 }
 
-                if hi == mine.size() || mine[hi]->reused {
+                if hi == mine->size() || (*mine)[hi]->reused {
                     continue
                 }
 
-                mine[hi]->agree_found.push(agree_finding_copy(*f))
+                (*mine)[hi]->agree_found.push(agree_finding_copy(*f))
+            }
+
+            // A body with a place no fill asked for: which TUs take it is
+            // not known
+            if iface->agree != &null && iface->agree->unasked_places > 0 {
+                for var j: *CodegenJob in *mine {
+                    j->place_unkeyed = !j->place_keyed
+                }
             }
 
             crun.mounts.add_pch(iface->path, unsafe &iface->pch->Data)
             iface->mounted = true
-            for var j: *CodegenJob in mine {
+            for var j: *CodegenJob in *mine {
                 j->iface = iface
             }
         }
@@ -5280,43 +5357,80 @@ pub class FrontendAction {
             self._agree_emit(jobs)
         }
 
-        var all_ok = true
-        for var job: *CodegenJob in jobs {
+        // The store reads, hashes and writes each object: side by side here,
+        // and what there is to say about it below, in TU order
+        var founds: [string]
+        var stores: [StoreStep]
+        for var i: usize = 0; i < jobs.size(); ++i {
+            founds.push("")
+            stores.push(StoreStep::Skipped)
+        }
+
+        for var i: usize = 0; caching && i < jobs.size(); ++i {
+            var *job = jobs[i]
             // Stored only when clang said nothing: a stored object's record
             // holds no diagnostics to replay (Incremental.md#diagnostics), so
             // a TU clang warned about compiles again, and says it again,
             // every run. Kairo's own codegen-time reports need no such rule:
             // the key's fill (hash_stream) reports them on every run.
-            if caching
-                && job->ok
-                && !job->reused
-                && job->sink.size() == 0
-                && job->written.size() == 1
+            if !job->ok
+                || job->reused
+                || job->sink.size() != 0
+                || job->written.size() != 1
                 // The key says whether the TU compiled under the interface
                 // PCH (iface_on); an object compiled without it, after a
                 // failed PCH build or clang's retry, is not that key's.
-                && job->iface_used == job->iface_on
-                && !job->agree_unkeyed
-                && !(job->time_macro && !ocache.dates_fixed()) {
-                // The Sema agreement pass's findings are stored with the
-                // object and said again by the run that reuses it. When
-                // they cannot be written down (a file they point into has
-                // no bytes at hand), the object is not stored.
-                var found = ""
-                if job->agree_found.size() > 0 {
-                    found = agree_encode(
-                        self._ci->sm(),
-                        job->key,
-                        job->agree_found,
-                    )
-                }
+                || job->iface_used != job->iface_on
+                || job->agree_unkeyed
+                || job->place_unkeyed
+                || job->time_macro && !ocache.dates_fixed() {
+                continue
+            }
 
-                if job->agree_found.size() > 0 && found.is_empty() {
+            // The Sema agreement pass's findings are stored with the
+            // object and said again by the run that reuses it. When
+            // they cannot be written down (a file they point into has
+            // no bytes at hand), the object is not stored
+            if job->agree_found.size() > 0 {
+                founds[i] = agree_encode(
+                    self._ci->sm(),
+                    job->key,
+                    job->agree_found,
+                )
+
+                if founds[i].is_empty() {
+                    stores[i] = StoreStep::NoBytes
+                    continue
+                }
+            }
+
+            var *oc    = &ocache
+            var *found = &founds[i]
+            var *step  = &stores[i]
+            self._ci->pool()->enqueue(
+                kairo::SmallFunction<64>(
+                    fn () |job, oc, found, step| {
+                        *step = StoreStep::Failed
+                        if oc->store(job->key, job->written[0], *found) {
+                            *step = StoreStep::Stored
+                        }
+                    },
+                ),
+                CODEGEN_GROUP,
+            )
+        }
+
+        self._ci->pool()->wait_group(CODEGEN_GROUP)
+        var all_ok = true
+        for var i: usize = 0; i < jobs.size(); ++i {
+            var *job = jobs[i]
+            if stores[i] != StoreStep::Skipped {
+                if stores[i] == StoreStep::NoBytes {
                     kairo::Logger::info(
                         kairo::Logger::Stage::Driver,
                         f"incremental: not stored {job->path}: a file its Sema agreement findings point into has no bytes at hand",
                     )
-                } else if !ocache.store(job->key, job->written[0], found) {
+                } else if stores[i] == StoreStep::Failed {
                     kairo::Logger::info(
                         kairo::Logger::Stage::Driver,
                         f"incremental: not stored {job->path}: the object does not carry its key, or the store could not be written",
@@ -5331,6 +5445,8 @@ pub class FrontendAction {
                     reason = "it compiled without the interface PCH its key names"
                 } else if job->agree_unkeyed {
                     reason = "it carries a Sema agreement finding of the interface PCH in a file its key does not name"
+                } else if job->place_unkeyed {
+                    reason = "it holds a line of a Kairo file as a value, which its key does not"
                 } else if job->time_macro && !ocache.dates_fixed() {
                     reason = "it expands __DATE__, __TIME__ or __TIMESTAMP__, so the object holds when it was built"
                 }
@@ -5350,6 +5466,7 @@ pub class FrontendAction {
                     && !c->reused
                     && c->sink.size() == 0
                     && c->written.size() == 1
+                    && !job->place_unkeyed
                     && !(c->time_macro && !ocache.dates_fixed())
                     && !ocache.store(c->key, c->written[0], "") {
                     kairo::Logger::info(
@@ -5697,12 +5814,7 @@ pub class FrontendAction {
             return what + " " + c->key
         }
 
-        var src  = ""
-        var buf? = self._ci->sm()->get_buffer(j->fid)
-        if buf != null && buf.is_valid() {
-            src = objcache_hash128_bytes(buf.data(), buf.size())
-        }
-
+        var src = hash_source(self._ci->sm(), j->fid)
         c->record = ocache->record_text(
             ocache->record(
                 c->key,
@@ -5744,6 +5856,65 @@ pub class FrontendAction {
         }
 
         return out
+    }
+
+    /// The hash of `fid`'s bytes an object's record holds; "" with no buffer
+    /// Builds the interface PCH of `jobs` on a worker of its own, billing its
+    /// time to `rec`. The caller joins INTERFACE_GROUP before it reads it
+    priv fn _start_interface(self,
+                             jobs:    *[*CodegenJob],
+                             flavour: usize,
+                             run:     *CodegenRun,
+                             rec:     unsafe *TimeReport::Record) -> *InterfacePCH {
+        // The plans first, side by side: the stream runs each, and so does
+        // each TU's compile. Each TU has its plan already (GraphFacts); this
+        // puts them under the assigned homes (CodegenJob::make_plan), before
+        // a second reader of any can start
+        {
+            var _tp = TimeRegion("InterfacePlans")
+            for var j: *CodegenJob in *jobs {
+                self._ci->pool()->enqueue(
+                    kairo::SmallFunction<64>(
+                        fn () |j, run| { j->make_plan(run) },
+                    ),
+                    CODEGEN_GROUP,
+                )
+            }
+
+            self._ci->pool()->wait_group(CODEGEN_GROUP)
+        }
+
+        var *iface = @create InterfacePCH()
+        iface->path = HeaderSet::vfs_root() + f"/pch/interface-{flavour}.pch"
+        for var j: *CodegenJob in *jobs {
+            iface->add(j->ctx, j->fid, j->ksize, j->plan)
+        }
+
+        var *icg = &self._ci->invocation()->codegen
+        if icg->sema_agreement != 0 {
+            iface->agree_start(
+                icg->sema_agreement_repair != 0,
+                self._ci->invocation()->frontend.verbose,
+            )
+        }
+
+        self._ci->pool()->enqueue(
+            kairo::SmallFunction<64>(
+                fn () |iface, run, rec| {
+                    var _kt = TimeReport::Worker(rec)
+                    iface->build(
+                        run->be,
+                        run->merged,
+                        &run->mounts,
+                        run->psym,
+                        run->instances,
+                    )
+                },
+            ),
+            INTERFACE_GROUP,
+        )
+
+        return iface
     }
 
     /// Schedules `q` (biggest TU first) and hands it to `workers` pool
@@ -6153,7 +6324,7 @@ pub class FrontendAction {
     /// --dump-import-uses: per TU, its written imports and every name the overlay
     /// answered, attributed to the import(s) that folded it, with the spelled
     /// use sites NameLookup logged (ImportUseLog). The input of
-    /// Scripts/import_lint.py, which turns wildcard imports into selective or
+    /// Scripts/check.py imports, which turns wildcard imports into selective or
     /// qualified ones and drops dead ones; it trusts this dump to be complete,
     /// so a name looked up with no spelled site is still listed (`implicit`).
     ///
@@ -6358,7 +6529,7 @@ pub class FrontendAction {
     }
 
     /// --dump-interface / --dump-deps (Compiler/Spec/IncrementalSema.md has
-    /// both formats and Scripts/incr_oracle.py reads them). Files are sorted
+    /// both formats and Scripts/fuzz.py incremental reads them). Files are sorted
     /// by module path and every list inside one is sorted, so two runs, two
     /// checkouts and two import orders write the same bytes; the only
     /// absolute path is the top-level `root` (the working directory), and a
@@ -7674,6 +7845,14 @@ priv fn _decl_declares_specs(d: *Decl) -> bool {
     }
 
     return false
+}
+
+/// What became of an object the store was offered (_codegen's post-pass)
+enum StoreStep {
+    Skipped, ///< not one the store takes
+    NoBytes, ///< its findings could not be written down
+    Failed,
+    Stored,
 }
 
 /// The interface PCH's threshold in auto mode: the Kairo bytes of one

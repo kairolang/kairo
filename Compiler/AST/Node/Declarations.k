@@ -230,6 +230,14 @@ pub const MOVE_ON_PANIC:    u8 = 32
 /// Every way of returning normally.
 pub const MOVE_ON_RETURN: u8 = 31
 
+/// Whether a function's body reaches a member a record hides
+/// (FunctionDecl::hidden_reach)
+pub enum HiddenReach derives u8 {
+    Unknown = 0, ///< no check has walked the body
+    None,        ///< the whole body was walked and reaches none
+    Some,        ///< it reaches one, or names what only an instance or the backend binds
+}
+
 /// How an automatic local's destructor runs (VariableDecl::dtor_mode;
 /// Compiler/Spec/Lowering.md#union-storage-locals). Everything but `Scope`
 /// stores the object as the member of a union whose own destructor does
@@ -246,6 +254,15 @@ pub enum LocalDtor derives u8 {
     /// Union storage beside a `live` flag the cleanup hook tests: some exits
     /// are reached with the object ended and some with it alive.
     Flagged,
+}
+
+/// What storage does with a value that a generic body builds in it, where the
+/// instance can give the value another type than the body was checked with.
+/// Written by SequenceLowering (_slot_type)
+pub enum SlotType derives u8 {
+    Body = 0, ///< the value is converted to the type of the body
+    Same,     ///< an instance that gives the value another type is an error
+    Instance, ///< the value is kept in the type that its instance gives it
 }
 
 /// Who ends the object a by-value parameter of a destructive type names
@@ -553,6 +570,10 @@ pub class ParamDecl derives Decl {
     /// spells `unsigned int`. TypeImport::is_alias_indirect sets it; EmitIR
     /// casts the argument to the parameter's C++ spelling.
     pub var cxx_alias_ptr: bool = false
+    /// Imported C++ param that takes a pointer to a `noexcept` function
+    /// (TypeImport::is_noexcept_fn), whose Kairo type does not say so.
+    /// OverloadResolution orders it against one that takes any function
+    pub var cxx_noexcept_fn: bool = false
 
     /// This parameter carries the `...`. Set by DeclParse on the marked
     /// parameter, which need not be the last one. `FunctionDecl::is_variadic`
@@ -649,6 +670,7 @@ pub class ParamDecl derives Decl {
         node->cxx_int_alias   = false
         node->cxx_float_alias = false
         node->cxx_alias_ptr   = false
+        node->cxx_noexcept_fn = false
         node->keyword_only    = false
         node->default_thunk   = &null
         node->length_fn       = &null
@@ -673,6 +695,7 @@ pub class ParamDecl derives Decl {
         node->cxx_int_alias   = false
         node->cxx_float_alias = false
         node->cxx_alias_ptr   = false
+        node->cxx_noexcept_fn = false
         node->keyword_only    = false
         node->default_thunk   = &null
         node->length_fn       = &null
@@ -694,6 +717,7 @@ pub class ParamDecl derives Decl {
         node->cxx_int_alias   = false
         node->cxx_float_alias = false
         node->cxx_alias_ptr   = false
+        node->cxx_noexcept_fn = false
         node->keyword_only    = false
         node->default_thunk   = &null
         node->length_fn       = &null
@@ -1096,6 +1120,11 @@ pub class FunctionDecl
     /// written only by ParamEscapes, through the atomic builtins.
     pub var escape_rows:  u64 = 0
     pub var escape_state: u8  = 0
+    /// What a record of the file must befriend the function for
+    /// (Speller::reaches_no_hidden). On the chain's representative, a
+    /// specialization's on its primary's too. One writer, AccessCheck, while
+    /// the function's own TU is checked
+    pub var hidden_reach: HiddenReach = HiddenReach::Unknown
 
     pub fn has_where(self) -> bool {
         return self.where_clause != &null
@@ -1217,6 +1246,10 @@ pub class FunctionDecl
         return (self.modifiers & FnModifier::IsConst) != FnModifier::None
     }
 
+    pub fn is_volatile(self) -> bool {
+        return (self.modifiers & FnModifier::IsVolatile) != FnModifier::None
+    }
+
     pub fn is_unsafe(self) -> bool {
         return (self.modifiers & FnModifier::IsUnsafe) != FnModifier::None
     }
@@ -1328,6 +1361,11 @@ pub class VariableDecl derives Decl, FFILinkage<VariableDecl>, HeapOwner {
     pub var type_:     *Type?       = null ///< null => inferred from init.
     pub var init:      *Expr?       = null ///< initializer; null for `var x: T` default-init.
     pub var is_thread: bool         = false ///< `thread` (or `static thread`): thread_local storage; `storage` is Static.
+    /// The word `default` of `var x: T = default`, invalid when it is not
+    /// written. `init` stays null, so the binding starts from its type's
+    /// default as `var x: T` does. What the word adds: a type with no
+    /// default is an error here, never delayed initialization
+    pub var default_init: SourceRange = SourceRange::invalid()
     /// The value clang computed for an imported `constexpr` integer or
     /// enumeration variable (`ffi_constexpr`); `ok` is false for any other
     /// variable, and for one whose value needs more than 64 bits. ConstEval
@@ -1399,6 +1437,9 @@ pub class VariableDecl derives Decl, FFILinkage<VariableDecl>, HeapOwner {
     /// (REMAKE_DEAD). Either way the end of its block destroys it only if
     /// one was built.
     pub var starts_empty: bool = false
+    /// The type that storage of a temporary (starts_empty) keeps its value in.
+    /// What fills an Instance one is what reads it (SequenceLowering::slot_of)
+    pub var slot_type: SlotType = SlotType::Body
     /// starts_empty, and nothing in its scope assigns it (MoveCheck): no
     /// object is ever built, every use is an error, so EmitIR writes no
     /// storage for it, no construction and no destruction.
@@ -1630,6 +1671,7 @@ pub class FieldDecl derives Decl {
     pub var storage:       StorageClass = StorageClass::Var
     pub var type_:         *Type?       = null ///< field type; null only in recovery.
     pub var init:          *Expr?       = null ///< at-decl default; null if none, or once FieldInitLowering has consumed it.
+    pub var default_init:  SourceRange  = SourceRange::invalid() ///< `= default`; see VariableDecl::default_init
     pub var is_mutable:    bool         = false ///< `mutable var` escapes const-self.
     pub var is_thread:     bool         = false ///< `thread` (or `static thread`): thread_local storage; `storage` is Static.
     pub var const_binding: bool         = false ///< `static const` member; see VariableDecl::const_binding.
@@ -1660,6 +1702,8 @@ pub class FieldDecl derives Decl {
     /// frozen with from_vec_owned, the arena destroys them; FieldDecl is no
     /// HeapOwner.
     pub var cxx_alias_spellings: FrozenList<string>
+    /// As FFILinkage::cxx_noexcept_value, for an imported field
+    pub var cxx_noexcept_value: bool = false
     /// The records without a name of a C or C++ record that this field of it lies
     /// in, from the outside in: twice the number of fields before each, plus 1 for
     /// a union. Two fields with the same ones up to some depth lie in the same ones
@@ -1788,6 +1832,13 @@ pub class FieldDecl derives Decl {
 
     pub fn is_const(self) -> bool {
         return self.storage == StorageClass::Const || self.const_binding
+    }
+
+    /// How a field with no `init` is declared, for the note of an error that
+    /// asks for its value: read after "is declared here "
+    pub fn no_value_text(const self) -> string {
+        return if (self.default_init.is_valid()) => ("with '= default', which gives it no value")
+               else => "without an initializer"
     }
 }
 
@@ -2283,8 +2334,11 @@ pub struct CxxDefault {
     pub var float_v: f64            = 0.0
     /// The default is no constant, and it writes or calls a function clang
     /// marks neither const nor pure: a call that omits the argument runs it.
-    pub var runs: bool        = false
-    pub var at:   SourceRange
+    pub var runs: bool = false
+    /// The default is the place of the call that leaves it out
+    /// (Native/ClangPlaceUse.hh): no constant, whatever clang folds it to
+    pub var asks_place: bool        = false
+    pub var at:         SourceRange
 }
 
 /// An integer constant: what Sema's constant evaluator (Sema/Check/

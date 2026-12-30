@@ -182,12 +182,18 @@ pub class FlagDef {
     /// which for `-O main.k` would swallow the input file.
     pub var has_bare: bool   = false
     pub var bare_:    string = ""
+    /// `--flag` alone means bare_ too: a value comes only after '=', so the
+    /// word behind the flag is never taken for one
+    pub var value_by_eq: bool = false
     /// Parsed and stored but no subsystem reads it yet (see
     /// Command::mark_unimplemented): setting it warns U005W and --help tags it.
     pub var unimplemented: bool = false
     /// Parsed like any flag but left out of --help (Command::mark_hidden):
     /// an internal switch for the compiler's own build, not a user option.
     pub var hidden: bool = false
+    /// Says where output goes or how the run is run, not what is checked
+    /// (Command::mark_unchecked): the project file leaves it out
+    pub var unchecked: bool = false
     /// I32 only: the value may end in K or M (KiB, MiB; Command::allow_size_suffix).
     pub var size_suffix: bool = false
     /// The --help heading the flag is listed under (Command::section sets
@@ -216,8 +222,10 @@ pub class FlagDef {
         d.choices       = self.choices.copy()
         d.has_bare      = self.has_bare
         d.bare_         = self.bare_.copy()
+        d.value_by_eq   = self.value_by_eq
         d.unimplemented = self.unimplemented
         d.hidden        = self.hidden
+        d.unchecked     = self.unchecked
         d.size_suffix   = self.size_suffix
         d.section       = self.section.copy()
         d.list_prefix   = self.list_prefix.copy()

@@ -238,7 +238,7 @@ pub fn <T> __builtin_launder(ptr: *T) -> *T {
 ///
 /// ### Parameters
 /// - `align`: A power of two.
-///   \safety `ptr` must really be `align`-aligned; otherwise the behaviour is undefined.
+///   \safety `ptr` must really be `align`-aligned; otherwise the behavior is undefined
 pub inline fn __builtin_assume_aligned(ptr: unsafe *u8, align: usize) -> unsafe *u8 {
     unsafe {
         return kairo_rt_assume_aligned(ptr, align as u64)
@@ -539,7 +539,7 @@ pub inline fn __builtin_expect_prob(cond: bool, expected: bool, p: f64) -> bool 
 
 /// Tells the optimizer that control never reaches this call.
 ///
-/// \safety Reaching it is undefined behaviour.
+/// \safety Reaching it is undefined behavior
 pub inline fn __builtin_unreachable() -> ! {
     kairo_rt_unreachable() // maps to __builtin_unreachable
 }
@@ -557,7 +557,7 @@ pub inline fn __builtin_debugtrap() {
 
 /// Tells the optimizer that `cond` is true at this point.
 ///
-/// \safety If `cond` is false the behaviour is undefined. `cond` is not evaluated for effects
+/// \safety If `cond` is false the behavior is undefined. `cond` is not evaluated for effects
 /// the program relies on.
 pub inline fn __builtin_assume(cond: bool) {
     kairo_rt_assume(cond) // maps to __builtin_assume
@@ -884,7 +884,7 @@ pub enum TargetOS {
     Freestanding
 }
 
-/// The ABI environment of the compilation target (libc / toolchain flavour). `Unknown` when the
+/// The ABI environment of the compilation target (libc / toolchain flavor). `Unknown` when the
 /// driver did not define one for the triple.
 pub enum TargetEnv { Unknown, Gnu, Musl, Msvc, MinGW, Android, Eabi }
 

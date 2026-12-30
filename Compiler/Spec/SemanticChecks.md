@@ -5,12 +5,12 @@ Issue: 1.0-w01
 Date: 2026-12-23  
 Quality state: draft  
 Visibility: public  
-Applicability: kairo 0.3.4 to 0.3.4, all targets  
+Applicability: kairo 0.3.5 to 0.3.5, all targets  
 Supersedes: none  
 Author: D. Kartik,  
 Kind: toolchain  
 Page code: CHECKS  
-Status: partly implemented (kairo 0.3.4).
+Status: partly implemented (kairo 0.3.5).
 
 ## 2 Scope
 
@@ -389,6 +389,8 @@ c. An override has the same spelling.
 d. The new spelling already names something else in the file.
 
 
+CHECKS-434 A positional argument after a named one is the warning `SC521W`. It goes to the first parameter that no name gives, and the fix-it writes the positional arguments first.
+
 CHECKS-78 The fix-its of `SC388W` do not edit other files.
 
 #### 3.1.7 Shadowing
@@ -723,6 +725,8 @@ CHECKS-145 With `-finfer-purity`, which is off by default, and one Kairo input, 
 
 CHECKS-146 Inference leaves out more functions than the check does. Functions that can panic, generic functions and methods of polymorphic classes are among them.
 
+CHECKS-435 A `const` or `@pure` function is `SC200E` when it has an effect through any of these: a constructor, a specialization, a field initializer, a parameter default, a C++ default argument, the initializer of a `thread` variable, a `volatile` field, or a write through a place that a call gives.
+
 #### 3.1.16 Calling conventions
 
 CHECKS-147 These rules hold for `@preserve_most`, `@preserve_all` and `@preserve_none`, and a breach is one of `SC134E`, `SC135E`, `SC136E` and `SC137E`:
@@ -804,6 +808,10 @@ CHECKS-162 An override keeps the parameter passing of the base method, and a not
 CHECKS-163 A `const self` method over a virtual with a plain `self` is another method, and no `override` is written for it.
 
 CHECKS-164 The return type of an override is compared with that of the method that it overrides. A mismatch is `SC297E` for a Kairo virtual and `SC294E` for a C++ one.
+
+CHECKS-433 A method that is written both `virtual` and `override` is `SC375E`, in either order. The fix-it removes `virtual`.
+
+CHECKS-436 An override of a `final` method is an error. `virtual` or `override` on a constructor, a method with no `self`, an interface method or beside `static` is `SC375E`, with a fix-it that removes the keyword.
 
 CHECKS-165 For a C++ virtual, the check of the return type does this:
 
@@ -1024,6 +1032,8 @@ RATIONALE: The rest of that file is unconditional code.
 
 CHECKS-222 The members of a conditional extension can use each other.
 
+CHECKS-429 A call of a member of a conditional extension for a type that the `derives` test of its clause rules out is `SC153E`, as for the other tests of the clause. So is a cast through an `op as` of the extension. A type that is or derives a class from C++ is not judged by this test.
+
 #### 3.1.26 Field defaults
 
 CHECKS-223 The default of a field reads only fields that are declared before it. Any other read is `SC178E`, which names both fields and has a note at the later one.
@@ -1033,6 +1043,8 @@ CHECKS-224 For `SC178E`, a static field is never refused as a source.
 CHECKS-225 The initializer of a static reads no instance field, and such a read is `SC177E`.
 
 CHECKS-226 A static with no initializer whose type has no default is `SC179E`.
+
+CHECKS-430 A variable of a module, of a `pub { }` or `priv { }` group, or of an `ffi` or `eval` block is a global, as one at file level is. With no initializer and a type that has no default, it is `SC179E` at the declaration. A global of a class whose base leaves a field unset has no default.
 
 #### 3.1.27 Fields with no default
 
@@ -1070,6 +1082,10 @@ CHECKS-236 A class that declares a constructor and does not build a base of the 
 CHECKS-237 An instance of a generic record is judged by its own fields. When an argument leaves a field with no default that cannot stay unset, a use of `Box<Pay>()` is `SC250E` and `Box<Pay>{}` is `SC371E`. Each error names the field.
 
 CHECKS-238 In the case of CHECKS-237, an argument such as `bool` leaves the field unset.
+
+CHECKS-431 Braces in a generic body that leave out a field whose type is a parameter are judged at each instance. A `const` field, or a field of a record with a constructor, needs a default there, and the error is `SC371E`. A `var` field of a struct with no constructor can stay unset until it is read.
+
+CHECKS-432 Braces build a class with no virtual method in place, and a `const` number that they leave out inside it is 0. A class with a virtual method, its own or a base's, is built only by its constructor, so leaving out a field of that class is `SC371E`.
 
 CHECKS-239 For the checks of 3.1.27, a record that is only forward-declared is `SC227E` at that edge.
 
@@ -1122,6 +1138,32 @@ e. When something assigns it, a fixed-size array or a record that is only forwar
 
 
 CHECKS-252 The rules of 3.1.28 do not affect a local with an initializer, or of a type with a default.
+
+CHECKS-411 `var x: T = default` is the declaration `var x: T`. It has the same value, storage, lifetime and constant evaluation. The same holds for a field.
+
+CHECKS-412 The parser leaves `init` null. It stores the range of the word in `default_init` of the `VariableDecl` or the `FieldDecl`. A reader of `init` treats both forms alike.
+
+CHECKS-413 With `= default`, a type with no default is `SC519E` at the word `default`. A later assignment, or one in a constructor, does not change this.
+
+CHECKS-414 The message of `SC519E` gives the reason that `SC179E` gives. The error has no fix-it.
+
+CHECKS-415 `SC519E` also holds for a declaration in a module, a `pub { }` group, an `ffi` block or an `eval` block.
+
+CHECKS-416 A record type can have a value with a field unset, as CHECKS-253 describes. For a local or a non-static field of such a type, `= default` is no error. The field stays unset, and a read of it before it is set is `SC179E`.
+
+CHECKS-417 `= default` on a global or a static of a type of CHECKS-416 is `SC519E`.
+
+CHECKS-418 A tuple or an array with an element of a type of CHECKS-416 has no default. Delayed init does not follow the fields of an element.
+
+CHECKS-419 A tuple local of CHECKS-418 without an initializer is built by the assignment that sets it whole. A read before that is `SC179E`.
+
+CHECKS-420 With `= default`, a type parameter needs a bound that gives a constructor without arguments. Without one it is `SC519E`, also as an element of an array or a tuple, at any depth. An associated type follows the same rule. `Substitution::why_param_default_refused` decides it.
+
+CHECKS-421 `[T]`, `{K: T}`, `T?` and `*T?` have a default for every `T`. A branch of an `eval if` is left to its instance.
+
+CHECKS-422 A declaration with `= default` and no type is `SC046E`.
+
+CHECKS-423 `= default` gives no value where one is required. An `eval` constant is `SC185E`. A `const` field that a constructor does not assign is `SC173E`.
 
 #### 3.1.29 Fields left unset
 
@@ -1325,6 +1367,8 @@ d. An interface, for which the message names `impl`.
 
 e. A `final` class.
 
+
+An interface after `derives` in a bound, a `requires` clause or a condition is `SC353E`. The error stands at the name of the interface and has a note at its declaration. The bound then gives the body nothing and adds no second diagnostic.
 
 CHECKS-299 An alias of a class, an instance, a dependent base, a base that is a type parameter and a `priv` edge are accepted after `derives`.
 
@@ -1697,6 +1741,8 @@ CHECKS-388 A reference to a field of a capped record that is aligned less than i
 
 CHECKS-389 `unsafe &` of the field of CHECKS-388, and a read, a write and an `offsetof` of it, are accepted.
 
+CHECKS-438 A method, an operator or an `op as` that takes `self` without `const` cannot be called on a lane of a vector variable (`SC420E`) or on a bit-field that a C or C++ header declares (`SC475E`). `&(v[1] = 9)` is `SC420E`.
+
 #### 3.1.43 Values that outlive what they borrow
 
 CHECKS-390 A slice, a pointer or a record literal that holds a borrow of a local or a parameter is `SC484E` in each of these cases:
@@ -1706,6 +1752,73 @@ a. The function returns it.
 b. It is stored to a static variable.
 
 c. It is stored to a variable that is declared outside the block of the local.
+
+
+CHECKS-437 These are `SC484E` too:
+
+a. A slice or a string view of a temporary that is kept past its statement, as in `var v = mk().trim()`. `s = s[2..]` and `s = s.trim()` are this case when `s` owns its bytes.
+
+b. A view of a local that a call keeps in a by-value parameter with a destructor.
+
+c. A view that a callee stores behind a slice field of a by-value parameter.
+
+d. A view of an element of a `const` type pack that a call returns.
+
+e. A view of a temporary that a function of another module keeps, also in an import cycle.
+
+f. A default argument that is a view of a temporary that it makes, where a call leaves it out and keeps it, also where no call is written.
+
+g. An address of a local that is kept past its block, also when the local is only read or written as a number afterwards, and an address of a local in a `match` or `try` arm, or in a returned container.
+
+h. An object kept in a static whose destructor cannot take it back.
+
+#### 3.1.44 Atomic types
+
+CHECKS-391 The type `T` of an `atomic T` is an integer, a float, `bool`, `char`, a pointer, a nullable pointer or an enum without payloads. Its size is 1, 2, 4 or 8 bytes. Any other `T` is `SC508E`.
+
+CHECKS-392 An `atomic T` whose `T` depends on a type parameter is `SC508E`.
+
+CHECKS-393 An `atomic T` that is larger than the lock-free operations of the target is `SC509E`.
+
+CHECKS-394 An `atomic T` has the size of `T` and is aligned to that size.
+
+CHECKS-439 A field or a base that `@packed` or `@pack(1)` does not pack on the target is `SC518W`, with both sizes. A field whose type is a record is packed on macOS and Windows (msvc) only, and a base class on Windows (msvc) only. A field written `[Inner; 1]` is packed on every target.
+
+CHECKS-440 A runtime-sized array that is allocated on each pass of a loop gets the remark `OPT005R`, once for each declaration.
+
+CHECKS-395 A field that holds an atomic at any depth is `SC510E` when its record aligns the field to less than the atomic needs. An atomic `@fieldwidth` field is `SC510E` too.
+
+CHECKS-396 An `atomic T` is the type of a variable, a field, an element of an array with a constant length, or the target of a pointer. An alias outside a record can name one. In any other position it is `SC510E`.
+
+CHECKS-397 Each use of an atomic as a value is one atomic read. An assignment with `=` is one atomic store.
+
+CHECKS-398 A compound assignment to an atomic, `++` and `--` are each one atomic update. The right side is evaluated before the update.
+
+CHECKS-399 An atomic has the methods `load`, `store`, `swap`, `compare_exchange`, `compare_exchange_weak`, `fetch_add`, `fetch_sub`, `fetch_and`, `fetch_or`, `fetch_xor`, `fetch_max` and `fetch_min`.
+
+CHECKS-400 A method of an atomic whose `requires` clause does not hold for `T` is `SC153E`.
+
+CHECKS-401 A method of an atomic takes a `MemoryOrder`. An order that is left out is `SeqCst`, and the order of every operator is `SeqCst`.
+
+CHECKS-402 An order that is not a constant, or that the operation cannot take, is `SC515E`.
+
+CHECKS-403 An assignment whose right side reads the atomic that it writes is `SC511E`.
+
+RATIONALE: The read and the write are two operations, and an update between them is lost.
+
+CHECKS-404 A capture of an atomic by value is `SC512E`.
+
+CHECKS-405 An update of an atomic by an operator that can panic is `SC513E`.
+
+CHECKS-406 A `*atomic T` and a `*T` do not convert to each other, by no implicit conversion and by no safe cast.
+
+CHECKS-407 A null check of an atomic nullable pointer proves nothing about its next use. An access through that next use is `SC265E`.
+
+CHECKS-408 A copy of a record with an atomic field is `SC182E`.
+
+CHECKS-409 A `const` or `@pure` function that reads an atomic or calls a method of one is `SC200E`.
+
+CHECKS-410 An `eval` function can have an atomic local, and each operation on it is the plain one.
 
 ### 3.2 Effect propagation
 

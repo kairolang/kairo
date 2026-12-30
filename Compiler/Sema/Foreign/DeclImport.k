@@ -65,6 +65,7 @@
 /// ------------------------------------------------------------------------ ///
 
 ffi "c++" import "llvm/ADT/DenseMap.h"
+ffi "c++" import "Native/ClangPlaceUse.hh"
 ffi "c++" import "Native/Types.hh"
 ffi "c++" import "llvm/ADT/StringMap.h"
 ffi "c++" import "llvm/Support/xxhash.h"
@@ -2113,6 +2114,10 @@ pub class DeclImport {
                 var        *kv = cast<Declarations::VariableDecl>(kd)
                 kv->type_     = ti->_import(v->getType())
                 kv->is_thread = v->getTLSKind() != clang::VarDecl::TLS_None
+                kv->cxx_noexcept_value = TypeImport::is_noexcept_fn(
+                    v->getType(),
+                )
+
                 if kv->is_thread {
                     var unsafe *def = v->getInitializingDeclaration()
                     if def != &null
@@ -2128,6 +2133,10 @@ pub class DeclImport {
                 var        *kf = cast<Declarations::FieldDecl>(kd)
                 kf->type_      = ti->_import(f->getType())
                 kf->is_mutable = f->isMutable()
+                kf->cxx_noexcept_value = TypeImport::is_noexcept_fn(
+                    f->getType(),
+                )
+
                 self._alias_field(t, f, kf, ti)
             } case clang::Decl::EnumConstant { // value: EmitIR spells the enumerator by name.
 
@@ -2215,7 +2224,8 @@ pub class DeclImport {
     /// that slot gets the value itself (ParamDecl::cxx_default). Folded by
     /// clang's evaluator, as _define_constexpr_var's value is. A default
     /// that is dependent, has an effect, or is no integer, enumerator, bool,
-    /// `float` / `double` or null pointer stays unfolded. A class template
+    /// `float` / `double` or null pointer stays unfolded, and so does one that
+    /// asks for the call's place, which clang folds to its own. A class template
     /// instance's default is the pattern's, uninstantiated: its value holds
     /// for every instance only when it already has this parameter's type.
     priv fn _fold_default(self, p: unsafe *clang::ParmVarDecl, kp: *Declarations::ParamDecl) {
@@ -2241,7 +2251,12 @@ pub class DeclImport {
             e = p->getDefaultArg()
         }
 
-        if e == &null || e->isValueDependent() || e->isTypeDependent() || e->containsErrors() {
+        kp->cxx_default.asks_place = kairo::asks_place(e)
+        if e == &null
+            || kp->cxx_default.asks_place
+            || e->isValueDependent()
+            || e->isTypeDependent()
+            || e->containsErrors() {
             return
         }
 
@@ -3213,7 +3228,8 @@ pub class DeclImport {
             kp->cxx_int_alias   = ti->is_int_alias(p->getType())
             kp->cxx_float_alias = ti->is_float_alias(p->getType())
             kp->cxx_alias_ptr   = ti->is_alias_indirect(p->getType())
-            spells.push(ti->spelling(p->getType()))
+            kp->cxx_noexcept_fn = TypeImport::is_noexcept_fn(ptype)
+            spells.push(ti->param_spelling(p->getType()))
             params.push(kp)
             idx += 1
         }
@@ -3231,6 +3247,7 @@ pub class DeclImport {
         var rt = fd->getReturnType()
         kf->cxx_return_spelling = ti->spelling(rt)
         kf->cxx_alias_return    = ti->spelled_otherwise(rt)
+        kf->cxx_noexcept_value  = TypeImport::is_noexcept_fn(rt)
         if rt->isVoidType() || is_ctor || is_dtor {
             kf->return_type = &null
         } else {

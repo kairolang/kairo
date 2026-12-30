@@ -31,7 +31,7 @@ fn main() -> i32 {
 // CXX-NEXT: Container_witness<__kairo_Self, E>::get(__kairo_r0, __kairo_a0);
 // CXX: template<> struct Container_witness<{{ ?}}::{{.*}}::Bag, signed int> {
 // CXX: requires{{ ?}}({{ ?}}::{{.*}}::Container_c<T, U>) U first({{ ?}}::__kairo_param<T> c, {{ ?}}::__kairo_param<U> seed) noexcept;
-// CXX: Container_witness<T, U>::get((& c), 1)
+// CXX: Container_witness<T, U>::get((__builtin_addressof(c)), 1)
 
 // REQUIRES: clang
 // RUN: rm -rf %t.d

@@ -42,6 +42,6 @@ ffi "c" fn efi_main(image: EFI_HANDLE, st: unsafe *EFI_SYSTEM_TABLE) -> EFI_STAT
 // --- lit wiring -----------------------------------------------------------
 // REQUIRES: shell, sysroot-riscv64-uefi
 // RUN: rm -rf %t.sys %t.efi
-// RUN: python3 %S/../../../Scripts/sys_gen.py gen --out %t.sys
+// RUN: python3 %S/../../../Scripts/gen.py sys gen --out %t.sys
 // RUN: %kairo --sys-dir %t.sys %s --target=riscv64-unknown-uefi -o %t.efi
 // RUN: %if uefi-run-riscv64 %{ %uefi_run riscv64 %t.efi | %FileCheck %s %}

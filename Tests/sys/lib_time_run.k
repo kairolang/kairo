@@ -13,13 +13,13 @@ fn main() -> i32 {
     time::sleep_until(c + 1000000)
     if time::monotonic_ns() < c + 1000000 { return 3 }
     // 2020-01-01 in nanoseconds since 1970
-    if time::wall_ns() < 1577836800000000000 { return 4 }
+    if (time::wall_ns() ?? 0) < 1577836800000000000 { return 4 }
     return 0
 }
 
 // --- lit wiring -----------------------------------------------------------
 // REQUIRES: shell, host-linux
 // RUN: rm -rf %t.sys %t.exe
-// RUN: python3 %S/../../Scripts/sys_gen.py gen --out %t.sys
+// RUN: python3 %S/../../Scripts/gen.py sys gen --out %t.sys
 // RUN: %kairo --sys-dir %t.sys %s -o %t.exe
 // RUN: %t.exe

@@ -35,9 +35,9 @@ fn main() -> i32 {
 // CXX-LABEL: CODEGEN C++: {{.*}}witness/qualified.k
 // CXX: template<> struct Scalable_witness<{{ ?}}::{{.*}}::Metric> {
 // CXX-NOT: template<> struct Scalable_witness<{{ ?}}::{{.*}}::Own>
-// CXX: Scalable_witness<T>::scale((& a), 2);
-// CXX: Scalable_witness<{{ ?}}::{{.*}}::Metric>::scale((& m), 4)
-// CXX: Scalable_witness<{{ ?}}::{{.*}}::Own>::scale((& o), 10)
+// CXX: Scalable_witness<T>::scale((__builtin_addressof(a)), 2);
+// CXX: Scalable_witness<{{ ?}}::{{.*}}::Metric>::scale((__builtin_addressof(m)), 4)
+// CXX: Scalable_witness<{{ ?}}::{{.*}}::Own>::scale((__builtin_addressof(o)), 10)
 
 // REQUIRES: clang
 // RUN: rm -rf %t.d

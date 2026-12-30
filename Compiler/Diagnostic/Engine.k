@@ -536,7 +536,8 @@ pub class DiagEngine derives DiagEngineVBase {
         ///   2. Promote (--error/-E)  -> Warning becomes Error.
         ///   3. Silence (--allow/-A)  -> drop, count suppressed, return.
         ///   4. -w (_suppress_all_warnings) -> drop all Warning-severity.
-        ///   5. --Werror (_warnings_as_errors) -> blanket Warning -> Error.
+        ///   5. --Werror (_warnings_as_errors) -> blanket Warning -> Error,
+        ///      but for a C++ warning clang kept one (stays_warning).
         /// Explicit per-code policy beats blanket flags: --allow beats
         /// --Werror; --forbid beats a later --warn/enable.
         var num = diag_policy_key(cat, diag->code.number())
@@ -592,7 +593,7 @@ pub class DiagEngine derives DiagEngineVBase {
             }
 
             return
-        } else if sev == DiagSeverity::Warning && self._warnings_as_errors {
+        } else if sev == DiagSeverity::Warning && self._warnings_as_errors && !diag->stays_warning {
             diag->code = self._override_severity(
                 diag->code.copy(),
                 DiagSeverity::Error,

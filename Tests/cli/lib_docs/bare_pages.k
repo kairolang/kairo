@@ -4,10 +4,10 @@
 
 // --- lit wiring -----------------------------------------------------------
 // RUN: rm -rf %t.d && mkdir -p %t.d/docs %t.d/num/scripts && echo 0.3.4 > %t.d/num/VERSION
-// RUN: python3 %S/../../../Scripts/gen_lib_docs.py --lib %S/inputs/bare/Lib --docs %t.d/docs
+// RUN: python3 %S/../../../Scripts/gen.py lib-docs --lib %S/inputs/bare/Lib --docs %t.d/docs
 // RUN: %FileCheck %s < %t.d/docs/library/std/pair.mdx
 // RUN: cp %S/inputs/bare/library-pages.json %t.d/num/scripts/library-pages.json
-// RUN: python3 %S/../../../Scripts/gen_lib_docs.py --lib %S/inputs/bare/Lib --docs %t.d/num
+// RUN: python3 %S/../../../Scripts/gen.py lib-docs --lib %S/inputs/bare/Lib --docs %t.d/num
 // RUN: %FileCheck %s --check-prefix=NUM < %t.d/num/library/std/pair.mdx
 // RUN: %FileCheck %s --check-prefix=LANES < %t.d/num/library/sys/lanes.mdx
 

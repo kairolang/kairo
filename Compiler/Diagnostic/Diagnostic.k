@@ -86,6 +86,9 @@ pub class Diagnostic {
     pub var loc:      SourceLocation
     pub var code:     DiagCode
     pub var has_loc:  bool
+    /// clang was told -Werror and still made it a warning (-Wno-error=x, a
+    /// pragma, a Kairo file of a C++ TU): the engine's own does not promote it
+    pub var stays_warning: bool = false
 
     /// # Constructors
 
@@ -125,14 +128,15 @@ pub class Diagnostic {
     // Move-only: the destructor destroys `children`, so a copy would destroy
     // them twice. The source is left with no children.
     @move fn Diagnostic(self, other: Self) {
-        self.message   = move(other.message)
-        self.children  = move(other.children)
-        self.labels    = move(other.labels)
-        self.fixits    = move(other.fixits)
-        self.loc       = other.loc
-        self.code      = other.code
-        self.has_loc   = other.has_loc
-        other.children = []
+        self.message       = move(other.message)
+        self.children      = move(other.children)
+        self.labels        = move(other.labels)
+        self.fixits        = move(other.fixits)
+        self.loc           = other.loc
+        self.code          = other.code
+        self.has_loc       = other.has_loc
+        self.stays_warning = other.stays_warning
+        other.children     = []
     }
 
     /// Recursively destroys all owned child diagnostics.

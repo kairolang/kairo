@@ -182,7 +182,10 @@ extend EmitIR {
         if n->capture_ptr {
             self._cg->out()->spell(
                 n->range,
-                "(&" + self._spell.qual_name(d) + ")",
+                "(" + Speller::address_of(
+                    self._binding_type(d),
+                    self._spell.qual_name(d),
+                ) + ")",
             )
 
             return

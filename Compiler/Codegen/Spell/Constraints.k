@@ -1578,6 +1578,15 @@ extend Speller {
     /// `typeof T == U` / `!=`: clang compares the two types, per instance in
     /// a template.
     fn type_cmp_text(self, b: *BinaryOperatorExpr, subst: *InstanceEntry? = null) -> string {
+        // Sema's answer for two known types, whose untaken branch it dropped:
+        // clang has one type for `usize` and `u64`, and for `*T` and
+        // `unsafe *T`, and would take that branch
+        if !self.names_dependent(b->type_cmp_lhs) && !self.names_dependent(b->type_cmp_rhs) {
+            var same = b->type_cmp_lhs == b->type_cmp_rhs
+            return if (same == (b->op_token.kind == TokenKind::OpEqualEqual)) => ("true")
+                   else => "false"
+        }
+
         var neg = if (b->op_token.kind != TokenKind::OpEqualEqual) => ("!") else => ""
         return neg + "__is_same(" + self._cmp_side(
             b->lhs,
@@ -1692,6 +1701,35 @@ extend Speller {
         if c != &null && !c->is_derives() {
             out->push(c)
         }
+    }
+
+    /// Every `impl` test of requires clause `e`, under `!`, `||` and
+    /// parentheses too: a head written from it names each one's concept
+    static fn impl_tests(e: *Expr?, out: *[*ConstraintExpr]) {
+        if e == &null {
+            return
+        }
+
+        var *p? = dyn_cast<ParenExpr>(e)
+        if p != &null {
+            Speller::impl_tests(p->inner, out)
+            return
+        }
+
+        var *u? = dyn_cast<UnaryOperatorExpr>(e)
+        if u != &null {
+            Speller::impl_tests(u->operand, out)
+            return
+        }
+
+        var *b? = dyn_cast<BinaryOperatorExpr>(e)
+        if b != &null {
+            Speller::impl_tests(b->lhs, out)
+            Speller::impl_tests(b->rhs, out)
+            return
+        }
+
+        Speller::impl_bounds(e, out)
     }
 
     /// Whether requires clause `e` tests `derives` anywhere, under `!`, `||`

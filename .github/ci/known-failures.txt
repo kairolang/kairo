@@ -1,5 +1,5 @@
 # Tests a CI target is known to fail, one line each: targets | test under Tests/ | why.
-# Scripts/ci/known_failures.py turns a target's lines into lit's LIT_XFAIL (ci-target.yml,
+# Scripts/ci.py known-failures turns a target's lines into lit's LIT_XFAIL (ci-target.yml,
 # "Run shard"): the test runs, a failure counts as expected, and a pass is an XPASS the
 # summary reports as a warning. Drop a line when its cause is fixed.
 #

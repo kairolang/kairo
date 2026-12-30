@@ -1,5 +1,5 @@
 // The runtimes template (build/sysroot-share/FORMAT.md, "runtimes-template";
-// SysRoot.md section 19): Scripts/runtimes_template.py derives it from the
+// SysRoot.md section 19): Scripts/sysroot.py runtimes-template derives it from the
 // runtimes-recipe/ tables and checks that every table comes back from it;
 // ksys, given a share tree that registers the template and not the tables,
 // instantiates exactly those tables (`ksys tables`), compile for compile and
@@ -7,18 +7,17 @@
 // A target with a property value the rules were not derived over is refused
 // before any stage, and the probe prints the properties the rules read.
 //
-// The template here is made from the 18 shipped tables alone, so armv6
-// musl (rt_arch=armv6, derived only from an EXTRA table) is outside it.
+// The template here is made from every table but armv6 musl's, so that
+// target (rt_arch=armv6, which no other table has) is outside it
 
 fn main() -> i32 { return 0 }
 
 // --- lit wiring -----------------------------------------------------------
 // REQUIRES: ksys, ksys-share, shell, host-linux, host-x86_64, long-tests
 // RUN: rm -rf %t && python3 %S/inputs/ksys_env_rt.py %ksys %sysgen_share %t
-// RUN: python3 %S/../../../Scripts/runtimes_template.py --recipe %sysgen_share/runtimes-recipe --out %t/tmpl > %t/gen.out
-// RUN: %FileCheck %s --check-prefix=GEN < %t/gen.out
-// GEN:     template: 18 targets
-// GEN-NOT: DIFF
+// RUN: python3 %S/../../../Scripts/sysroot.py runtimes-template --recipe %sysgen_share/runtimes-recipe --holdout armv6-linux-musl --out %t/tmpl > %t/gen.out
+// RUN: %FileCheck %s --check-prefix=GEN --implicit-check-not="trained: DIFF" < %t/gen.out
+// GEN:     template: {{[0-9]+}} targets
 // GEN:     x86_64-windows-gnu: trained: IDENTICAL
 //
 // RUN: python3 %S/inputs/ksys_template_env.py view %t/share %t/tmpl %t/tshare

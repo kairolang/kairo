@@ -555,6 +555,9 @@ pub class YieldStmt derives Stmt {
 pub class RuntimeAssertStmt derives Stmt {
     pub var condition: *Expr  = unset_ptr<Expr>()
     pub var message:   *Expr?                     ///< null if no message operand.
+    /// Lowering's: evaluating `message` can leave the function or a loop, or
+    /// suspend, so no closure may stand between it and them
+    pub var message_leaves: bool = false
 
     pub static fn create(ctx:       *ASTContext,
                          range:     SourceRange,

@@ -177,16 +177,16 @@ def _find_kairo():
     return default
 
 kairo_bin = _find_kairo()
-# The staged tree the binary sits in (Scripts/stage_tree.py): bin/ holds its
+# The staged tree the binary sits in (Scripts/llvm.py stage): bin/ holds its
 # clang, lld, llvm-objdump; lib/clang/<ver> its resource dir. Preferred over
 # build/llvm and PATH everywhere below, so a bare `llvm-lit Tests/` uses the
 # same toolchain the compiler does, on any host.
 _tree = os.path.dirname(os.path.dirname(kairo_bin))
 _exe = ".exe" if sys.platform == "win32" else ""
 # What the staged tree lacks comes from this host's shipping LLVM tree, the only LLVM
-# build kept (Scripts/cross_llvm.py host_tree).
+# build kept (host_tree in Scripts/llvm/cross.py)
 sys.path.append(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "Scripts"))
-from cross_llvm import host_tree as _host_tree  # noqa: E402
+from llvm.cross import host_tree as _host_tree  # noqa: E402
 _llvm_bin = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "build",
                                           "cross-llvm", _host_tree() or "none", "llvm", "bin"))
 # LLVM's generated headers (llvm/Config/llvm-config.h, ...) for tests that import LLVM through FFI
@@ -352,13 +352,13 @@ def _clang_roots(with_builtins=True, with_std=True):
         os.path.join(config.test_source_root, "..", "Lib", "os"))
     if os.path.isdir(oslib) and _kairo_has_flag("os-dir"):
         roots += " --os-dir=%s" % _sh(oslib)
-    # The sys library: Lib/sys is Scripts/sys_gen.py's input, so the run reads
+    # The sys library: Lib/sys is the input of Scripts/gen.py sys, so the run reads
     # the generated tree, beside the snapshot's Lib and not inside it (a test
     # that SnapshotStore gives the live Lib keeps this one). A test's own
     # --sys-dir comes later on its RUN line and wins.
     syslib = os.path.join(_live_lib, "sys")
     if os.path.isdir(syslib) and _kairo_has_flag("sys-dir"):
-        from sys_gen import generate_tree
+        from gen.sys_gen import generate_tree
         gen = os.path.join(os.path.dirname(_lib) if _lib != _live_lib
                            else os.path.join(config.test_exec_root, "Output", "lit-lib"), "sys")
         generate_tree(syslib, oslib, gen)
@@ -477,26 +477,26 @@ if _sysroot_mode == "ondemand" and os.path.isfile(_ksys_probe):
         lit_config.note("sysroots ksys builds on first use: %s (--param sysroots=bundled "
                         "skips their tests)" % " ".join(_built))
 
-# `%wine <exe> [args]` runs a Windows executable under Wine (Scripts/run_wine.py:
+# `%wine <exe> [args]` runs a Windows executable under Wine (Scripts/wine.py run:
 # a private prefix, Wine from $KAIRO_WINE, PATH or Steam's Proton). The `wine`
-# feature is set when a tiny generated PE program (Scripts/mk_probe_exe.py,
+# feature is set when a tiny generated PE program (Scripts/gen.py probe-exe,
 # no compiler involved) runs and exits with its code; the check runs once per
 # lit run, here, and costs nothing when no Wine is installed.
 _run_wine = os.path.normpath(
-    os.path.join(config.test_source_root, "..", "Scripts", "run_wine.py"))
-config.substitutions.append(("%wine", "%s %s" % (_sh(sys.executable), _sh(_run_wine))))
+    os.path.join(config.test_source_root, "..", "Scripts", "wine.py"))
+config.substitutions.append(("%wine", "%s %s run" % (_sh(sys.executable), _sh(_run_wine))))
 
 def _wine_works():
     import subprocess
     import tempfile
-    mk = os.path.join(os.path.dirname(_run_wine), "mk_probe_exe.py")
+    mk = os.path.normpath(os.path.join(config.test_source_root, "..", "Scripts", "gen.py"))
     if not (os.path.isfile(_run_wine) and os.path.isfile(mk)):
         return False
     with tempfile.TemporaryDirectory() as d:
         probe = os.path.join(d, "probe.exe")
         try:
-            subprocess.run([sys.executable, mk, probe], check=True)
-            r = subprocess.run([sys.executable, _run_wine, probe],
+            subprocess.run([sys.executable, mk, "probe-exe", probe], check=True)
+            r = subprocess.run([sys.executable, _run_wine, "run", probe],
                                stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                timeout=120)
         except (OSError, subprocess.SubprocessError):
@@ -553,6 +553,14 @@ if os.path.isfile(kcc_bin):
     config.available_features.add("kcc")
     _kcc_x = "".join(" -Xkairo " + _sh(w) for w in ["--error-format=basic", _kairo_threads.strip()] + _shlex.split(_kairo_naming) + _shlex.split(kairo_roots))
     config.substitutions.append(("%kcc", _sh(kcc_bin) + _kcc_x))
+# --- minisign ----------------------------------------------------------------
+# The installer verifies a release's SHA256SUMS with minisign when the machine has it. The
+# releases the tests make up are unsigned, so the suite hides it from the installer; a test of
+# the signature check asks for it by name
+config.environment["KAIRO_TEST_MINISIGN"] = "no-minisign-in-tests"
+if shutil.which("minisign"):
+    config.available_features.add("minisign")
+
 # --- wasm-component-ld, wasmtime ----------------------------------------------
 # kld links a wasm32-wasip2 program into a component with wasm-component-ld
 # (Toolchain::component_linker: $KAIRO_WASM_COMPONENT_LD, beside the
@@ -589,10 +597,23 @@ if _wasmtime:
 # --- strace --------------------------------------------------------------------
 # Makes a system call fail or take less than asked (-e inject=). REQUIRES:
 # strace, where it is installed and may trace.
-_strace = shutil.which("strace")
+# Linux's only: the strace of Git for Windows is another program, which may never return
+_strace = sys.platform.startswith("linux") and shutil.which("strace")
 if _strace and subprocess.call([_strace, "-qq", "-o", os.devnull, "true"],
                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) == 0:
     config.available_features.add("strace")
+# --- bwrap ----------------------------------------------------------------------
+# `%no_tmp CMD` runs CMD with /tmp and /var/tmp empty and read-only, root's
+# writes included. Tests that use it REQUIRE: bwrap. Absent where bwrap cannot
+# make that view, or where the tree or the tests live under either directory
+_no_tmp = ["bwrap", "--dev-bind", "/", "/", "--tmpfs", "/tmp", "--remount-ro", "/tmp",
+           "--tmpfs", "/var/tmp", "--remount-ro", "/var/tmp"]
+if (shutil.which("bwrap")
+        and not any(os.path.realpath(p).startswith(("/tmp/", "/var/tmp/"))
+                    for p in (kairo_bin, config.test_exec_root))
+        and subprocess.call(_no_tmp + ["true"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) == 0):
+    config.available_features.add("bwrap")
+    config.substitutions.append(("%no_tmp", " ".join(_no_tmp)))
 # --- long-tests ----------------------------------------------------------------
 # Tests that take more than ~30 s (ksys sysroot builds, kcc/runtime-cache
 # rebuilds, huge codegen cases) say `// REQUIRES: long-tests`, so a normal
@@ -614,7 +635,7 @@ if os.path.isfile(ksys_bin):
 # The reference is the clang staged in the tree under test, else build/llvm's:
 # its predefined macros (__VERSION__, __clang_version__) name the LLVM build
 # it comes from, so only the clang of the LLVM kcc links prints the same
-# text. A release tree links the cross LLVM (Scripts/cross_llvm.py), a debug
+# text. A release tree links the cross LLVM (Scripts/llvm.py cross), a debug
 # tree the host shipping tree, and the two are separate builds. The sysroot is the one kcc
 # itself picks for the musl target, <tree>/sysroot/x86_64-linux-musl.
 _repo = os.path.dirname(config.test_source_root)
@@ -634,7 +655,7 @@ if os.path.isdir(_clang_tests) and os.path.isfile(_bundled_clang):
     config.substitutions.append(("%clang_tests", _sh(_clang_tests)))
     config.substitutions.append(("%musl_sysroot", _sh(_musl_sysroot)))
 # The fork's runtimes sources, which a release stages as share/kairo/runtimes
-# (Scripts/package_release.py); CI's lit jobs do not clone them either.
+# (Scripts/release.py package); CI's lit jobs do not clone them either
 if os.path.isfile(os.path.join(_repo, "Lib", "llvm-runtimes", "runtimes", "CMakeLists.txt")):
     config.available_features.add("llvm-runtimes-src")
 # Caches are off for every test by default (KAIRO_NO_CACHE=1: a stale entry
@@ -649,6 +670,15 @@ if str(_cache_param) in ("", "0", "false", "no"):
     config.environment["KAIRO_NO_CACHE"] = "1"
 else:
     config.available_features.add("caches")
+# A crashing test program writes no core file: a large one fills the disk under
+# every other job. Test processes inherit the limit; Windows has none to set
+try:
+    import resource as _resource
+except ImportError:
+    pass
+else:
+    _resource.setrlimit(_resource.RLIMIT_CORE, (0, _resource.getrlimit(_resource.RLIMIT_CORE)[1]))
+
 import atexit
 import tempfile
 os.makedirs(_lit_state, exist_ok=True)
@@ -1078,7 +1108,7 @@ else:
 # is not GNU objdump's, and GNU nm cannot read a Mach-O). Looked for as
 # --param objdump= / nm=, then beside kairo (a staged tree has them, of the
 # compiler's own LLVM), beside clang and beside FileCheck (an LLVM tree has
-# them; Scripts/build_llvm.py builds them), then llvm-* on PATH, then a plain
+# them; Scripts/llvm.py host builds them), then llvm-* on PATH, then a plain
 # objdump / nm only where it IS LLVM's (macOS). Each found is a feature, so a
 # test says `REQUIRES: llvm-objdump` and is UNSUPPORTED, not "command not
 # found", without one.

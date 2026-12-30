@@ -1,6 +1,6 @@
-// A friend that only its class shows is found for every type made of that class,
-// a generic instance or a nullable. So '&' of a Kairo type that holds one runs
-// the friend, and the function around it has its effects.
+// A friend that only its class shows is found in C++ for every type made of that
+// class, a generic instance or a nullable. '&' of a Kairo type that holds one is
+// its address and does not run the friend
 
 ffi "c++" import "inputs/class_operator/hidden.hh"
 
@@ -42,5 +42,5 @@ fn main() -> i32 {
 // RUN: %t.exe | %FileCheck %s
 // RUN: %kairo %s -finfer-purity -O2 -o %t.o2.exe --cache-dir %t.d/o2
 // RUN: %t.o2.exe | %FileCheck %s
-// CHECK:      instance 2
-// CHECK-NEXT: nullable 2
+// CHECK:      instance 0
+// CHECK-NEXT: nullable 0

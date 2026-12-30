@@ -11,7 +11,7 @@ fn main() -> i32 {
 // --- lit wiring -----------------------------------------------------------
 // REQUIRES: shell, wine, sysroot-x86_64-windows-gnu
 // RUN: rm -rf %t && mkdir -p %t
-// RUN: python3 %S/../../Scripts/sys_gen.py gen --out %t/sys
+// RUN: python3 %S/../../Scripts/gen.py sys gen --out %t/sys
 // RUN: %kairo --sys-dir %t/sys --target=x86_64-windows-gnu -DKAIRO_SYS_TEST %S/lib_poll_run.k -o %t/poll.exe --cache-dir %t/c
 // RUN: %wine %t/poll.exe | %FileCheck --check-prefix=POLL %s
 // RUN: %kairo --sys-dir %t/sys --target=x86_64-windows-gnu %S/lib_osthread_run.k -o %t/osthread.exe --cache-dir %t/c

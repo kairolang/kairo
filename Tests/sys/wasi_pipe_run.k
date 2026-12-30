@@ -219,7 +219,7 @@ fn main() -> i32 {
 // type-checks the program for wasi-threads (shared memory and atomics).
 // REQUIRES: shell, sysroot-wasm32-wasi, wasmtime
 // RUN: rm -rf %t.sys %t.wasm
-// RUN: python3 %S/../../Scripts/sys_gen.py gen --out %t.sys
+// RUN: python3 %S/../../Scripts/gen.py sys gen --out %t.sys
 // RUN: %kairo --sys-dir %t.sys --target wasm32-wasi %s -o %t.wasm
 // RUN: sleep 3 | %wasmtime run %t.wasm | %FileCheck %s
 // RUN: %kairo --type-check-only --sys-dir %t.sys --target wasm32-wasi --mfeatures +atomics,+bulk-memory %s

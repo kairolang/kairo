@@ -195,7 +195,7 @@ extend CompilerInstance {
             }
         }
 
-        // For Scripts/syntax_recovery_diff.py: whether the run checked the
+        // For Scripts/fuzz.py recovery: whether the run checked the
         // entry (fids[0]) or only what it imports, and how much it skipped.
         if getenv(r"KAIRO_DEBUG_SYNTAX_RECOVERY") != &null && fids.size() > 0 {
             var entry = if skipped.contains(fids[0] as u64) => "skipped" else => "checked"
@@ -294,7 +294,7 @@ extend CompilerInstance {
                 continue
             }
 
-            // For Scripts/syntax_recovery_diff.py: a diagnostic inside a
+            // For Scripts/fuzz.py recovery: a diagnostic inside a
             // dropped body would be a cascade; one outside it is about
             // healthy code.
             if getenv(r"KAIRO_DEBUG_SYNTAX_RECOVERY") != &null && fd->body_block != &null {

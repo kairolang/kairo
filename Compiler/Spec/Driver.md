@@ -222,6 +222,8 @@ DRIVER-48 The value is the size that the link reserves (see KS-TLC-0006), `--sta
 
 DRIVER-49 The library for one stack size is not reused for another.
 
+DRIVER-175 The library for one set of header and macro words of the command line is not reused for another. These words are the include directories, `-D`, `--force-include`, `--prelude` and the directories that `CPATH` and the variables of DRIVER-158 name, in their order.
+
 #### 3.1.7 Cache root and object store
 
 DRIVER-50 The cache root is the first of these whose environment variable is set, which is `HOME` for item c:
@@ -332,6 +334,8 @@ DRIVER-77 The builtin, std, os and sys libraries infer purity in every build, al
 
 DRIVER-78 The words of the command line that change generated code apply to the Kairo files of the build (see KS-TLC-0001 1.0-w01 3.1). They apply to C and C++ inputs as well.
 
+DRIVER-171 A warning flag of a `kcc` command, such as `-Wall` or `-Werror`, is about the C++ of the build. A `.k` file is compiled with the warnings of a command that gives no warning flag, and no warning is reported about the text of the builtin library. A C++ header that a `.k` file imports is C++. `--error` and `--forbid` with the code of a warning group cover the codes of the group. A warning that clang gives only under a flag is not reported in a header of the library.
+
 These words are such words:
 
 a. `-fPIE` and `-fpic`.
@@ -402,9 +406,12 @@ TABLE 4. Dumps
 | `--print-macros` | the macros | after preprocessing |
 | `--print-ast=tree\|flat\|canonical` | the syntax tree (see KS-SYN-0001 1.0-w01 3.4) | after parsing |
 | `--print-unchecked-assumptions` | the C++ calls of DRIVER-93 | after the checks |
+| `--print-unsafe[=own\|all]` | each unsafe use and `ffi` use, one line each | after the checks, with no code generation |
 | `--emit-headers=<dir>` | the interop headers (see KS-FFI-0001) | after Sema, and only without errors |
 
 DRIVER-93 `--print-unchecked-assumptions` prints the C++ calls that are assumed not to move out of an argument (see KS-MEM-0002).
+
+DRIVER-173 The value of `--print-unsafe` follows `=`, so a file name after the flag is an input.
 
 #### 3.2.8 Parallelism
 
@@ -469,6 +476,8 @@ DRIVER-106 A missing template is an error as well.
 DRIVER-107 A write that fails removes every file already written and every directory that `--init` created, and exits with status 1. A project is therefore either complete or absent.
 
 DRIVER-108 When every file is written, each is printed as `created <path>`, followed by the closing lines of the template.
+
+DRIVER-174 `--emit-project` writes or updates `kairo_compile.json` in the working directory from its command line, and compiles nothing. The language server reads that file.
 
 #### 3.3.3 Root discovery
 
@@ -670,6 +679,8 @@ c. `-nostdinc++` removes libc++.
 
 
 DRIVER-164 On a run that links, `-fuse-ld=lld` belongs to the link and does not reach the compiles.
+
+DRIVER-172 On a run that links, `kcc` rejects every `-fuse-ld=` value but `lld`, a path included, and `--ld-path=`.
 
 #### 3.4.3 Actions and output naming
 

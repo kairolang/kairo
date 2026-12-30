@@ -55,9 +55,9 @@ fn main() -> i32 {
 // CXX: ::__kairo_ul< {{.*}}Wide> __k_s_a {
 // CXX: ::__kairo_ulf< {{.*}}Wide> __k_s_b {
 // CXX-NOT: Wide &
-// CXX: addr((& __k_s_a.v))
-// CXX: addr((& __k_s_b.s.v))
-// CXX: Wide * pa =(& __k_s_a.v);
+// CXX: addr((__builtin_addressof(__k_s_a.v)))
+// CXX: addr((__builtin_addressof(__k_s_b.s.v)))
+// CXX: Wide * pa =(__builtin_addressof(__k_s_a.v));
 
 // REQUIRES: clang
 // RUN: rm -rf %t.d

@@ -78,8 +78,8 @@ def check_instr(exe, budgets):
 def build(kairo, out, test_build):
     sysdir = os.path.join(out, "sys")
     if not os.path.isdir(sysdir):
-        subprocess.check_call([sys.executable, os.path.join(ROOT, "Scripts", "sys_gen.py"),
-                               "gen", "--out", sysdir], stdout=subprocess.DEVNULL)
+        subprocess.check_call([sys.executable, os.path.join(ROOT, "Scripts", "gen.py"),
+                               "sys", "gen", "--out", sysdir], stdout=subprocess.DEVNULL)
     exe = os.path.join(out, "hot_t" if test_build else "hot")
     lib = os.path.join(ROOT, "Lib")
     cmd = [kairo, "--builtins-dir=" + os.path.join(lib, "builtin"),

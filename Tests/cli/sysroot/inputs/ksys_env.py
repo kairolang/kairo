@@ -6,7 +6,7 @@ OUT/tc/   a toolchain prefix with no sysroot/: the binaries beside KSYS hard-lin
           symlinked. The driver takes a bundled <prefix>/sysroot/<name> over --sysroot,
           so validation run from KSYS's own prefix would test the bundled root instead.
 OUT/share/ SHARE's entries symlinked, plus a real runtimes/ source staged by
-          Scripts/package_release.py stage_runtimes() exactly as a release ships it (the
+          Scripts/release/package.py stage_runtimes() exactly as a release ships it (the
           builtins and runtimes stages compile it), its REVISION the one this ksys wants,
           and registry.toml carrying that tree's hash.
 """
@@ -49,9 +49,9 @@ def main():
             os.symlink(os.path.join(prefix, d), os.path.join(tc, d))
 
     sys.path.insert(0, str(Path(__file__).resolve().parents[4] / "Scripts"))
-    import package_release
+    from release import package
     stage = Path(out) / "rt"
-    package_release.stage_runtimes(stage)
+    package.stage_runtimes(stage)
     rt = stage / "share" / "kairo" / "runtimes"
     rev = subprocess.run([ksys, "--print-runtimes-revision"], check=True, capture_output=True,
                          text=True).stdout.strip()

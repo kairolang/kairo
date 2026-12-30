@@ -1,7 +1,8 @@
-// '&' of a value whose C++ class declares an 'operator&' of its own runs it, in
-// a written '&' and where an extension's operator takes its operand's address.
-// The class's binary '&' takes over no other type's operator, so a function
-// that has none of its values keeps its mark.
+// '&' of a value whose C++ class declares an 'operator&' of its own is the
+// value's address and does not run it, in a written '&' and where an
+// extension's operator takes its operand's address. The class's binary '&'
+// takes over no other type's operator, so a function that has none of its
+// values keeps its mark
 
 ffi "c++" import "inputs/class_operator/own.hh"
 
@@ -53,7 +54,7 @@ fn main() -> i32 {
 // RUN: %kairo %s -finfer-purity -O2 -o %t.o2.exe --cache-dir %t.d/o2
 // RUN: %t.o2.exe | %FileCheck %s
 // RUN: { %kairo %s -finfer-purity --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=MARK
-// CHECK:      field 2
-// CHECK-NEXT: operand 2
+// CHECK:      field 0
+// CHECK-NEXT: operand 0
 // CHECK-NEXT: number 3
 // MARK: __attribute{{(__)?}}((const)) signed int number(

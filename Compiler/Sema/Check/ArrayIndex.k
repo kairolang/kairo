@@ -1556,7 +1556,8 @@ pub class ArrayIndexCheck derives RecursiveASTVisitor<ArrayIndexCheck> {
     }
 
     /// Braces on a record type only an instance knows, recorded for
-    /// ExtentInstanceCheck when a specialization may serve it.
+    /// ExtentInstanceCheck when a specialization may serve it, or when they
+    /// leave out a field whose type the instance decides
     priv fn _dependent_braces(self, n: *Expr) {
         if n->is_poisoned() || is_null_addr(self.sc->instances) {
             return
@@ -1564,8 +1565,20 @@ pub class ArrayIndexCheck derives RecursiveASTVisitor<ArrayIndexCheck> {
 
         var *rt? = Speller::dependent_record(n->type_)
         var *o?  = self._generic_owner(true)
-        if rt == &null || o == &null || Speller::serving(rt, self.sc->instances).size() < 2 {
+        if rt == &null || o == &null {
             return
+        }
+
+        if Speller::serving(rt, self.sc->instances).size() < 2 {
+            var *rd? = self._tu.default_record(rt)
+            if rd == &null {
+                return
+            }
+
+            var sub = Substitution(self.sc)
+            if sub.by_instance(sub.omitted_fields(n, unwrap!(rd))).is_empty() {
+                return
+            }
         }
 
         var given: [InitField]
@@ -1968,9 +1981,9 @@ pub class ExtentInstanceCheck {
             return
         }
 
-        var all_lits: [ExtentLiteral]
-        reg->extent_literals(&all_lits)
-        if all_lits.size() == 0 {
+        var owners: [*Decl]
+        reg->extent_owners(&owners)
+        if owners.size() == 0 {
             return
         }
 
@@ -1981,20 +1994,6 @@ pub class ExtentInstanceCheck {
         var conv = Conversion(self.sc)
         var ovl  = OverloadResolution(self.sc, &conv)
         var rule = FormatRule(self.sc, &self._tu)
-
-        // Each owner's literals, in record order, found once per run.
-        var by_owner         = llvm::DenseMap<u64, [u64]>()
-        var owners:  [*Decl]
-        for var j: usize = 0; j < all_lits.size(); ++j {
-            var k = (if (all_lits[j].owner != null) => (unwrap!(all_lits[j].owner) as usize) else => (0 as usize)) as u64
-            var it = by_owner.find(k)
-            if it == by_owner.end() {
-                owners.push(unwrap!(all_lits[j].owner))
-                by_owner[k].push(j as u64)
-            } else {
-                it->second.push(j as u64)
-            }
-        }
 
         // Only entries no TU has claimed whose body can own a literal; a
         // dependent entry, a use inside a generic body at no instance of the
@@ -2019,15 +2018,9 @@ pub class ExtentInstanceCheck {
             var pattern_args: [*Type?]
             var *body?                 = cc.instance_body(e, &pattern_args)
             var *owner?                = NameLookup::representative(body)
-            var lits:         [usize]
-            if owner != &null {
-                var it = by_owner.find(unwrap!(owner) as usize as u64)
-                if it != by_owner.end() {
-                    for var j: usize = 0; j < it->second.size(); ++j {
-                        lits.push(it->second[j] as usize)
-                    }
-                }
-            }
+
+            var lits: [ExtentLiteral]
+            reg->extent_literals(owner, &lits)
 
             // Asked before the claim: a generic whose TU has not recorded
             // its literals yet (a later member of an import cycle) leaves
@@ -2038,7 +2031,7 @@ pub class ExtentInstanceCheck {
             }
 
             if self._starts(e) {
-                self._follow(&cc, &rule, &all_lits, &by_owner, e)
+                self._follow(&cc, &rule, e)
             }
 
             if lits.size() == 0 {
@@ -2051,7 +2044,7 @@ pub class ExtentInstanceCheck {
             var bad_at: [*FixedArrayType]
             var holes:  [HoleFault]
             for var k: usize = 0; k < lits.size(); ++k {
-                var *lit = &all_lits[lits[k]]
+                var *lit = &lits[k]
                 if self._dropped(&cc, e, lit->member) {
                     continue
                 }
@@ -2195,7 +2188,7 @@ pub class ExtentInstanceCheck {
             }
         }
 
-        self._judge_receivers(&cc, &conv, &ovl, &all_lits, owners)
+        self._judge_receivers(&cc, &conv, &ovl, owners)
     }
 
     /// Braces in a member template of a generic record whose type only the
@@ -2205,7 +2198,6 @@ pub class ExtentInstanceCheck {
                              cc:           *ConformanceChecking,
                              conv:         *Conversion,
                              ovl:          *OverloadResolution,
-                             lits:         *[ExtentLiteral],
                              const owners: [*Decl]) {
         var *reg             = self.sc->instances
         var uses: [OwnerUse]
@@ -2237,12 +2229,12 @@ pub class ExtentInstanceCheck {
                 live = live && o->depth != 0 && !o->failed
             }
 
+            var lits: [ExtentLiteral]
+            reg->extent_literals(owner, &lits)
             self._receiver_at = uses[i].site
-            for var j: usize = 0; live && j < lits->size(); ++j {
-                var *lit = &(*lits)[j]
-                if lit->braces == &null
-                    || lit->owner != owner
-                    || cc->site_ruled_out(lit->site, &d) != 0 {
+            for var j: usize = 0; live && j < lits.size(); ++j {
+                var *lit = &lits[j]
+                if lit->braces == &null || cc->site_ruled_out(lit->site, &d) != 0 {
                     continue
                 }
 
@@ -2292,12 +2284,7 @@ pub class ExtentInstanceCheck {
     /// instance's, reported at `root`'s use with a note per hop. A function
     /// reached so stays as live as it was: the copy of its entry made here
     /// carries the use and the hops for the report alone.
-    priv fn _follow(self,
-                    cc:   *ConformanceChecking,
-                    rule: *FormatRule,
-                    all:  *[ExtentLiteral],
-                    by:   *llvm::DenseMap<u64, [u64]>,
-                    root: *InstanceEntry) {
+    priv fn _follow(self, cc: *ConformanceChecking, rule: *FormatRule, root: *InstanceEntry) {
         var *reg                   = self.sc->instances
         var arena                  = ArenaAllocator(4096)
         var made                   = ArenaCleanups()
@@ -2320,6 +2307,9 @@ pub class ExtentInstanceCheck {
             if sites.size() == 0 {
                 continue
             }
+
+            var lits: [ExtentLiteral]
+            reg->extent_literals(f, &lits)
 
             // A call's arguments and a site's type read a pack differently
             // (Substitution::bind_instance_args).
@@ -2361,7 +2351,7 @@ pub class ExtentInstanceCheck {
                     continue
                 }
 
-                var *lit? = self._literal_at(all, by, f, s->site)
+                var *lit? = self._literal_at(&lits, s->site)
                 if lit == &null {
                     continue
                 }
@@ -2406,20 +2396,11 @@ pub class ExtentInstanceCheck {
         made.run()
     }
 
-    /// The hole, divisor or list literal of `owner` recorded at `site`. An
-    /// array's written length may be recorded there as well.
-    priv fn _literal_at(self,
-                        all:   *[ExtentLiteral],
-                        by:    *llvm::DenseMap<u64, [u64]>,
-                        owner: *Decl,
-                        site:  u64) -> *ExtentLiteral? {
-        var it = by->find(owner as usize as u64)
-        if it == by->end() {
-            return &null
-        }
-
-        for var i: usize = 0; i < it->second.size(); ++i {
-            var *lit = &(*all)[it->second[i] as usize]
+    /// The hole, divisor or list literal of a generic's `lits` recorded at
+    /// `site`. An array's written length may be recorded there as well
+    priv fn _literal_at(self, lits: *[ExtentLiteral], site: u64) -> *ExtentLiteral? {
+        for var i: usize = 0; i < lits->size(); ++i {
+            var *lit = &(*lits)[i]
             if lit->site == site && !lit->array_size {
                 return lit
             }
@@ -2863,9 +2844,9 @@ pub class ExtentInstanceCheck {
     }
 
     /// The braces of `lit` do not build `x`, their type at the instance
-    /// `e`, reported at the use that made it. Only where another declaration
-    /// serves `x` than the one they were checked against. True: reported (one
-    /// report per instance).
+    /// `e`, reported at the use that made it: another declaration serves `x`
+    /// than the one they were checked against, or a field they leave out has
+    /// no value there. True: reported (one report per instance)
     priv fn _braces_fault(self,
                           cc:   *ConformanceChecking,
                           d:    *Deduction,
@@ -2877,8 +2858,13 @@ pub class ExtentInstanceCheck {
         var *n        = unwrap!(lit->braces)
         var *body?    = self._tu.default_record(x)
         var *checked? = self.sc->record_body(lit->type_)
-        if body == &null || body == checked {
+        if body == &null || x->is_dependent() {
             return false
+        }
+
+        // checked already but for what the braces leave out
+        if body == checked {
+            return self._left_out_fault(cc, d, e, lit, x, unwrap!(body))
         }
 
         var ty = self._tu.str(x)
@@ -2971,9 +2957,24 @@ pub class ExtentInstanceCheck {
             )
         }
 
+        return self._left_out_fault(cc, d, e, lit, x, unwrap!(body))
+    }
+
+    /// Of _braces_fault: `body`, which serves `x`, has no value for a field
+    /// the braces leave out: one with no default, or one that stays unset and
+    /// is read before anything sets it
+    priv fn _left_out_fault(self,
+                            cc:   *ConformanceChecking,
+                            d:    *Deduction,
+                            e:    *InstanceEntry,
+                            lit:  *ExtentLiteral,
+                            x:    *Type,
+                            body: *Decl) -> bool {
+        var *n   = unwrap!(lit->braces)
+        var ty   = self._tu.str(x)
         var fs   = decl_fields(body)
         var sub  = Substitution(self.sc)
-        var left = sub.omitted_fields(n, unwrap!(body))
+        var left = sub.omitted_fields(n, body)
         for var i: usize = 0; i < left.size(); ++i {
             var why = Substitution(self.sc).why_omitted_field_has_no_default(
                 x,
@@ -2993,7 +2994,7 @@ pub class ExtentInstanceCheck {
                 f"this initializer leaves out field '{nm}' of '{ty}', which then needs a default, and {why}",
                 lit->at,
                 left[i]->range,
-                f"'{nm}' is declared here without an initializer",
+                f"'{nm}' is declared here {left[i]->no_value_text()}",
             )
         }
 

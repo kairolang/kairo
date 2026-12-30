@@ -75,7 +75,7 @@ eval if FREESTANDING {
 
     /// Writes `s` followed by a newline to standard error.
     ///
-    /// Same single-write behaviour as `println`. Because neither stream is buffered, output to
+    /// Same single-write behavior as `println`. Because neither stream is buffered, output to
     /// stdout and stderr interleaves in call order when both go to the same place (`2>&1`).
     ///
     /// ### Parameters

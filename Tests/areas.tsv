@@ -13,6 +13,7 @@ abi/trivial_abi_i686_msvc.k	cg.abi	-
 alloc/allocator_attr_spelling.k	alloc.scoped	attrs
 alloc/arena_escape_alias_errors.k	alloc.scoped	ops.subscript,lib.vector
 alloc/arena_escape_allowed.k	alloc.scoped	lib.string
+alloc/arena_escape_beside_pack.k	alloc.scoped	packs
 alloc/arena_escape_class_errors.k	alloc.scoped	attrs
 alloc/arena_escape_container_values.k	alloc.scoped	lib.vector,lib.map-set
 alloc/arena_escape_scope_errors.k	alloc.scoped	panic.sets,storage.globals
@@ -260,6 +261,7 @@ builtins/interop/cxx_string_from_literal_run.k	cxx.std-containers	lib.string,cxx
 builtins/interop/emitted_header_cxx.k	cxx.view	lib.string,lib.vector
 builtins/interop/emitted_header_range_for.k	cxx.view	iter.for-loops
 builtins/interop/emitted_headers_all.k	cxx.view	build.infra,lib.root,lib.vector,lib.slice,lib.map-set,lib.string
+builtins/interop/first_build_run.k	cxx.view	drv.caches,tools.kcc
 builtins/interop/generator_promise_nothrow_new.k	cxx.view	generators,cxx.headers
 builtins/interop/generic_cxx_container_run.k	cxx.std-containers	generics.instantiation,cxx.templates,lib.map-set
 builtins/interop/header_absent.k	cxx.headers	cxx.std-containers,lib.string
@@ -315,11 +317,6 @@ builtins/map/map_shapes_run.k	lib.map-set	layout.records
 builtins/map/map_string_run.k	lib.map-set	lib.string
 builtins/map/set_api_run.k	lib.map-set	-
 builtins/map/try_insert_insert_new.k	lib.map-set	panic.try-catch,null.operators
-builtins/names/old_cstr_deprecated.k	lib.string	lib.text-numbers
-builtins/names/old_push_str_deprecated.k	lib.string	lib.text-numbers
-builtins/names/old_signal_deprecated.k	lib.std	lib.root
-builtins/names/old_try_c_str_deprecated.k	lib.string	lib.text-numbers
-builtins/names/old_with_len_deprecated.k	lib.vector	lib.slice
 builtins/native_conformance.k	iface.conformance	lib.map-set,cxx.types
 builtins/native_conformance_ir.k	iface.witnesses	iface.conformance
 builtins/op_in_adt_enum_run.k	iface.conformance	ops.overloading,lib.vector,lib.map-set,enum.adt
@@ -611,6 +608,7 @@ cli/codegen/source_date_epoch.k	cg.options	-
 cli/codegen/split_stack.k	cg.options	-
 cli/codegen/stack_clash.k	cg.options	-
 cli/codegen/stack_protector.k	cg.options	-
+cli/codegen/standalone_debug.k	cg.options	tools.kcc
 cli/codegen/target.k	drv.target	cg.options
 cli/codegen/thread_model.k	cg.options	drv.cli
 cli/codegen/trap_unreachable.k	cg.options	-
@@ -641,6 +639,7 @@ cli/diag/error_format_json_control_bytes.k	diag.rendering	attrs,lex.utf8
 cli/diag/error_format_json_escape_runs.k	diag.rendering	attrs,lex.utf8
 cli/diag/forbid_diag.k	diag.rendering	cxx.names,drv.cli
 cli/diag/highlight_keyword_words.k	diag.rendering	lex.tokens
+cli/diag/library_headers.k	diag.rendering	cg.options
 cli/diag/nowarn.k	drv.cli	diag.clang,diag.rendering
 cli/diag/pretty_caret_end_of_line.k	diag.rendering	parse.recovery
 cli/diag/pretty_fixit_columns.k	diag.rendering	mod.import-forms,flow.control,conv.casts
@@ -648,6 +647,7 @@ cli/diag/pretty_label_other_file.k	diag.rendering	interop.include-k,expr.control
 cli/diag/pretty_message_with_labeled_spans.k	diag.rendering	eval.constants,requires
 cli/diag/pretty_note_owns_label.k	diag.rendering	expr.control,eval.constants
 cli/diag/quiet.k	diag.rendering	resolve.names,cxx.names
+cli/diag/registry_tables.k	diag.registry	build.infra
 cli/diag/wall.k	drv.cli	diag.clang
 cli/diag/wall_help.k	drv.cli	diag.rendering
 cli/diag/warn_code.k	diag.rendering	drv.cli,cxx.names
@@ -674,6 +674,8 @@ cli/driver/bare_flags_no_runtime.k	target.freestanding	mod.prelude,link.core,os.
 cli/driver/bare_helpers_missing.k	drv.target	os.raw,link.elf
 cli/driver/binary_chain_depth.k	ops.builtin	parse.expr,ast.printer
 cli/driver/binary_chain_depth_reject.k	ops.builtin	cg.core,parse.expr
+cli/driver/build_fast_llvm.k	build.infra	drv.target
+cli/driver/build_help.k	build.infra	-
 cli/driver/build_llvm_major.k	build.infra	drv.target
 cli/driver/build_llvm_seed_tree.k	build.infra	drv.target
 cli/driver/build_native_host.k	build.infra	drv.target
@@ -686,6 +688,9 @@ cli/driver/cache_dir_two_programs.k	drv.caches	-
 cli/driver/cache_dir_unchanged_object.k	drv.caches	-
 cli/driver/case_dir_beside_file.k	mod.paths	drv.target,drv.caches
 cli/driver/case_pair_files.k	mod.paths	drv.target
+cli/driver/ci_comment_base_failures.k	build.infra	-
+cli/driver/ci_lit_sysroots_close.k	build.infra	-
+cli/driver/ci_split_by_time.k	build.infra	-
 cli/driver/clean_run_stderr_empty.k	drv.pipeline	drv.info,alloc.heap
 cli/driver/cmax_threads.k	drv.pipeline	drv.info,cg.backend
 cli/driver/compile_only_leaves_named_objects.k	drv.pipeline	drv.link
@@ -699,6 +704,7 @@ cli/driver/cxx_template_ref_marker.k	cxx.calls	cxx.templates,cxx.args
 cli/driver/debug_macros_macho.k	tools.kcc	cg.options
 cli/driver/default_opt_flags.k	cg.options	opt.devirt,drv.target
 cli/driver/diag_codes_cli_values.k	drv.info	drv.cli
+cli/driver/dist_stale_llvm.k	build.infra	drv.target
 cli/driver/dump_after_sema_error.k	drv.pipeline	cg.plan,cg.core
 cli/driver/dump_write_failure_code.k	drv.pipeline	diag.registry
 cli/driver/dump_write_failure_full_disk.k	drv.pipeline	compiler.base,ast.serialize
@@ -712,6 +718,7 @@ cli/driver/emit_headers_plain_cxx17.k	cxx.view	drv.pipeline
 cli/driver/emit_headers_ternary_qualified_arm.k	cxx.view	expr.control,cxx.templates
 cli/driver/emit_headers_unwritable.k	cxx.view	drv.pipeline
 cli/driver/emit_kinds_coroutine_lto.k	drv.pipeline	drv.link,cg.backend
+cli/driver/emit_project.k	drv.init	drv.cli
 cli/driver/emit_set_link_rule.k	drv.pipeline	drv.cli,drv.link
 cli/driver/emit_values.k	drv.cli	drv.pipeline
 cli/driver/emit_with_link.k	drv.pipeline	drv.link,cg.backend
@@ -735,12 +742,16 @@ cli/driver/include_k_fstring_twice.k	interop.include-k	fmt.fstrings
 cli/driver/include_k_interfaces.k	interop.include-k	cxx.args,cxx.types,diag.registry,diag.rendering
 cli/driver/incremental_body.k	drv.caches	incr.sema
 cli/driver/incremental_builtin_key_import.k	drv.caches	generics.instantiation
+cli/driver/incremental_caller_place.k	drv.caches	cg.options,cxx.calls
+cli/driver/incremental_caller_place_member.k	drv.caches	cg.options,cxx.calls
 cli/driver/incremental_clang_warnings.k	drv.caches	incr.sema
 cli/driver/incremental_cpu.k	drv.caches	cg.target-cpu
 cli/driver/incremental_cycle_purity.k	purity	drv.caches
 cli/driver/incremental_ffi_c_system_header.k	drv.caches	cxx.headers
 cli/driver/incremental_header_edit.k	drv.caches	cg.pch,cxx.headers,incr.sema
 cli/driver/incremental_header_roots_moved.k	drv.caches	cxx.headers
+cli/driver/incremental_iface_pch_again.k	cg.pch	drv.caches
+cli/driver/incremental_iface_pch_beside.k	cg.pch	drv.caches
 cli/driver/incremental_iface_pch_failed.k	cg.pch	drv.caches
 cli/driver/incremental_iface_pch_relocatable.k	cg.pch	layout.relocatable
 cli/driver/incremental_iface_pch_static.k	cg.pch	storage.globals
@@ -750,6 +761,7 @@ cli/driver/incremental_noop.k	drv.caches	drv.info
 cli/driver/incremental_relocatable.k	drv.caches	-
 cli/driver/incremental_reproducible_coff.k	drv.caches	link.coff,target.windows
 cli/driver/incremental_reproducible_macho.k	drv.caches	link.macho
+cli/driver/incremental_sanitizer_lines.k	drv.caches	cg.options
 cli/driver/incremental_sema_cache_root_env.k	incr.sema	drv.target,drv.caches,diag.registry
 cli/driver/incremental_sema_host_cpu.k	incr.sema	cg.target-cpu
 cli/driver/incremental_sema_key.k	incr.sema	drv.caches,drv.info,conv.casts
@@ -774,6 +786,9 @@ cli/driver/library_cache_stack_size.k	drv.caches	drv.target,pp.options
 cli/driver/library_cache_start_code.k	drv.caches	drv.target
 cli/driver/library_layer_flags.k	mod.prelude	drv.cli,pp.options
 cli/driver/library_layer_link_warnings.k	mod.prelude	drv.target,link.core
+cli/driver/link_object_library_modules.k	drv.link	tools.kcc,drv.caches
+cli/driver/link_object_sys_args.k	drv.link	tools.kcc,drv.caches
+cli/driver/link_object_sys_handle.k	drv.link	tools.kcc,drv.caches
 cli/driver/link_objects_kairo_lib_note.k	drv.link	tools.kcc,link.core
 cli/driver/mabi_needs_feature_facts.k	drv.target	types.primitives
 cli/driver/march_unknown_cpu.k	drv.target	cg.target-cpu
@@ -812,6 +827,8 @@ cli/driver/object_store_isolation_a.k	drv.caches	drv.cli
 cli/driver/object_store_isolation_b.k	drv.caches	drv.cli
 cli/driver/object_store_kcc_shares.k	drv.caches	tools.kcc
 cli/driver/object_store_lru.k	drv.caches	-
+cli/driver/object_store_mapped_change.k	drv.caches	cxx.headers
+cli/driver/object_store_mapped_paths.k	drv.caches	dbg.info
 cli/driver/object_store_no_cache.k	drv.caches	drv.cli
 cli/driver/object_store_release_identity.k	drv.caches	-
 cli/driver/object_store_std_iter_key.k	drv.caches	lib.iter,iface.assoc-types
@@ -842,6 +859,30 @@ cli/driver/print_target_info_cpu_label.k	cg.target-cpu	drv.info
 cli/driver/print_target_info_ilp32.k	drv.target	drv.info
 cli/driver/print_target_info_no_input.k	drv.info	drv.target,cg.target-cpu,drv.cli
 cli/driver/print_targets.k	drv.target	drv.info
+cli/driver/print_unsafe_cached.k	ast.printer	drv.caches
+cli/driver/print_unsafe_dropped_import.k	ast.printer	drv.cli
+cli/driver/print_unsafe_dropped_text.k	ast.printer	drv.cli
+cli/driver/print_unsafe_errors.k	ast.printer	drv.cli
+cli/driver/print_unsafe_eval_for.k	ast.printer	drv.cli
+cli/driver/print_unsafe_ffi.k	ast.printer	drv.cli
+cli/driver/print_unsafe_ffi_steps.k	ast.printer	drv.cli
+cli/driver/print_unsafe_ffi_values.k	ast.printer	drv.cli
+cli/driver/print_unsafe_generic.k	ast.printer	drv.cli
+cli/driver/print_unsafe_imports.k	ast.printer	drv.cli
+cli/driver/print_unsafe_kinds.k	ast.printer	drv.cli
+cli/driver/print_unsafe_library_input.k	ast.printer	drv.cli
+cli/driver/print_unsafe_line_marks.k	ast.printer	drv.cli
+cli/driver/print_unsafe_macro.k	ast.printer	drv.cli
+cli/driver/print_unsafe_macro_file.k	ast.printer	drv.cli
+cli/driver/print_unsafe_macro_grouped.k	ast.printer	drv.cli
+cli/driver/print_unsafe_macro_hole.k	ast.printer	drv.cli
+cli/driver/print_unsafe_nullable.k	ast.printer	drv.cli
+cli/driver/print_unsafe_stopped_run.k	drv.cli	ast.printer
+cli/driver/print_unsafe_two_inputs.k	ast.printer	drv.cli
+cli/driver/print_unsafe_unseen.k	ast.printer	drv.cli
+cli/driver/print_unsafe_untaken.k	ast.printer	drv.cli
+cli/driver/print_unsafe_untaken_import.k	ast.printer	drv.cli
+cli/driver/print_unsafe_values.k	drv.cli	drv.info
 cli/driver/progress_lines.k	drv.info	drv.pipeline,drv.caches
 cli/driver/progress_stages.k	drv.info	cg.backend,drv.caches
 cli/driver/resource_dir.k	drv.target	tools.kcc
@@ -860,12 +901,15 @@ cli/driver/stats_many_declarations.k	ast.core	drv.info,resolve.members
 cli/driver/std_dir_alone.k	mod.prelude	drv.cli,resolve.members
 cli/driver/syntax_only.k	drv.pipeline	conv.primitive
 cli/driver/sysroot.k	drv.target	tools.kcc
+cli/driver/sysroot_cache_old_entry.k	drv.target	tools.kcc,drv.caches,ksys.core
 cli/driver/sysroot_cache_share_stamp.k	drv.target	tools.kcc,drv.caches,ksys.core
 cli/driver/sysroot_inputs_llvm_version.k	build.infra	drv.target
 cli/driver/target_armv7_windows_thumb.k	target.windows	drv.target,cg.backend
 cli/driver/target_canonical.k	drv.target	tools.kcc,drv.caches
 cli/driver/target_env_macro.k	drv.target	tools.kcc
 cli/driver/target_os_floor.k	drv.target	tools.kcc,link.macho
+cli/driver/temp_dir_beside_output.k	drv.pipeline	drv.link
+cli/driver/temp_dir_missing.k	drv.pipeline	drv.link
 cli/driver/threads.k	link.core	drv.cli
 cli/driver/time_trace.k	drv.info	cg.backend
 cli/driver/time_trace_unwritable.k	drv.pipeline	drv.info
@@ -881,11 +925,13 @@ cli/init/init_make.k	drv.init	-
 cli/init/init_name.k	drv.init	mod.paths
 cli/init/init_never_overwrites.k	drv.init	drv.pipeline
 cli/init/init_project.k	drv.init	mod.paths
+cli/init/init_project_file.k	drv.init	kals.server
 cli/kals/aside_refused_settles.k	kals.server	incr.sema
 cli/kals/atomic_methods.k	kals.features	atomics
 cli/kals/bridge_atomic.k	kals.server	kals.features
 cli/kals/completion_cancel.k	kals.server	kals.protocol,kals.features
 cli/kals/completion_in_cycle.k	kals.server	kals.features,incr.sema
+cli/kals/continued_line_severity.k	kals.features	stmt.bindings
 cli/kals/cxx_completion_memo.k	kals.features	kals.server,kals.protocol,cxx.std-containers
 cli/kals/disk_buffers.k	kals.server	incr.sema
 cli/kals/disk_changes.k	kals.server	incr.sema
@@ -896,15 +942,22 @@ cli/kals/disk_opened.k	kals.server	incr.sema
 cli/kals/disk_project_file.k	kals.server	kals.protocol
 cli/kals/disk_rename.k	kals.server	incr.sema
 cli/kals/disk_rewritten.k	kals.server	incr.sema
+cli/kals/drawn_rows_stay.k	kals.features	kals.server
 cli/kals/edit_during_first_run.k	kals.server	incr.sema
+cli/kals/emit_project_root.k	kals.server	drv.init,mod.paths
 cli/kals/eval_if_interface.k	kals.features	iface.conformance,eval.if
+cli/kals/fix_on_moved_line.k	kals.features	kals.server
+cli/kals/fix_while_check_waits.k	kals.server	kals.features,incr.sema
 cli/kals/formatting_import_braces.k	kals.features	tools.kfmt,mod.paths
 cli/kals/held_import_made.k	kals.server	incr.sema
 cli/kals/held_text_two_entries.k	kals.server	incr.sema
+cli/kals/inlay_default_value.k	kals.features	-
 cli/kals/kept_text_every_entry.k	kals.server	incr.sema
 cli/kals/kept_text_new_import.k	kals.server	incr.sema
 cli/kals/kept_text_without_worker.k	kals.server	incr.sema
 cli/kals/live_kept_diagnostics.k	kals.server	incr.sema
+cli/kals/live_loose_file.k	kals.server	kals.protocol,incr.sema
+cli/kals/live_path_import_order.k	kals.server	kals.protocol,incr.sema
 cli/kals/live_recycle_first_size.k	kals.server	incr.sema
 cli/kals/live_recycle_plateau.k	kals.server	incr.sema
 cli/kals/live_reopened_rows.k	kals.server	incr.sema
@@ -922,6 +975,7 @@ cli/kals/name_list_cap.k	kals.features	-
 cli/kals/nonascii_k_name.k	kals.server	lex.utf8,interop.include-k
 cli/kals/object_argument.k	kals.features	kals.server,expr.calls
 cli/kals/open_pin_refresh.k	kals.server	mod.paths,incr.sema
+cli/kals/opened_during_first_run.k	kals.server	kals.features,incr.sema
 cli/kals/pinned_graph_settles.k	kals.server	mod.paths
 cli/kals/primitive_receiver_completion.k	kals.features	kals.server,extend
 cli/kals/progress_create.k	kals.server	-
@@ -929,6 +983,7 @@ cli/kals/reexport_completion.k	kals.features	resolve.visibility,mod.import-forms
 cli/kals/rename_after_kept_text.k	kals.server	kals.features
 cli/kals/rename_after_shrink.k	kals.server	kals.features
 cli/kals/rename_beside_wide.k	kals.server	incr.sema
+cli/kals/rename_while_check_waits.k	kals.server	kals.features,incr.sema
 cli/kals/slice_edges.k	kals.features	kals.server
 cli/kals/stale_hierarchy.k	kals.features	kals.server
 cli/kals/sweep_leftover_temps.k	kals.server	-
@@ -984,6 +1039,7 @@ cli/kcc/kcc_concept_bound.k	cxx.view	iface.conformance,interop.include-k
 cli/kcc/kcc_const_ref_params.k	cxx.view	params.passing,cxx.args,interop.include-k
 cli/kcc/kcc_ctor_field_init.k	life.init	cxx.view,enum.adt,life.special-members,tools.kcc
 cli/kcc/kcc_cwd_removed.k	tools.kcc	drv.pipeline
+cli/kcc/kcc_cxx20_kairo_text.k	tools.kcc	interop.include-k,cg.options
 cli/kcc/kcc_cxx_alloc_ops.k	alloc.global	alloc.create,cxx.view,cxx.args
 cli/kcc/kcc_cxx_delete_virtual.k	alloc.global	class.virtual,cxx.view,alloc.create,tools.kcc
 cli/kcc/kcc_cxx_new_delete.k	cxx.args	alloc.create,alloc.global
@@ -1007,6 +1063,7 @@ cli/kcc/kcc_ffi_header_two_ways.k	interop.include-k	cxx.headers,tools.kcc
 cli/kcc/kcc_ffi_host_header_once.k	interop.include-k	cxx.headers,tools.kcc
 cli/kcc/kcc_field_order.k	layout.records	cxx.view,tools.kcc
 cli/kcc/kcc_finally_layout.k	life.finally-call	layout.records,cxx.view
+cli/kcc/kcc_first_build.k	drv.caches	tools.kcc,cxx.headers
 cli/kcc/kcc_fn_sig_complete.k	cxx.view	cxx.args,interop.include-k
 cli/kcc/kcc_generic_braces_forms.k	generics.specialization	cxx.view,tools.kcc,interop.include-k,life.init
 cli/kcc/kcc_generic_braces_nested.k	generics.specialization	cxx.view,tools.kcc,interop.include-k,life.init,arrays
@@ -1024,6 +1081,7 @@ cli/kcc/kcc_host_header_named_root.k	cxx.headers	tools.kcc,drv.target
 cli/kcc/kcc_host_member_hints.k	cxx.view	tools.kcc,diag.clang
 cli/kcc/kcc_include_abi_number.k	interop.include-k	tools.kcc,drv.link,cg.core
 cli/kcc/kcc_include_bitint_wide.k	cxx.types	cxx.view,types.primitives,tools.kcc
+cli/kcc/kcc_include_library_module.k	interop.include-k	tools.kcc,cxx.headers
 cli/kcc/kcc_include_order.k	tools.kcc	cxx.headers,interop.include-k
 cli/kcc/kcc_instance_extension_statics.k	extend	cxx.view,tools.kcc,interop.include-k,generics.specialization
 cli/kcc/kcc_interface_kinds.k	cxx.view	interop.include-k,cxx.types
@@ -1032,6 +1090,8 @@ cli/kcc/kcc_kairo_heap_link.k	alloc.heap	drv.link,link.elf
 cli/kcc/kcc_layout_flag_mixed.k	tools.kcc	layout.records,cxx.view
 cli/kcc/kcc_layout_flags_more.k	tools.kcc	layout.records,cxx.view
 cli/kcc/kcc_library_cpu.k	drv.caches	cg.target-cpu,tools.kcc
+cli/kcc/kcc_library_define.k	drv.caches	tools.kcc
+cli/kcc/kcc_library_include_dirs.k	drv.caches	tools.kcc,cxx.headers
 cli/kcc/kcc_library_paths.k	mod.paths	tools.kcc,mod.import-forms
 cli/kcc/kcc_link_bitcode_object.k	tools.kcc	link.core,drv.link
 cli/kcc/kcc_link_only_flags.k	tools.kcc	drv.cli,drv.link,link.elf
@@ -1042,6 +1102,7 @@ cli/kcc/kcc_linker_probe_elf_prefix.k	tools.kcc	drv.link,link.elf,link.core
 cli/kcc/kcc_linker_probe_ld64_prefix.k	tools.kcc	drv.link,link.macho,link.core
 cli/kcc/kcc_linker_words_alone.k	tools.kcc	drv.link
 cli/kcc/kcc_linker_words_library_flags.k	tools.kcc	drv.link,link.core
+cli/kcc/kcc_make_rule_imports.k	tools.kcc	interop.include-k,cxx.native-inputs
 cli/kcc/kcc_method_defined_in_cxx.k	cxx.view	tools.kcc,cxx.calls
 cli/kcc/kcc_module_paths.k	mod.paths	tools.kcc,interop.include-k
 cli/kcc/kcc_multi_module.k	tools.kcc	mod.import-forms,interop.include-k,drv.link
@@ -1065,6 +1126,7 @@ cli/kcc/kcc_panic_set_separate_runs.k	panic.sets	panic.lowering,cxx.names,tools.
 cli/kcc/kcc_panic_set_separate_runs_reversed.k	panic.sets	panic.lowering,cxx.names,tools.kcc
 cli/kcc/kcc_panic_shared_lib.k	cxx.view	panic.lowering,tools.kcc
 cli/kcc/kcc_panic_site_line_mark.k	panic.sets	source.locations
+cli/kcc/kcc_panic_site_optimized.k	cxx.view	panic.lowering
 cli/kcc/kcc_panic_sites_coff.k	panic.lowering	tools.kcc,cxx.view
 cli/kcc/kcc_panic_two_headers.k	cxx.view	panic.lowering,tools.kcc
 cli/kcc/kcc_panic_two_includes.k	interop.include-k	panic.lowering,cxx.templates
@@ -1083,6 +1145,8 @@ cli/kcc/kcc_relative_host.k	mod.paths	interop.include-k,tools.kcc
 cli/kcc/kcc_runtime_own_flags.k	tools.kcc	alloc.heap,cxx.native-inputs,drv.link
 cli/kcc/kcc_sanitize_kairo_tu.k	tools.kcc	cg.options
 cli/kcc/kcc_separate.k	tools.kcc	drv.link,interop.include-k
+cli/kcc/kcc_shared_header_mixed.k	cxx.view	tools.kcc
+cli/kcc/kcc_shared_header_only.k	cxx.view	callconv
 cli/kcc/kcc_spaceship_derived.k	ops.overloading	cxx.view,cxx.calls
 cli/kcc/kcc_spaceship_sort.k	ops.overloading	cxx.std-containers,cxx.calls
 cli/kcc/kcc_std_language_mismatch.k	tools.kcc	cg.options
@@ -1090,12 +1154,18 @@ cli/kcc/kcc_string_c_str.k	cxx.view	strings.literals,tools.kcc
 cli/kcc/kcc_subscript_split.k	ops.subscript	cxx.view,tools.kcc
 cli/kcc/kcc_symlinked_host.k	mod.paths	tools.kcc,interop.include-k
 cli/kcc/kcc_sysroot_extra_cflags.k	drv.target	tools.kcc,cxx.native-inputs
+cli/kcc/kcc_temp_dir_missing.k	tools.kcc	drv.pipeline
 cli/kcc/kcc_thumb_isa.k	tools.kcc	cg.target-cpu,drv.target
+cli/kcc/kcc_tuple_header_no_warnings.k	tools.kcc	tuples,fmt.fstrings,cxx.view
+cli/kcc/kcc_type_compare_branch_error.k	eval.if	tools.kcc,interop.include-k
 cli/kcc/kcc_unset_field_ctor.k	life.init	cxx.view,life.special-members,ptr.kinds,tools.kcc
 cli/kcc/kcc_unwind_through_kairo.k	cxx.exceptions	panic.sets,cxx.calls
 cli/kcc/kcc_value_param.k	cxx.args	life.destruction,cxx.view,diag.registry,diag.rendering
 cli/kcc/kcc_version_banner.k	tools.kcc	drv.info
 cli/kcc/kcc_visibility.k	interop.include-k	tools.kcc,resolve.visibility,cxx.view,diag.registry
+cli/kcc/kcc_warning_flags_kairo_text.k	tools.kcc	interop.include-k,cg.options
+cli/kcc/kcc_warning_flags_own_compile.k	tools.kcc	interop.include-k,cg.options
+cli/kcc/kcc_warning_flags_targets.k	tools.kcc	interop.include-k,cg.options
 cli/kcc/kcc_wasm_bare_c.k	target.wasm	tools.kcc,cxx.native-inputs,drv.target
 cli/kcc/kcc_where_dispatch.k	where	interop.include-k,tools.kcc,cxx.calls
 cli/kcc/kcc_witness_bound.k	iface.witnesses	interop.include-k,tools.kcc,iface.conformance
@@ -1120,6 +1190,7 @@ cli/lang/no_unsafe.k	lang.gates	ptr.kinds
 cli/lang/no_yield.k	lang.gates	generators
 cli/lang/unmatched.k	match.lowering	match.patterns,cg.options
 cli/lib_docs/bare_pages.k	lib.docs	-
+cli/lib_docs/builtin_pages.k	lib.docs	-
 cli/lib_docs/core_internals.k	lib.docs	-
 cli/lib_docs/core_page_text.k	lib.docs	-
 cli/lib_docs/delete_page.k	lib.docs	-
@@ -1127,6 +1198,7 @@ cli/lib_docs/eval_if_pages.k	lib.docs	-
 cli/lib_docs/field_defaults.k	lib.docs	-
 cli/lib_docs/numbered_pages.k	lib.docs	-
 cli/lib_docs/one_line_pages.k	lib.docs	-
+cli/lib_docs/os_name_list.k	lib.docs	-
 cli/lib_docs/private_extend.k	lib.docs	-
 cli/lib_docs/published_anchors.k	lib.docs	-
 cli/lib_docs/requires_impl.k	lib.docs	-
@@ -1163,9 +1235,12 @@ cli/linker/help_text.k	drv.info	link.core
 cli/linker/icf.k	link.elf	cg.options
 cli/linker/icf_mode.k	link.elf	drv.cli
 cli/linker/image_script_removed.k	link.core	drv.cli,link.elf
+cli/linker/kld_abi_debug_info.k	drv.link	link.core,link.elf,link.coff,link.macho
 cli/linker/kld_abi_not_compared.k	drv.link	link.core,link.elf,link.coff,link.macho,link.wasm
 cli/linker/kld_abi_number.k	drv.link	link.core,link.elf,link.coff,link.macho
+cli/linker/kld_exit.k	drv.link	link.core,link.elf
 cli/linker/kld_standalone_flavor.k	drv.info	link.core
+cli/linker/kld_temp_dir_missing.k	drv.link	link.core
 cli/linker/ld_flags.k	link.core	drv.cli
 cli/linker/lib_dir.k	link.core	-
 cli/linker/lib_drive_path.k	link.coff	link.core
@@ -1173,6 +1248,7 @@ cli/linker/lib_file_name.k	link.core	-
 cli/linker/link_lib.k	link.core	drv.link
 cli/linker/linker_arg.k	link.core	drv.cli
 cli/linker/linker_arg_wasm.k	link.wasm	target.wasm
+cli/linker/lto_cache.k	link.core	link.macho
 cli/linker/macho_dead_strip.k	link.macho	link.core
 cli/linker/macho_force_load.k	link.macho	-
 cli/linker/macho_headerpad.k	link.macho	-
@@ -1266,15 +1342,22 @@ cli/preprocessor/print_tokens.k	lex.tokens	pp.options
 cli/preprocessor/std_dir.k	mod.paths	mod.prelude
 cli/preprocessor/token_count_library_once.k	lang.gates	pp.options,diag.rendering
 cli/preprocessor/token_count_names_file.k	lang.gates	pp.options,diag.rendering
+cli/stage_tree/action_pins.k	build.infra	-
+cli/stage_tree/archive_name_length.k	build.infra	ksys.providers
+cli/stage_tree/archive_test_output.k	build.infra	-
 cli/stage_tree/build_link_cache.k	build.infra	link.core
 cli/stage_tree/debug_links.k	build.infra	link.core
 cli/stage_tree/debug_llvm_links.k	build.infra	link.core
+cli/stage_tree/package_modes.k	build.infra	
+cli/stage_tree/package_refuses_fast_llvm.k	build.infra	-
+cli/stage_tree/package_share_targets.k	build.infra	ksys.providers
 cli/stage_tree/package_sys_complete.k	build.infra	sys.gen
 cli/stage_tree/qemu_limit.k	build.infra	
 cli/stage_tree/reproducible_rebuild.k	build.infra	drv.caches
 cli/stage_tree/runtime_builtins.k	build.infra	target.freestanding
 cli/stage_tree/ships_sys.k	build.infra	sys.gen
 cli/stage_tree/smoke_release_headers.k	build.infra	
+cli/stage_tree/stage_sys_made.k	build.infra	sys.gen
 cli/sysroot/armv6_hard_float_builtins_flag.k	ksys.providers	cg.target-cpu,ksys.core
 cli/sysroot/atomics_in_builtins_32_bit.k	ksys.providers	ksys.core,drv.target
 cli/sysroot/build_glibc.k	ksys.providers	ksys.core,drv.caches
@@ -1300,6 +1383,9 @@ cli/sysroot/hook.k	drv.target	ksys.core,drv.caches
 cli/sysroot/install_release_binary_sums.k	ksys.core	build.infra
 cli/sysroot/install_release_latest.k	ksys.core	build.infra
 cli/sysroot/install_release_patch_tag.k	ksys.core	build.infra
+cli/sysroot/install_release_quarantine.k	ksys.core	build.infra
+cli/sysroot/install_release_signature.k	ksys.core	build.infra
+cli/sysroot/installer_key.k	ksys.core	build.infra
 cli/sysroot/libc_only_keeps_symlinks.k	ksys.core	ksys.providers,drv.caches
 cli/sysroot/llvm_version_drift.k	ksys.core	build.infra
 cli/sysroot/llvm_version_mismatch.k	ksys.core	link.core
@@ -1310,10 +1396,12 @@ cli/sysroot/parse_generic.k	ksys.core	drv.target
 cli/sysroot/parse_glibc_no_dot.k	ksys.core	drv.target
 cli/sysroot/parse_x32.k	ksys.core	drv.target
 cli/sysroot/probe.k	ksys.core	drv.target
+cli/sysroot/program_paths.k	ksys.core	build.infra
 cli/sysroot/provenance_paths.k	ksys.core	build.infra
 cli/sysroot/publish_error.k	ksys.core	drv.caches
 cli/sysroot/qemu/kairo_library_non_x86.k	ksys.providers	lib.root,drv.target
 cli/sysroot/revision.k	drv.info	ksys.core
+cli/sysroot/runtimes_work_folder_own_files.k	ksys.providers	ksys.core
 cli/sysroot/schema2.k	ksys.core	drv.caches,drv.target
 cli/sysroot/sdk_stage.k	ksys.providers	ksys.core,drv.target
 cli/sysroot/share_relative_path.k	ksys.core	drv.target
@@ -1321,6 +1409,7 @@ cli/sysroot/size_report_manifest.k	ksys.core	build.infra
 cli/sysroot/stage_refusal.k	ksys.providers	ksys.core,drv.target
 cli/sysroot/template.k	ksys.providers	ksys.core,drv.target
 cli/sysroot/uapi_built_once.k	ksys.providers	ksys.core,build.infra
+cli/sysroot/uninstall_release.k	ksys.core	build.infra
 cli/sysroot/validate.k	ksys.core	drv.target
 cli/sysroot/validate_ld_scripts.k	ksys.core	ksys.providers
 cli/sysroot/validate_share.k	ksys.core	drv.target
@@ -1406,6 +1495,7 @@ codegen/arms/values.k	expr.control	-
 codegen/arms/values_pending.k	expr.control	match.patterns
 codegen/arrays/array_conversion_negative_fail.k	arrays	lib.slice
 codegen/arrays/array_conversion_run.k	arrays	lib.slice,lib.vector
+codegen/arrays/array_loop_place_once_run.k	iter.for-loops	arrays,ops.semantics
 codegen/arrays/array_record_containers_run.k	arrays	lib.vector,lib.map-set,lib.slice
 codegen/arrays/array_record_ffi_assign_run.k	ffi.declarations	arrays,ptr.kinds
 codegen/arrays/array_record_ffi_const_reject.k	cxx.types	arrays,ptr.kinds,sema.const
@@ -1525,6 +1615,7 @@ codegen/arrays/var_count_shift_extent_run.k	arrays	eval.constants,ops.semantics
 codegen/arrays/volatile_const_proof_ir.k	arrays	lib.bounds,cg.backend
 codegen/assert_message_eval_run.k	panic.crash	lower.sequencing
 codegen/assert_message_forms_run.k	panic.crash	strings.literals,fmt.fstrings
+codegen/assert_message_leaves_run.k	panic.crash	lower.sequencing,panic.lowering
 codegen/assert_message_not_string.k	conv.primitive	panic.crash
 codegen/assert_stmt.k	panic.crash	cg.core
 codegen/assert_stmt_run.k	panic.crash	-
@@ -1725,6 +1816,7 @@ codegen/crossfile/cxx_container_element/main.k	cg.plan	cxx.templates,cxx.std-con
 codegen/crossfile/cxx_ptr_arg/main.k	cxx.args	cg.plan
 codegen/crossfile/default_arg_incomplete/app.k	expr.default-args	cxx.calls,cg.plan
 codegen/crossfile/duck_call_result/main.k	cg.plan	generics.unbounded
+codegen/crossfile/duck_candidates_in_order/main.k	cg.plan	generics.unbounded,resolve.members
 codegen/crossfile/duck_reach_complete/app.k	cg.plan	generics.unbounded,cxx.templates
 codegen/crossfile/expr_body_extension_member/main.k	cg.plan	extend,generics.instantiation
 codegen/crossfile/field_init/main.k	life.init	cg.plan,generics.instantiation
@@ -1786,12 +1878,14 @@ codegen/cxx_make_pair_result_run.k	cxx.templates	cxx.types,cxx.std-containers
 codegen/cxx_new_nested_array_run.k	cxx.args	arrays,alloc.create
 codegen/cxx_new_type_param_run.k	cxx.args	generics.instantiation,alloc.create
 codegen/cxx_new_type_param_unbounded.k	cxx.args	generics.instantiation,alloc.create
+codegen/cxx_noexcept_overload_run.k	expr.overloads	cxx.calls,cxx.types,cxx.templates
 codegen/cxx_operator_c_string_literal.k	cxx.calls	strings.literals,cxx.args
 codegen/cxx_private_iterator_type.k	cxx.types	iter.for-loops,cxx.headers
 codegen/cxx_range_for_dependent_instance.k	iter.for-loops	cxx.templates,generics.instantiation,cxx.std-containers
 codegen/cxx_range_for_member_eq.k	iter.for-loops	cxx.calls,ops.overloading,cxx.std-containers
 codegen/cxx_record_field_pod_layout.k	layout.records	life.init,cxx.types,attrs
 codegen/cxx_record_field_zero_default.k	life.init	cxx.types,life.special-members
+codegen/cxx_ref_member_temporary_run.k	cxx.types	cxx.view
 codegen/cxx_stream_member_operator.k	cxx.calls	cxx.templates,ops.overloading,move.check
 codegen/cxx_string_less_than.k	cxx.std-containers	cxx.calls,ops.semantics,lib.string
 codegen/cxx_string_less_than_reject.k	expr.overloads	cxx.std-containers,ops.builtin
@@ -2009,10 +2103,15 @@ codegen/eval/eval_if_out_of_line_run.k	eval.if	class.out-of-line,resolve.redecl
 codegen/eval/eval_literals.k	eval.constants	expr.literals,lex.literals
 codegen/eval/eval_local_bound_form_run.k	eval.constants	generics.unbounded
 codegen/eval/eval_local_reads_later_fn_run.k	eval.constants	generics.instantiation,stmt.bindings
+codegen/eval/eval_maybe_bound_constant_run.k	eval.constants	iface.witnesses,generics.instantiation
+codegen/eval/eval_maybe_deduced_cxx_constant_run.k	eval.constants	generics.instantiation,interop.include-k,tools.kcc
 codegen/eval/eval_maybe_free_run.k	eval.constants	parse.decl
 codegen/eval/eval_maybe_generic_run.k	eval.constants	generics.instantiation,parse.decl
 codegen/eval/eval_maybe_hash_run.k	eval.constants	enum.plain,lib.string,parse.decl
 codegen/eval/eval_maybe_member_run.k	eval.constants	parse.decl
+codegen/eval/eval_maybe_signature_types.k	eval.constants	iface.witnesses,interop.include-k,tools.kcc
+codegen/eval/eval_maybe_witness_cxx_constant_run.k	eval.constants	iface.witnesses,interop.include-k,tools.kcc
+codegen/eval/eval_maybe_witness_value_run.k	eval.constants	iface.witnesses,generics.instantiation
 codegen/eval/eval_split_ctor.k	eval.constants	life.init,life.special-members
 codegen/eval/eval_string_assign.k	eval.constants	lib.string
 codegen/eval/eval_string_assign_bare.k	eval.constants	lib.string,os.raw
@@ -2082,12 +2181,18 @@ codegen/eval/scalar_value_params_run.k	eval.constants	generics.instantiation
 codegen/eval/self_generic_call_extent.k	eval.constants	arrays,generics.instantiation,resolve.types
 codegen/eval/sizeof_value_args_run.k	eval.constants	expr.type-queries,arrays,generics.instantiation
 codegen/eval/struct_arg_defaults/use.k	eval.constants	generics.instantiation
+codegen/eval/type_compare_branch_error.k	eval.if	generics.instantiation
+codegen/eval/type_compare_branch_fstring_error.k	eval.if	fmt.fstrings,generics.instantiation
+codegen/eval/type_compare_branch_fstring_import/use.k	eval.if	fmt.fstrings,mod.import-forms
+codegen/eval/type_compare_branch_fstring_run.k	eval.if	fmt.fstrings,generics.instantiation
 codegen/eval/type_trait_intrinsics.k	eval.if	intrinsics,expr.type-queries
 codegen/eval/type_value_two_calls_run.k	eval.constants	arrays,generics.instantiation,lower.sequencing
 codegen/eval/typeof_branch_bound_use_run.k	eval.if	generics.unbounded,generics.instantiation
 codegen/eval/typeof_const_binding_run.k	eval.if	expr.type-queries,generics.instantiation
 codegen/eval/typeof_decl_scope_run.k	eval.if	expr.type-queries,eval.constants
 codegen/eval/typeof_function_name_run.k	expr.type-queries	eval.if
+codegen/eval/typeof_one_target_type_instance_run.k	eval.if	expr.type-queries,generics.instantiation
+codegen/eval/typeof_one_target_type_run.k	eval.if	expr.type-queries
 codegen/eval/typeof_rhs_type_run.k	eval.if	expr.type-queries,parse.expr,requires
 codegen/eval/unset_field_param_array_run.k	eval.constants	generics.instantiation
 codegen/eval/untyped_tuple_constant_run.k	eval.constants	arrays
@@ -2220,6 +2325,12 @@ codegen/ffi_kairo_args/nested.k	cxx.args	cxx.templates,enum.adt,tuples
 codegen/ffi_kairo_args/nullable_elems.k	cxx.args	null.operators,cxx.templates
 codegen/ffi_kairo_args/nullable_errors.k	null.narrowing	cxx.args,cxx.templates,expr.overloads
 codegen/ffi_kairo_args/ref_elems.k	cxx.ref-returns	null.operators,cxx.templates
+codegen/ffi_own_address/every_class_type.k	cxx.calls	ptr.kinds,cxx.templates,life.special-members
+codegen/ffi_own_address/no_operator_called.k	cxx.calls	ptr.kinds,cxx.templates,life.special-members
+codegen/ffi_own_address/own_address_run.k	cxx.calls	ptr.kinds,cxx.templates,lib.map-set
+codegen/ffi_own_sequence/no_operator_called.k	cxx.calls	lower.sequencing,cxx.templates,life.special-members
+codegen/ffi_own_sequence/untyped_call_run.k	cxx.calls	cxx.templates,generics.instantiation
+codegen/ffi_own_sequence/values_run.k	cxx.calls	lower.sequencing,null.operators,cxx.templates
 codegen/ffi_pair_move_only.k	cxx.args	move.check,life.special-members
 codegen/ffi_pointer_elems/cross_module.k	cxx.args	ptr.kinds,mod.import-forms
 codegen/ffi_pointer_elems/flavour_errors.k	ptr.kinds	null.narrowing,cxx.args,expr.overloads
@@ -2617,6 +2728,14 @@ codegen/generics/ptr_kind_instances_run.k	generics.instantiation	ptr.kinds,exten
 codegen/generics/size_type_one_instance.k	generics.instantiation	cxx.templates,types.primitives
 codegen/generics/specialized_base_overloads_run.k	generics.specialization	class.virtual,expr.overloads
 codegen/generics/specialized_function_body_run.k	generics.specialization	generics.instantiation,fmt.fstrings
+codegen/generics/specialized_member_bound_run.k	lower.sequencing	generics.instantiation,fmt.fstrings
+codegen/generics/specialized_member_checked_run.k	generics.instantiation	lower.sequencing,fmt.fstrings
+codegen/generics/specialized_member_const_param_run.k	generics.instantiation	lower.sequencing,fmt.fstrings
+codegen/generics/specialized_member_end_run.k	lower.sequencing	generics.instantiation,fmt.fstrings
+codegen/generics/specialized_member_fallback_run.k	generics.instantiation	lower.sequencing,fmt.fstrings
+codegen/generics/specialized_member_kept_run.k	lower.sequencing	generics.instantiation,fmt.fstrings
+codegen/generics/specialized_member_pointed_into_run.k	lower.sequencing	generics.instantiation,fmt.fstrings
+codegen/generics/specialized_member_wide_run.k	lower.sequencing	generics.instantiation,fmt.fstrings
 codegen/generics/static_member_value.k	generics.instantiation	iface.conformance,cxx.calls
 codegen/generics/static_requirement_self_value.k	iface.conformance	sema.core,generics.instantiation
 codegen/global_allocator/forwarders.k	alloc.global	cxx.headers
@@ -2627,6 +2746,7 @@ codegen/global_allocator/twice_separate.k	alloc.global	drv.link,link.core
 codegen/global_stmt_expr_init.k	storage.globals	expr.control,panic.crash
 codegen/globals/builtin_const_marked.k	storage.globals	cg.core
 codegen/globals/crossmodule/main.k	storage.globals	mod.import-forms,cxx.view
+codegen/globals/default_private_ctor.k	storage.globals	resolve.visibility,cxx.view
 codegen/globals/eval_file_scope.k	eval.constants	eval.if,storage.globals
 codegen/globals/eval_run_one_wrapper.k	cg.core	eval.constants,storage.globals
 codegen/globals/init_order/main.k	storage.globals	drv.link,mod.import-forms,link.coff,link.macho
@@ -2654,6 +2774,7 @@ codegen/handlers/crash_handler_inserted_run.k	attrs.handlers	panic.crash
 codegen/handlers/crash_handler_run.k	attrs.handlers	panic.crash
 codegen/handlers/crash_handler_two_step_run.k	attrs.handlers	panic.crash,arrays,drv.cli
 codegen/handlers/cxx_ops_header.k	attrs.handlers	cxx.view,alloc.global
+codegen/handlers/dash_l_debug_archive_run.k	attrs.handlers	panic.crash,drv.cli,link.core
 codegen/handlers/dash_l_handler_kinds.k	attrs.handlers	drv.link,link.core
 codegen/handlers/dash_l_kcc_run.k	attrs.handlers	drv.cli,link.core
 codegen/handlers/dash_l_library_run.k	attrs.handlers	panic.crash,link.core
@@ -2675,11 +2796,13 @@ codegen/handlers/object_archive_table.k	attrs.handlers	drv.cli
 codegen/handlers/object_damaged_symbols.k	attrs.handlers	drv.cli
 codegen/handlers/object_embedded_bitcode.k	attrs.handlers	drv.cli,link.macho
 codegen/handlers/object_fault_symbol.k	attrs.handlers	link.core,link.coff,link.macho,link.wasm
+codegen/handlers/object_first_build/main.k	attrs.handlers	alloc.global,drv.caches,drv.cli
 codegen/handlers/object_formats/probe.k	attrs.handlers	drv.cli
 codegen/handlers/object_handlers_run.k	attrs.handlers	panic.crash,drv.cli
 codegen/handlers/object_input_order_run.k	attrs.handlers	link.core,link.elf,drv.link
 codegen/handlers/object_no_os.k	attrs.handlers	target.freestanding
 codegen/handlers/object_nostdlib.k	attrs.handlers	link.core
+codegen/handlers/object_nostdlib_arm64_atomics.k	attrs.handlers	link.core,tools.kcc
 codegen/handlers/object_nostdlib_panic.k	panic.lowering	drv.link,tools.kcc
 codegen/handlers/object_oom/emitted.k	attrs.handlers	link.core,cxx.view,drv.cli
 codegen/handlers/object_oom/main.k	attrs.handlers	alloc.create,link.core,cxx.view,drv.cli
@@ -2700,6 +2823,7 @@ codegen/handlers/object_universal_dylib.k	attrs.handlers	link.macho,drv.cli
 codegen/handlers/object_weak_coff.k	attrs.handlers	link.coff
 codegen/handlers/oom_handler_never_returns_run.k	attrs.handlers	alloc.create
 codegen/handlers/oom_handler_run.k	attrs.handlers	alloc.create
+codegen/handlers/shared_library_cached_runtime_run.k	attrs.handlers	panic.crash,link.core,cxx.view
 codegen/handlers/signal_fault_run.k	attrs.handlers	panic.crash
 codegen/handlers/signal_handler_run.k	attrs.handlers	panic.crash
 codegen/handlers/signal_no_builtins_run.k	attrs.handlers	panic.crash,drv.link
@@ -2849,6 +2973,7 @@ codegen/layout_pack_shapes.k	layout.records	attrs,generics.instantiation,class.v
 codegen/layout_pack_shapes_windows.k	layout.records	attrs,generics.instantiation,class.virtual,cxx.view,target.windows
 codegen/lifecycle/construct_at_moves_once_run.k	life.special-members	intrinsics,lib.vector,move.check
 codegen/lifecycle/construct_at_user_move_run.k	life.special-members	intrinsics,move.check
+codegen/lifecycle/default_init_word.k	life.init	life.destruction,storage.globals,stmt.bindings
 codegen/lifecycle/delayed_init.k	life.init	finally,life.destruction,move.check,stmt.bindings
 codegen/lifecycle/delayed_init_never_assigned.k	life.init	life.destruction,move.check,stmt.bindings
 codegen/lifecycle/delayed_init_tuple.k	life.init	life.destruction,move.check,tuples
@@ -3032,8 +3157,14 @@ codegen/member_requires_assign.k	life.special-members	requires,generics.instanti
 codegen/member_requires_not_instantiated.k	requires	generics.instantiation,eval.if,iface.conformance
 codegen/member_template_of_class_template.k	generics.instantiation	cg.plan,cxx.templates
 codegen/method_name_byte.k	types.cycles	ptr.kinds,diag.registry
+codegen/mono_bodies/main.k	cg.plan	generics.instantiation
+codegen/mono_named/instantiated_here/main.k	cg.plan	generics.instantiation
+codegen/mono_named/named_late/main.k	cg.plan	generics.instantiation,extend
+codegen/mono_named/reach_ids/main.k	cg.plan	generics.instantiation,panic.lowering
+codegen/mono_named/scope_in_reach_run.k	cg.plan	generics.instantiation,extend
 codegen/mono_reached/main.k	cg.plan	generics.instantiation
 codegen/mono_reached/swapped.k	cg.plan	generics.instantiation,mod.import-forms
+codegen/mono_reached/unoptimized.k	cg.plan	generics.instantiation
 codegen/move_assign_named.k	life.special-members	move.check,move.copy
 codegen/move_imported_container.k	move.copy	cxx.std-containers,cxx.args
 codegen/move_into_rref.k	cxx.args	move.check,cxx.calls
@@ -3107,6 +3238,10 @@ codegen/nullable/move_only_nullable_transfer_run.k	move.check	null.operators,lif
 codegen/nullable/narrowed.k	null.narrowing	null.operators,ptr.kinds
 codegen/nullable/narrowed_cast_else_if_loop.k	null.narrowing	conv.casts,flow.control
 codegen/nullable/narrowed_cast_match.k	null.narrowing	conv.casts,match.patterns
+codegen/nullable/narrowed_iteration_drops_run.k	null.narrowing	iter.for-loops,life.destruction
+codegen/nullable/narrowed_iteration_generic_run.k	null.narrowing	iter.for-loops,generics.instantiation
+codegen/nullable/narrowed_iteration_run.k	null.narrowing	iter.for-loops,ops.builtin
+codegen/nullable/narrowed_iteration_written_run.k	null.narrowing	iter.for-loops,arrays
 codegen/nullable/narrowed_move_only_return_run.k	move.check	null.narrowing,life.destruction,lib.string
 codegen/nullable/narrowed_operands.k	null.narrowing	ops.builtin,expr.calls
 codegen/nullable/nonnull_safe_ptr_ir.k	cg.options	ptr.kinds,cg.core,null.operators
@@ -3171,6 +3306,7 @@ codegen/offsetof/type_form_run.k	expr.type-queries	layout.records,eval.if,ffi.de
 codegen/oop/access_cxx_friends.k	resolve.visibility	cxx.view,cxx.templates
 codegen/oop/access_cxx_view.k	cxx.view	resolve.visibility,interop.include-k
 codegen/oop/access_derives_narrowing.k	resolve.visibility	class.virtual,cxx.view
+codegen/oop/access_friend_reached.k	resolve.visibility	cxx.view,cxx.templates
 codegen/oop/access_module_fn_friend_return.k	resolve.visibility	cxx.view
 codegen/oop/access_module_fn_friend_struct_return.k	resolve.visibility	cxx.view
 codegen/oop/access_prot_cross_module.k	resolve.visibility	mod.import-forms,class.virtual
@@ -3327,11 +3463,15 @@ codegen/opt_level.k	cg.options	opt.pipeline,drv.cli
 codegen/overload_by_argument_cxx_run.k	cxx.calls	expr.overloads,cxx.templates,ops.overloading
 codegen/overload_by_argument_run.k	expr.overloads	generics.instantiation,packs
 codegen/overload_by_argument_tie_run.k	expr.overloads	cxx.calls
+codegen/overload_c_alias_cxx_run.k	cxx.calls	expr.overloads,cxx.templates
 codegen/overload_int_literal_vs_bool_run.k	expr.overloads	ops.subscript,expr.literals,cxx.calls
 codegen/overload_literal_beside_template_run.k	cxx.calls	expr.overloads,expr.literals
 codegen/overload_unread_template.k	expr.overloads	cxx.calls,cxx.templates
 codegen/overload_unread_template_run.k	cxx.calls	expr.overloads,cxx.templates
+codegen/packed_array_of_one_run.k	layout.records	attrs
+codegen/packs/argument_behind_pack_run.k	packs	expr.calls,params.passing
 codegen/packs/bound_conversions.k	packs	iface.conformance,conv.user
+codegen/packs/class_argument_behind_pack_run.k	packs	expr.calls,move.check
 codegen/packs/class_pack_method_param_run.k	packs	generics.instantiation,expr.calls
 codegen/packs/class_pack_variable_run.k	packs	generics.instantiation,params.passing
 codegen/packs/class_param_pack_run.k	packs	expr.overloads,generics.instantiation
@@ -3371,6 +3511,7 @@ codegen/panic/cold_forward_tail_call.k	opt.ret	panic.lowering,opt.pipeline
 codegen/panic/cold_return_slot.k	panic.lowering	attrs.inline,cg.core
 codegen/panic/conformer.k	panic.lowering	iface.conformance,panic.sets
 codegen/panic/conformer_structural.k	panic.lowering	iface.conformance,iface.witnesses
+codegen/panic/const_param_return_run.k	panic.lowering	move.check,params.modes,life.destruction,closures
 codegen/panic/crash.k	panic.crash	panic.lowering
 codegen/panic/crash_macro_callee_not_captured.k	panic.crash	pp.macros,parse.expr,resolve.names
 codegen/panic/crash_macro_in_macro.k	panic.crash	pp.macros,parse.expr,mod.import-forms
@@ -3401,6 +3542,7 @@ codegen/panic/generators_widen.k	panic.lowering	generators,panic.try-catch
 codegen/panic/generic_closure_panics_forms_run.k	panic.lowering	panic.sets
 codegen/panic/generic_closure_panics_run.k	panic.lowering	move.check
 codegen/panic/generic_closure_set_param.k	panic.sets	diag.rendering
+codegen/panic/generic_const_param_return_run.k	panic.lowering	move.check,params.modes,life.destruction
 codegen/panic/generic_extension_result.k	panic.lowering	extend,generics.instantiation
 codegen/panic/generic_return_moves_run.k	panic.lowering	move.check
 codegen/panic/generics.k	panic.sets	generics.instantiation,panic.lowering,iface.conformance
@@ -3427,9 +3569,12 @@ codegen/panic/requirement_self_generic.k	panic.lowering	iface.conformance,iface.
 codegen/panic/requirement_self_method.k	panic.lowering	iface.conformance,iface.witnesses,ops.overloading
 codegen/panic/return_local_move.k	panic.lowering	life.destruction,move.check
 codegen/panic/site_link_interface_pch.k	panic.lowering	cg.pch
+codegen/panic/site_table_address.k	panic.lowering	cxx.calls
 codegen/panic/stmt_expr_tail_call.k	panic.lowering	expr.control,panic.try-catch,alloc.create
 codegen/panic/todo_crash.k	panic.crash	pp.macros,parse.expr
 codegen/panic/todo_unreachable_default_message.k	panic.crash	pp.macros,source.locations
+codegen/panic/two_generics_down_dtor_run.k	generics.instantiation	panic.lowering,cg.plan,life.destruction
+codegen/panic/two_generics_down_run.k	generics.instantiation	panic.lowering,cg.plan
 codegen/panic/type_id_cxx_twin.k	panic.sets	panic.lowering,cxx.names
 codegen/panic/type_id_noexcept_fn.k	panic.sets	closures,panic.lowering
 codegen/panic/unreachable_crash.k	panic.crash	pp.macros,parse.expr
@@ -3571,9 +3716,14 @@ codegen/relocatable/windows_msvc_versioned.k	target.windows	layout.relocatable,l
 codegen/relocatable_attr.k	layout.relocatable	attrs
 codegen/repeat_literal_ctor_struct_run.k	arrays	expr.literals
 codegen/requirement_returns_nullable_self.k	iface.conformance	null.operators
+codegen/requires/circle_run.k	requires	iface.conformance,expr.overloads
 codegen/requires/class_size_select_run.k	requires	extend,expr.overloads
 codegen/requires/derived_interface_item_in_clause_run.k	requires	iface.assoc-types,iface.conformance,generics.instantiation
 codegen/requires/ext_value_clause_run.k	requires	extend,iface.conformance,conv.casts
+codegen/requires/extension_clause_false_run.k	requires	iface.conformance,expr.overloads
+codegen/requires/extension_derives_cxx_base_run.k	requires	extend,cxx.templates
+codegen/requires/extension_member_clause_run.k	requires	iface.conformance,expr.overloads
+codegen/requires/extension_or_clause_run.k	requires	iface.conformance,expr.overloads
 codegen/requires/generic_body_bound_selects_run.k	requires	generics.instantiation,iface.conformance
 codegen/requires/is_same_unifies_run.k	requires	intrinsics,generics.instantiation
 codegen/requires/kind_clause_select_run.k	requires	expr.overloads,cxx.templates
@@ -3585,6 +3735,8 @@ codegen/requires/member_impl_bound_ops_run.k	requires	iface.conformance,ops.over
 codegen/requires/member_impl_bound_run.k	requires	iface.conformance,extend
 codegen/requires/member_requires_generic_caller_run.k	requires	resolve.members,iface.conformance
 codegen/requires/operator_requires_generic_caller_run.k	requires	ops.overloading,ops.subscript,conv.casts
+codegen/requires/or_bound_library_run.k	requires	iface.conformance,expr.overloads
+codegen/requires/or_bound_run.k	requires	iface.conformance,expr.overloads
 codegen/requires/overload_constrained_run.k	expr.overloads	requires,cxx.templates
 codegen/requires/overload_constrained_value_run.k	requires	expr.overloads,cxx.templates
 codegen/requires/overload_derives_ranked_run.k	requires	expr.overloads,class.virtual
@@ -3678,8 +3830,10 @@ codegen/sema_agreement/if_value_not_place.k	expr.control	sema.const,ops.builtin
 codegen/sema_agreement/imported_overload_sets.k	cxx.sema-agreement	cxx.calls,cxx.args
 codegen/sema_agreement/interface_pch.k	cxx.sema-agreement	cg.pch,cxx.calls
 codegen/sema_agreement/interface_pch_retry.k	cxx.sema-agreement	cg.pch
+codegen/sema_agreement/interface_pch_streams.k	cxx.sema-agreement	cg.pch
 codegen/sema_agreement/interface_pch_walk.k	cxx.sema-agreement	cg.pch,drv.caches
 codegen/sema_agreement/interface_pch_walk_outside.k	cxx.sema-agreement	cg.pch,drv.caches
+codegen/sema_agreement/macro_name_on_same_bytes.k	cxx.sema-agreement	pp.macros,expr.overloads
 codegen/sema_agreement/macro_sibling_import.k	cxx.sema-agreement	pp.macros,mod.import-forms
 codegen/sema_agreement/macro_sibling_import_swap.k	cxx.sema-agreement	pp.macros,mod.import-forms
 codegen/sema_agreement/macro_sibling_mixed.k	cxx.sema-agreement	pp.macros,expr.overloads
@@ -3705,6 +3859,7 @@ codegen/sequence/compound_value_removes_run.k	lower.sequencing	ops.semantics,lib
 codegen/sequence/const_arg_temp_condition_run.k	lower.sequencing	life.destruction,expr.calls
 codegen/sequence/const_arg_temp_place_run.k	lower.sequencing	life.destruction,expr.calls
 codegen/sequence/const_arg_temp_pointer_run.k	lower.sequencing	life.destruction,expr.calls
+codegen/sequence/converting_arm_held_run.k	lower.sequencing	null.operators
 codegen/sequence/created_operand_ends_once_run.k	lower.sequencing	life.destruction,move.copy,panic.lowering
 codegen/sequence/dependent_init_field_order_run.k	lower.sequencing	move.check,life.destruction,generics.instantiation,alloc.create
 codegen/sequence/emptied_operand_ends_with_call_run.k	lower.sequencing	life.destruction,expr.calls
@@ -3766,6 +3921,7 @@ codegen/sequence/temp_callable_argument_run.k	lower.sequencing	life.destruction,
 codegen/sequence/temp_cxx_local_type_run.k	lower.sequencing	life.destruction,cxx.types,cxx.templates
 codegen/sequence/temp_cxx_pointer_argument_run.k	lower.sequencing	life.destruction,cxx.types,expr.calls
 codegen/sequence/temp_deferred_field_run.k	layout.zst	life.destruction,null.operators,lower.sequencing
+codegen/sequence/temp_end_order_leaves_run.k	lower.sequencing	life.destruction
 codegen/sequence/temp_end_order_run.k	lower.sequencing	life.destruction,ops.semantics,expr.calls
 codegen/sequence/temp_exit_arms_run.k	lower.sequencing	life.destruction,panic.lowering
 codegen/sequence/temp_generic_end_order_run.k	lower.sequencing	life.destruction,generics.instantiation
@@ -3797,6 +3953,7 @@ codegen/sequence/temp_variant_payload_run.k	lower.sequencing	life.destruction,en
 codegen/sequence/temp_view_kinds_run.k	lower.sequencing	life.destruction,expr.calls
 codegen/sequence/temp_written_order_receiver_run.k	lower.sequencing	life.destruction,layout.records
 codegen/sequence/temp_written_order_run.k	lower.sequencing	life.destruction,layout.records,life.special-members
+codegen/sequence/unsafe_place_argument_run.k	lower.sequencing	expr.calls,cxx.types
 codegen/sequence/value_operand_ends_with_call_run.k	lower.sequencing	life.destruction,closures,expr.calls
 codegen/sequence/variant_payload_repeat_order_reject.k	lower.sequencing	enum.adt,arrays
 codegen/sequence/variant_payload_repeat_order_run.k	lower.sequencing	enum.adt,arrays
@@ -3920,6 +4077,9 @@ codegen/tuples/eq_eval_run.k	tuples	eval.constants,iface.witnesses
 codegen/tuples/eq_generic_run.k	tuples	iface.witnesses,generics.instantiation,eval.constants
 codegen/tuples/eq_hash_run.k	tuples	iface.conformance,iface.witnesses,lib.map-set,lib.vector
 codegen/tuples/literal_argument_run.k	tuples	expr.overloads,null.operators
+codegen/tuples/tuple_text_errors.k	tuples	fmt.fstrings,iface.conformance,generics.instantiation
+codegen/tuples/tuple_text_names_run.k	tuples	fmt.fstrings,resolve.visibility,lib.vector
+codegen/tuples/tuple_text_run.k	tuples	fmt.fstrings,lib.vector,lib.map-set,generics.instantiation,null.operators
 codegen/tuples/vector_no_default_element_run.k	tuples	lib.vector,life.init
 codegen/typeof/type_position.k	expr.type-queries	parse.types,sema.core
 codegen/union_generic_impl_requires_run.k	iface.conformance	class.unions,requires,generics.instantiation
@@ -4033,6 +4193,9 @@ codegen/witness/bound_call_chain.k	iface.witnesses	expr.overloads,resolve.member
 codegen/witness/bound_call_member.k	iface.witnesses	resolve.members,iface.conformance
 codegen/witness/bound_derived_sum.k	iface.witnesses	ops.overloading
 codegen/witness/bound_ops.k	iface.witnesses	ops.overloading,iface.conformance
+codegen/witness/bound_result_instance_run.k	iface.witnesses	generics.instantiation,lower.sequencing
+codegen/witness/bound_result_kept_run.k	iface.witnesses	generics.instantiation,lower.sequencing
+codegen/witness/bound_result_never_cut.k	iface.witnesses	generics.instantiation,lower.sequencing
 codegen/witness/bound_through_static_member.k	iface.witnesses	iface.conformance,generics.instantiation
 codegen/witness/builtin.k	iface.witnesses	iface.conformance
 codegen/witness/by_value_param_run.k	iface.witnesses	iface.conformance
@@ -4183,6 +4346,7 @@ driver/deep_chain_stack.k	drv.pipeline	ops.builtin
 driver/destroy_fuzz_script.k	build.infra	drv.pipeline
 driver/explain_bare_code.k	diag.registry	-
 driver/explain_code.k	diag.registry	-
+driver/explain_raised_code.k	diag.registry	-
 driver/explain_sc097_sc226.k	diag.registry	diag.rendering
 driver/explain_unclosed_backtick.k	diag.registry	tooling.api
 driver/freestanding_built_sysroot.k	target.freestanding	drv.target
@@ -4245,6 +4409,7 @@ formatter/comments_after_closure_in_body.k	tools.kfmt	closures,parse.comments
 formatter/const_addr.k	tools.kfmt	parse.expr
 formatter/container_type_head_extend.k	tools.kfmt	extend,parse.expr
 formatter/crlf.k	tools.kfmt	source.locations
+formatter/default_init_word.k	tools.kfmt	parse.decl
 formatter/empty_arg_list_chain.k	tools.kfmt	parse.expr,packs
 formatter/eval_assert.k	tools.kfmt	eval.constants,parse.stmt
 formatter/eval_if_macro_cond.k	tools.kfmt	eval.if,pp.macros
@@ -4386,12 +4551,15 @@ os/freebsd/x86_64.k	os.raw	cxx.macro-const,ffi.declarations
 os/gen_oracle_verdicts.k	os.raw	cxx.macro-const
 os/gen_selftest.k	os.raw	-
 os/import_order.k	os.raw	ffi.declarations
+os/import_order_b.k	os.raw	ffi.declarations
+os/import_order_c.k	os.raw	ffi.declarations
 os/irq_off_red_zone.k	os.raw	tools.kcc
 os/legacy/args_run.k	os.raw	target.freestanding,sys.gen
 os/legacy/bios_tier.k	os.raw	target.freestanding
 os/legacy/boot_drive_unknown_run.k	os.raw	target.freestanding
 os/legacy/boot_sector.k	os.raw	link.elf,target.freestanding
 os/legacy/boot_sector_library.k	os.raw	drv.cli,target.freestanding
+os/legacy/cmos_threads_run.k	os.raw	sys.gen,target.freestanding
 os/legacy/crash_heap_hold_run.k	os.raw	sys.gen,target.freestanding,panic.crash
 os/legacy/crash_run.k	os.raw	target.freestanding,panic.crash
 os/legacy/e820_32_run.k	os.raw	target.freestanding
@@ -4399,6 +4567,7 @@ os/legacy/e820_run.k	os.raw	target.freestanding
 os/legacy/f128_run.k	types.primitives	target.freestanding,os.raw
 os/legacy/failure_code_size.k	os.raw	panic.lowering,drv.link,target.freestanding
 os/legacy/fault_run.k	os.raw	target.freestanding,attrs.handlers
+os/legacy/flat16_elf.k	os.raw	link.elf,target.freestanding
 os/legacy/flat16_layout.k	os.raw	link.elf,target.freestanding,sys.gen
 os/legacy/flat16_nmi_mask.k	os.raw	link.elf,target.freestanding
 os/legacy/flat_image.k	os.raw	link.elf,target.freestanding
@@ -4421,6 +4590,7 @@ os/legacy/multiboot64_run.k	os.raw	link.elf,target.freestanding,sys.gen
 os/legacy/no_oslib_link.k	os.raw	mod.prelude,mod.paths
 os/legacy/overflow_handler16_run.k	os.raw	sys.gen,target.freestanding,attrs.handlers,panic.crash
 os/legacy/overflow_handler_run.k	os.raw	sys.gen,target.freestanding,attrs.handlers,panic.crash
+os/legacy/own_script16.k	os.raw	link.elf,target.freestanding,sys.gen
 os/legacy/panic_site_run.k	panic.lowering	os.raw,target.freestanding
 os/legacy/prelude16_run.k	os.raw	target.freestanding,alloc.global
 os/legacy/prelude_run.k	os.raw	target.freestanding,alloc.global,link.elf
@@ -4887,6 +5057,9 @@ parser/grammar/const_binding_type.k	parse.decl	sema.const,params.modes
 parser/grammar/const_fn_spelling.k	parse.decl	purity
 parser/grammar/const_self_method.k	sema.const	parse.decl,params.modes
 parser/grammar/cxx_mem_expr_bad_head.k	parse.expr	parse.recovery
+parser/grammar/default_init_word.k	parse.decl	stmt.bindings
+parser/grammar/default_init_word_end.k	parse.decl	stmt.bindings
+parser/grammar/default_init_word_tail.k	parse.decl	stmt.bindings
 parser/grammar/enum_payload_last_field.k	parse.decl	-
 parser/grammar/eof_after_binary_op.k	parse.recovery	parse.expr
 parser/grammar/eof_after_decl_modifier.k	parse.recovery	parse.decl
@@ -5003,6 +5176,7 @@ parser/modes/syntax_only_inputs/main.k	drv.pipeline	cxx.headers
 parser/serialize/big_ints.k	ast.serialize	lex.literals,expr.literals
 parser/serialize/byte_strings.k	ast.serialize	strings.literals,lex.literals
 parser/serialize/comments.k	ast.serialize	parse.comments
+parser/serialize/default_init_word.k	ast.serialize	ast.printer,parse.decl
 parser/serialize/emit.k	ast.serialize	drv.pipeline
 parser/serialize/ffi.k	ast.serialize	ffi.declarations,cxx.headers
 parser/serialize/fstrings.k	ast.serialize	fmt.fstrings,lex.literals
@@ -5229,6 +5403,7 @@ sema/atomics/update_can_panic.k	ops.builtin	types.primitives
 sema/atomics/volatile_slice_view.k	ptr.kinds	conv.primitive
 sema/check/abstract_construct.k	class.virtual	-
 sema/check/access_bounded_receiver.k	resolve.visibility	generics.instantiation,resolve.members
+sema/check/access_default_built.k	resolve.visibility	life.special-members
 sema/check/access_ext_other_file.k	resolve.visibility	extend
 sema/check/access_ext_prot_module.k	resolve.visibility	mod.paths,extend
 sema/check/access_generic_receiver.k	resolve.visibility	generics.unbounded,resolve.members
@@ -5273,6 +5448,9 @@ sema/check/always_inline_misplaced_expr.k	attrs.inline	attrs,parse.expr
 sema/check/always_inline_redecl.k	attrs.inline	resolve.redecl
 sema/check/always_inline_target.k	attrs.inline	attrs.target
 sema/check/arena_class_owning_returns.k	alloc.scoped	alloc.create,class.out-of-line
+sema/check/argument_behind_pack_move.k	move.check	packs,params.passing
+sema/check/argument_beside_pack_view.k	generators	params.passing,packs
+sema/check/argument_order_lint.k	expr.calls	-
 sema/check/array_conversion_errors.k	arrays	sema.unsupported,expr.literals
 sema/check/array_field_initializer_errors.k	move.copy	arrays,life.init
 sema/check/array_field_initializer_generic_errors.k	move.copy	arrays,life.init,generics.instantiation
@@ -5288,6 +5466,7 @@ sema/check/array_too_large_instance_32bit.k	arrays	generics.instantiation
 sema/check/array_too_large_repeat.k	arrays	eval.constants
 sema/check/array_too_large_repeat_32bit.k	arrays	types.primitives
 sema/check/array_too_large_repeat_paths.k	arrays	eval.constants
+sema/check/assert_message_paths.k	flow.control	panic.crash,move.check,null.operators
 sema/check/assign_deleted.k	life.special-members	sema.const,move.copy
 sema/check/assoc_bound_priv_member.k	iface.assoc-types	iface.conformance,resolve.visibility
 sema/check/assoc_conformance_errors.k	iface.assoc-types	iface.conformance,generics.specialization
@@ -5380,9 +5559,11 @@ sema/check/conformance_composed.k	iface.composition	iface.conformance
 sema/check/conformance_ctor.k	iface.conformance	expr.calls
 sema/check/conformance_ctor_lifecycle.k	iface.conformance	life.special-members
 sema/check/conformance_dependent_leaf.k	iface.conformance	generics.instantiation
+sema/check/conformance_depth.k	iface.conformance	generics.instantiation
 sema/check/conformance_field_reach.k	iface.conformance	generics.instantiation
 sema/check/conformance_fixity_requirement.k	iface.conformance	ops.overloading,resolve.members
 sema/check/conformance_generic_member.k	iface.conformance	generics.instantiation
+sema/check/conformance_negated_circle.k	iface.conformance	requires
 sema/check/conformance_nested.k	iface.conformance	generics.instantiation
 sema/check/conformance_operator_missing.k	iface.conformance	ops.overloading
 sema/check/conformance_qualified.k	iface.conformance	generics.instantiation
@@ -5400,6 +5581,7 @@ sema/check/const_fn_reads_array_static.k	purity	params.passing,arrays
 sema/check/const_fn_reads_ref_param.k	purity	params.passing
 sema/check/const_fn_writes_global.k	purity	storage.globals,ptr.kinds
 sema/check/const_match_binding.k	sema.const	match.patterns
+sema/check/const_number_left_out_virtual.k	life.init	class.virtual
 sema/check/const_object_field_write.k	sema.const	expr.overloads
 sema/check/const_pack_forwarded_view.k	generators	params.passing,packs
 sema/check/const_param_address_local_run.k	generators	params.passing
@@ -5421,6 +5603,7 @@ sema/check/constant_type_where.k	where	sema.const
 sema/check/container_to_string_errors.k	conv.user	lib.vector,lib.slice,fmt.fstrings
 sema/check/container_view_local_run.k	generators	lib.vector,lib.slice
 sema/check/container_view_returned.k	generators	lib.vector,lib.slice
+sema/check/continued_line.k	stmt.bindings	-
 sema/check/copy_bound_on_dropped_copy.k	move.copy	iface.conformance,life.special-members
 sema/check/copy_constrained_container.k	move.check	move.copy
 sema/check/copy_deleted_kairo_class.k	move.copy	life.special-members,sema.const
@@ -5441,6 +5624,9 @@ sema/check/crtp_object_instance.k	class.crtp	generics.instantiation
 sema/check/crtp_object_modules/app.k	class.crtp	mod.import-forms
 sema/check/crtp_object_no_cast.k	class.crtp	conv.casts
 sema/check/crtp_object_outside_class.k	class.crtp	conv.casts
+sema/check/crtp_object_views/accepted.k	class.crtp	mod.import-forms
+sema/check/crtp_object_views/first_cast.k	class.crtp	mod.import-forms
+sema/check/crtp_object_views/refused.k	class.crtp	mod.import-forms
 sema/check/ctor_const_init.k	life.init	sema.const,life.special-members
 sema/check/ctor_field_elems.k	life.init	arrays,sema.const
 sema/check/ctor_field_init.k	life.init	arrays,life.special-members
@@ -5468,6 +5654,8 @@ sema/check/cxx_reserved_public.k	cxx.names	-
 sema/check/cxx_same_size_fold_near_miss.k	resolve.redecl	expr.overloads,ptr.kinds
 sema/check/cxx_same_size_fold_r052.k	resolve.redecl	ptr.kinds,cxx.types
 sema/check/default_init.k	life.init	life.special-members,arrays
+sema/check/default_init_word_errors.k	life.init	diag.registry,move.check,generics.unbounded
+sema/check/default_init_word_params.k	life.init	generics.unbounded,tuples
 sema/check/default_view_chain.k	generators	expr.default-args,lib.slice
 sema/check/defaulted_move_releases_address.k	life.special-members	life.destruction,ptr.kinds
 sema/check/defaulted_transfer.k	life.special-members	move.copy,life.destruction
@@ -5542,6 +5730,7 @@ sema/check/extend_union_target.k	extend	class.unions
 sema/check/extension_bound_unmet.k	iface.conformance	extend
 sema/check/extension_bounded_param_ambiguous.k	expr.overloads	extend,iface.conformance
 sema/check/extension_bounds_conditional.k	expr.overloads	extend
+sema/check/extension_derives_call.k	extend	expr.calls,class.virtual
 sema/check/extension_inherited_bound_unmet_use.k	extend	iface.conformance
 sema/check/extension_inherits_target_bounds.k	extend	iface.conformance,generics.unbounded,resolve.members
 sema/check/extension_op_as_bound_unmet.k	iface.conformance	extend,conv.user
@@ -5615,6 +5804,7 @@ sema/check/generic_braces_bound_call.k	generics.specialization	iface.conformance
 sema/check/generic_braces_bound_ops.k	generics.specialization	iface.conformance,life.init
 sema/check/generic_braces_call_values.k	generics.specialization	life.init
 sema/check/generic_braces_constant_cut.k	generics.specialization	life.init
+sema/check/generic_braces_left_out.k	life.init	generics.instantiation,ptr.kinds
 sema/check/generic_braces_member_value.k	generics.specialization	life.init
 sema/check/generic_braces_methods.k	generics.specialization	generics.instantiation,life.init
 sema/check/generic_braces_nested.k	generics.specialization	generics.instantiation,life.init
@@ -5657,6 +5847,7 @@ sema/check/generic_uninit_local_bounds.k	life.init	iface.conformance,generics.un
 sema/check/generic_uninit_local_run.k	life.init	generics.instantiation,iface.conformance
 sema/check/global_allocator_conformance.k	alloc.global	iface.conformance
 sema/check/global_allocator_private_fn.k	alloc.global	resolve.visibility
+sema/check/global_in_block_no_initializer.k	stmt.bindings	life.init
 sema/check/handler_body.k	attrs.handlers	alloc.create,panic.crash
 sema/check/handler_conditional.k	attrs.handlers	eval.if
 sema/check/handler_container_reach.k	attrs.handlers	target.freestanding,lib.vector
@@ -5724,6 +5915,7 @@ sema/check/layout_bitfield_in_receiver.k	attrs	layout.records
 sema/check/layout_bitfield_maybe_zero_sized.k	attrs	enum.plain,layout.records
 sema/check/layout_bitfield_receiver.k	attrs	layout.records
 sema/check/layout_bitfield_receiver_forms.k	attrs	layout.records,generics.instantiation
+sema/check/layout_bitfield_ref_member.k	attrs	cxx.types,layout.records
 sema/check/layout_bitfield_zst.k	attrs	layout.records
 sema/check/layout_c.k	layout.records	attrs,diag.rendering
 sema/check/layout_c_ffi_signature.k	layout.records	ffi.declarations,attrs
@@ -5765,9 +5957,12 @@ sema/check/member_requires_ctor.k	requires	generics.instantiation,resolve.member
 sema/check/member_requires_generic_caller.k	requires	resolve.members,iface.conformance
 sema/check/member_requires_impl_bound.k	requires	iface.conformance,generics.instantiation
 sema/check/member_requires_not_met_call.k	requires	iface.conformance
+sema/check/member_spec_one_type.k	generics.specialization	cxx.types,ptr.kinds
+sema/check/member_spec_one_type_darwin.k	generics.specialization	cxx.types
 sema/check/member_spec_overlap_check.k	generics.specialization	generics.instantiation
 sema/check/member_spec_overlap_files.k	generics.specialization	mod.import-forms
 sema/check/member_spec_refused.k	generics.specialization	sema.unsupported,class.virtual
+sema/check/member_spec_reported.k	generics.specialization	cxx.types
 sema/check/member_template_depth.k	generics.instantiation	lang.gates
 sema/check/missing_return.k	stmt.bindings	match.patterns,flow.control,panic.sets
 sema/check/missing_return_dependent.k	stmt.bindings	generics.instantiation
@@ -5856,6 +6051,8 @@ sema/check/pack_pattern_alone.k	packs	sema.unsupported
 sema/check/pack_pattern_params.k	packs	sema.unsupported
 sema/check/pack_pattern_type_args.k	packs	sema.unsupported,generics.specialization
 sema/check/pack_written_errors.k	packs	expr.overloads
+sema/check/packed_base_not_packed.k	layout.records	attrs,class.virtual,generics.instantiation
+sema/check/packed_field_not_packed.k	layout.records	attrs,generics.instantiation
 sema/check/panic_type_errors.k	panic.sets	sema.unsupported
 sema/check/param_base_abstract.k	class.virtual	class.crtp
 sema/check/param_base_access.k	resolve.visibility	class.crtp
@@ -5892,6 +6089,7 @@ sema/check/range_view_local_run.k	generators	lib.slice,ops.subscript
 sema/check/range_view_of_local_returned.k	generators	lib.slice,ops.subscript
 sema/check/raw_cast_as_implicit.k	conv.casts	ptr.kinds,null.operators
 sema/check/record_field_no_default.k	life.init	life.special-members,stmt.bindings
+sema/check/redeclared_with_other_specifiers.k	resolve.redecl	-
 sema/check/rejected_packed_attr_no_effect.k	attrs	layout.records
 sema/check/rejected_relocatable_attr_no_effect.k	layout.relocatable	attrs
 sema/check/repeat_count_computed_errors.k	arrays	eval.constants
@@ -5971,6 +6169,7 @@ sema/check/stored_default_view_script.k	generators	expr.default-args,life.init
 sema/check/stored_default_view_static.k	generators	expr.default-args,life.init
 sema/check/stored_default_view_variable.k	generators	expr.default-args,life.init
 sema/check/stored_view_base_field.k	generators	life.init,ops.subscript
+sema/check/stored_view_beside_cxx_template/main.k	generators	cxx.templates,mod.import-forms
 sema/check/stored_view_created.k	generators	expr.default-args,life.init
 sema/check/stored_view_import_cycle/main.k	generators	mod.import-forms,lib.slice
 sema/check/stored_view_imported_fn/main.k	generators	mod.import-forms,lib.slice
@@ -5987,6 +6186,7 @@ sema/check/struct_memberwise_missing.k	iface.conformance	ops.overloading,diag.re
 sema/check/subscript_value_err.k	ops.overloading	ops.subscript,sema.const
 sema/check/temp_array_view_escape_errors.k	lib.slice	arrays,expr.literals
 sema/check/temp_conv_pointer_errors.k	conv.user	expr.literals,lib.slice
+sema/check/temp_conv_pointer_generic.k	conv.user	expr.literals
 sema/check/temp_conv_view_errors.k	conv.user	expr.literals,lib.slice
 sema/check/temp_vector_view_escape_errors.k	lib.slice	lib.vector,expr.literals
 sema/check/temporary_field_write.k	sema.const	ops.overloading,life.destruction
@@ -6001,6 +6201,8 @@ sema/check/tuple_eq_eval.k	tuples	eval.constants
 sema/check/tuple_eq_generic_bound.k	tuples	iface.conformance,generics.instantiation
 sema/check/tuple_no_default.k	life.init	tuples,generics.instantiation,life.special-members,stmt.bindings
 sema/check/tuple_nullable_element_conversion.k	tuples	conv.primitive,null.operators
+sema/check/tuple_unset_field_no_default.k	life.init	tuples,generics.instantiation
+sema/check/tuple_unset_field_set_later_run.k	life.init	tuples,generics.instantiation
 sema/check/type_as_condition.k	expr.control	sema.core
 sema/check/type_as_match_operand.k	expr.control	sema.core
 sema/check/type_compare_reject.k	eval.if	packs,expr.type-queries
@@ -6041,6 +6243,7 @@ sema/check/unsafe_overload_where_guard.k	expr.overloads	where,resolve.redecl
 sema/check/unsafe_subscript_place.k	ops.subscript	expr.overloads,ptr.kinds
 sema/check/unsafe_subscript_receiver.k	ops.subscript	expr.overloads,ptr.kinds
 sema/check/unsafe_subscript_selection.k	ops.subscript	expr.overloads,ptr.kinds
+sema/check/unset_field_through_bases.k	life.init	stmt.bindings
 sema/check/unwind_fn_deduce.k	expr.overloads	closures,attrs
 sema/check/unwind_fn_types.k	attrs	closures,conv.casts
 sema/check/variadic_enum_errors.k	packs	enum.adt,match.patterns
@@ -6049,6 +6252,7 @@ sema/check/view_of_temp_receiver.k	lib.slice	generators,lib.vector,arrays
 sema/check/view_of_temporary_kept.k	generators	lib.slice,ops.subscript,life.destruction
 sema/check/view_of_temporary_run.k	generators	lib.slice,ops.subscript,life.destruction
 sema/check/view_stored_by_container.k	lib.slice	generators,lib.vector,lib.map-set
+sema/check/virtual_beside_override.k	class.virtual	-
 sema/check/virtual_beside_static.k	class.virtual	resolve.members
 sema/check/virtual_dtor.k	class.virtual	life.destruction,life.special-members
 sema/check/virtual_interface_call_forms.k	sema.unsupported	iface.witnesses,class.virtual
@@ -6334,12 +6538,14 @@ sema/expr_typer/variant_init_err.k	enum.adt	match.patterns,resolve.members
 sema/expr_typer/vector_len_field_call.k	expr.calls	resolve.members,lib.vector
 sema/extend/ctor_in_extension.k	extend	life.special-members,diag.registry,diag.rendering
 sema/extend/extend_in_eval_if.k	extend	eval.if
+sema/extend/field_in_extension.k	extend	iface.conformance,parse.decl
 sema/extend/final_class_extend.k	extend	class.virtual
 sema/extend/final_extend.k	extend	generics.specialization
 sema/extend/final_extend_files.k	extend	mod.import-forms
 sema/extend/final_extend_gated.k	extend	eval.if
 sema/extend/final_extend_sees_both.k	extend	mod.import-forms
 sema/extend/mixin_dyn_extension_missing.k	extend	class.crtp,resolve.members
+sema/extend/transfer_attr_in_extension.k	extend	attrs,life.special-members
 sema/extend/virtual_in_extension.k	extend	class.virtual,diag.registry,diag.rendering
 sema/ffi/abi_widen.k	cxx.types	conv.primitive,types.primitives
 sema/ffi/abi_widen_errors.k	cxx.types	conv.primitive,cxx.calls,diag.rendering,expr.overloads
@@ -6479,6 +6685,7 @@ sema/ffi/deduced_pointer_member_return.k	cxx.templates	cxx.calls
 sema/ffi/deduced_return_template.k	cxx.templates	cxx.calls
 sema/ffi/deduced_return_template_reject.k	resolve.members	cxx.templates
 sema/ffi/default_arg_const.k	cxx.templates	cxx.types,sema.const
+sema/ffi/default_caller_place.k	cxx.calls	expr.overloads
 sema/ffi/default_targ_identity.k	cxx.templates	cxx.types,expr.overloads
 sema/ffi/default_targ_identity_errors.k	cxx.templates	cxx.types,expr.overloads,diag.rendering
 sema/ffi/define_cxx_global_rooted.k	ffi.declarations	cxx.names
@@ -6544,6 +6751,7 @@ sema/ffi/generic_trait_value.k	cxx.templates	resolve.members,eval.if
 sema/ffi/generic_vector_member.k	cxx.templates	cxx.calls,expr.calls,expr.overloads
 sema/ffi/guarded_decl_two_sets.k	cxx.headers	cxx.types,mod.import-forms
 sema/ffi/header_diag/header_c_unknown_type.k	cxx.headers	diag.clang,diag.registry
+sema/ffi/header_diag/header_error_limit.k	cxx.headers	diag.clang,diag.registry
 sema/ffi/header_diag/header_macro_expansion.k	cxx.headers	diag.clang,diag.registry
 sema/ffi/header_diag/header_multi_error.k	cxx.headers	diag.clang,diag.registry
 sema/ffi/header_diag/header_nested_missing.k	cxx.headers	diag.clang,diag.registry
@@ -6559,6 +6767,7 @@ sema/ffi/header_diag/missing_header_after_c_braces.k	cxx.headers	diag.clang,diag
 sema/ffi/header_diag/missing_header_third_import.k	cxx.headers	diag.clang,diag.registry
 sema/ffi/header_diag/ok_header.k	cxx.headers	-
 sema/ffi/header_diag/parse_error_drains.k	cxx.headers	drv.pipeline,parse.recovery,diag.registry,parse.stmt
+sema/ffi/header_diag/program_named_like_header.k	cxx.headers	diag.clang,drv.pipeline
 sema/ffi/header_diag/set_failed_log_quiet.k	cxx.headers	drv.info,diag.clang,diag.registry
 sema/ffi/header_odr_asm_label.k	cxx.headers	cxx.macro-const,cxx.calls
 sema/ffi/header_odr_clash.k	cxx.headers	cxx.macro-const,cxx.types
@@ -6998,6 +7207,7 @@ sema/incremental/replay_crlf.k	incr.sema	source.locations
 sema/incremental/replay_cxx.k	incr.sema	cxx.templates,layout.records
 sema/incremental/replay_edit_before_step.k	incr.sema	-
 sema/incremental/replay_extension_added.k	incr.sema	extend
+sema/incremental/replay_extension_first.k	incr.sema	extend,iface.conformance
 sema/incremental/replay_free.k	incr.sema	generics.instantiation
 sema/incremental/replay_gated.k	incr.sema	cxx.headers,mod.import-forms,expr.overloads
 sema/incremental/replay_imports_once.k	incr.sema	mod.paths
@@ -7014,10 +7224,13 @@ sema/incremental/replay_prefer.k	incr.sema	-
 sema/incremental/replay_rearm.k	incr.sema	iface.conformance,generics.instantiation
 sema/incremental/replay_scenarios.k	incr.sema	generics.instantiation,eval.constants
 sema/incremental/replay_shared_pin.k	incr.sema	-
+sema/incremental/replay_spec_one_type.k	incr.sema	generics.specialization
 sema/incremental/replay_spec_overlap.k	incr.sema	generics.specialization
 sema/incremental/replay_spec_overlap_cost.k	incr.sema	generics.specialization
 sema/incremental/replay_tier_cost.k	incr.sema	-
 sema/incremental/replay_two_tier.k	incr.sema	-
+sema/incremental/replay_whole_due.k	incr.sema	kals.server,generics.instantiation
+sema/incremental/replay_whole_due_aside.k	incr.sema	kals.server
 sema/lanes/bitcast_operands.k	types.lanes	intrinsics,eval.constants
 sema/lanes/conversions.k	types.lanes	conv.casts,match.patterns,ops.subscript
 sema/lanes/decl_reserved.k	types.lanes	names.style,cxx.names
@@ -7088,6 +7301,9 @@ sema/lookup/member_type_two_bases.k	resolve.members	class.virtual,resolve.types
 sema/lookup/member_type_two_cxx_bases.k	resolve.members	cxx.types,cxx.headers
 sema/lookup/member_type_two_cxx_bases_llp64.k	resolve.members	cxx.types,target.windows
 sema/lookup/missing_import_in_extend_body.k	resolve.members	resolve.names
+sema/lookup/module_reopen_bare_block.k	resolve.visibility	resolve.redecl
+sema/lookup/module_reopen_empty_block.k	resolve.visibility	resolve.redecl
+sema/lookup/module_reopen_visibility.k	resolve.visibility	resolve.redecl
 sema/lookup/name_resolution.k	resolve.names	resolve.types
 sema/lookup/nameres_binders.k	resolve.names	stmt.bindings,match.patterns
 sema/lookup/nameres_discard_global_errors.k	resolve.names	stmt.bindings,resolve.redecl,script
@@ -7247,6 +7463,7 @@ sema/move_check/yield_const_element_move_only.k	move.copy	generators,lib.vector,
 sema/move_check/yield_const_move_only.k	move.copy	generators,sema.const,diag.clang
 sema/nullable/access_errors.k	null.narrowing	null.operators,resolve.members,expr.calls
 sema/nullable/alias.k	null.narrowing	ptr.kinds,closures
+sema/nullable/argument_behind_pack.k	null.narrowing	expr.calls
 sema/nullable/arm_known_null_expected.k	null.narrowing	expr.control
 sema/nullable/assign_refused_sets_state.k	null.narrowing	conv.primitive,lib.slice,stmt.bindings
 sema/nullable/capture_deref.k	null.narrowing	closures,ptr.kinds
@@ -7279,6 +7496,8 @@ sema/nullable/narrow_basic.k	null.narrowing	-
 sema/nullable/narrowed_arg_note_names_mismatch.k	expr.overloads	null.narrowing
 sema/nullable/narrowed_cast_else_if_loop_unproven.k	null.narrowing	conv.casts
 sema/nullable/narrowed_cast_match_unproven.k	null.narrowing	conv.casts,match.patterns
+sema/nullable/narrowed_iteration_changed.k	null.narrowing	iter.for-loops,arrays
+sema/nullable/narrowed_iteration_unproven.k	null.narrowing	iter.for-loops,ops.builtin
 sema/nullable/narrowed_operands_unproven.k	null.narrowing	ops.builtin
 sema/nullable/nested.k	parse.types	null.operators
 sema/nullable/null_compare.k	null.operators	ops.builtin,expr.literals
@@ -7310,6 +7529,7 @@ sema/nullable/shorthand.k	stmt.bindings	null.operators,expr.literals,null.narrow
 sema/nullable/subscript_element_value_read.k	null.narrowing	ops.subscript
 sema/nullable/triple_eq_errors.k	null.operators	ops.builtin
 sema/nullable/tuple_element_rejects.k	tuples	conv.primitive,null.operators
+sema/nullable/unplaced_subscript.k	null.narrowing	ops.builtin
 sema/nullable/unwrap.k	null.operators	null.narrowing
 sema/nullable/weaken_calls.k	null.narrowing	expr.calls,params.modes
 sema/nullable/weaken_cxx_reference.k	null.narrowing	cxx.args
@@ -7681,6 +7901,7 @@ sema/types/open_range_typed_bound_argument_errors.k	expr.overloads	expr.literals
 sema/types/out_of_line_generic_member_local_type.k	class.out-of-line	resolve.types,generics.instantiation
 sema/types/out_of_line_generic_member_scope.k	class.out-of-line	resolve.types,resolve.redecl
 sema/types/panic_set_resolution.k	resolve.types	panic.sets
+sema/types/partial_ambiguity_once/any_order.k	generics.specialization	generics.instantiation
 sema/types/partial_ambiguity_once/main.k	generics.specialization	generics.instantiation
 sema/types/partial_ambiguity_stop/main.k	generics.specialization	generics.instantiation,diag.rendering
 sema/types/partial_spec_bound_errors.k	generics.specialization	requires,sema.unsupported
@@ -7833,11 +8054,14 @@ sys/gen_fixtures.k	sys.gen	os.raw,eval.if
 sys/gen_lost_module.k	sys.gen	eval.if
 sys/gen_selftest.k	sys.gen	-
 sys/gen_void_expr.k	sys.gen	os.raw
+sys/legacy/clock_decode_run.k	sys.gen	os.raw
 sys/legacy/input_run.k	sys.gen	os.raw
 sys/legacy/input_x86_64_run.k	sys.gen	os.raw
 sys/legacy/pipe_fs_run.k	sys.gen	os.raw
 sys/legacy/rand_threads_run.k	sys.gen	os.raw
 sys/legacy/rand_type_check.k	sys.gen	os.raw
+sys/legacy/read_line_long.k	sys.gen	os.raw
+sys/legacy/read_pieces_run.k	sys.gen	os.raw
 sys/legacy/signal_default_run.k	sys.gen	os.raw
 sys/legacy/signal_run.k	sys.gen	os.raw
 sys/legacy/sync_hold_run.k	sys.gen	os.raw
@@ -7848,6 +8072,7 @@ sys/legacy/tty_run.k	sys.gen	os.raw
 sys/legacy/tty_threads_run.k	sys.gen	os.raw
 sys/legacy/tty_x86_64_run.k	sys.gen	os.raw
 sys/legacy/type_check.k	sys.gen	os.raw
+sys/legacy/wall_clock_run.k	sys.gen	os.raw
 sys/legacy_fs/append_write_at_run.k	sys.gen	os.raw
 sys/legacy_fs/ata64_run.k	sys.gen	os.raw
 sys/legacy_fs/ata_run.k	sys.gen	os.raw
@@ -7855,6 +8080,8 @@ sys/legacy_fs/ata_threads_run.k	sys.gen	os.raw
 sys/legacy_fs/boot_drive_run.k	sys.gen	os.raw
 sys/legacy_fs/create_dir_at_run.k	sys.gen	os.raw
 sys/legacy_fs/empty_path_run.k	sys.gen	os.raw
+sys/legacy_fs/file_date_run.k	sys.gen	os.raw
+sys/legacy_fs/file_seconds_run.k	sys.gen	os.raw
 sys/legacy_fs/fs16_run.k	sys.gen	os.raw
 sys/legacy_fs/fs_threads_run.k	sys.gen	os.raw
 sys/legacy_fs/int13_32_run.k	sys.gen	os.raw
@@ -7899,6 +8126,7 @@ sys/lib_handle_fs_run.k	sys.gen	os.raw
 sys/lib_info_run.k	sys.gen	os.raw
 sys/lib_osthread_run.k	sys.gen	os.raw
 sys/lib_osthread_stack_run.k	sys.gen	os.raw
+sys/lib_poll_attach_device_run.k	sys.gen	os.raw
 sys/lib_poll_connect_addr_run.k	sys.gen	os.raw
 sys/lib_poll_exit_fallback_run.k	sys.gen	os.raw
 sys/lib_poll_full_ring_run.k	sys.gen	os.raw
@@ -7934,6 +8162,7 @@ sys/lib_user_lost_uefi.k	sys.gen	eval.if
 sys/lib_user_run.k	sys.gen	os.raw
 sys/lib_user_windows_run.k	sys.gen	os.raw
 sys/lib_watch_cores_run.k	sys.gen
+sys/lib_watch_darwin_object.k	sys.gen	os.raw
 sys/lib_watch_freebsd_inotify.k	sys.gen	os.raw
 sys/lib_watch_misuse_run.k	sys.gen
 sys/lib_watch_portable_run.k	sys.gen	os.raw
@@ -7958,6 +8187,7 @@ sys/stack_size_macro_run.k	sys.gen	os.raw
 sys/uefi/append_write_at_run.k	sys.gen	target.uefi,os.raw
 sys/uefi/create_dir_at_run.k	sys.gen	os.raw,target.uefi
 sys/uefi/empty_path_run.k	sys.gen	os.raw,target.uefi
+sys/uefi/file_date_run.k	sys.gen	os.raw,target.uefi
 sys/uefi/fs_run.k	sys.gen	os.raw,target.uefi
 sys/uefi/fs_threads_run.k	sys.gen	os.raw,target.uefi
 sys/uefi/input_run.k	sys.gen	os.raw,target.uefi
@@ -7978,6 +8208,7 @@ sys/uefi/rand_riscv64_run.k	sys.gen	os.raw,target.uefi
 sys/uefi/rand_threads_run.k	sys.gen	os.raw,target.uefi
 sys/uefi/rand_type_check.k	sys.gen	os.raw,target.uefi
 sys/uefi/rand_x86_64_run.k	sys.gen	os.raw,target.uefi
+sys/uefi/read_pieces_run.k	sys.gen	os.raw,target.uefi
 sys/uefi/rename_dir_run.k	sys.gen	os.raw,target.uefi
 sys/uefi/rename_keep_run.k	sys.gen	target.uefi
 sys/uefi/riscv64_clock_fdt_run.k	sys.gen	os.raw,target.uefi
@@ -7988,9 +8219,11 @@ sys/uefi/start_no_ctor.k	sys.gen	os.raw
 sys/uefi/std_fs_run.k	lib.std	target.uefi
 sys/uefi/tty_run.k	sys.gen	os.raw,target.uefi
 sys/uefi/type_check.k	sys.gen	os.raw,target.uefi
+sys/uefi/wall_clock_run.k	sys.gen	os.raw,target.uefi
 sys/uefi/watch_run.k	sys.gen	os.raw,target.uefi
 sys/uefi/watch_separation.k	sys.gen	os.raw,target.uefi
 sys/virt/signal_run.k	sys.gen	os.raw,target.freestanding
+sys/virt/wall_clock_run.k	sys.gen	os.raw,target.freestanding
 sys/wasi_env_run.k	alloc.heap	target.wasm
 sys/wasi_fs_tty_run.k	sys.gen	os.raw
 sys/wasi_fs_tty_unavailable.k	sys.gen	os.raw

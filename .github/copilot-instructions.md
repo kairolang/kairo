@@ -68,7 +68,7 @@ How to write a comment:
 
 A hand edit to any of these is a finding; the fix is in their source:
 
-- `Compiler/Diagnostic/Registry.k` and `Compiler/Diagnostic/ClangDiagLookup.k` (from `Scripts/gen_diag.py` and `Scripts/gen_clang_diag_table.py`), and `Compiler/Diagnostic/TableGen/Clang.diag.toml`. Entries of `ClangDiagCodes.toml` are never renumbered or deleted.
+- `Compiler/Diagnostic/Registry.k` and `Compiler/Diagnostic/ClangDiagLookup.k` (from `Scripts/gen.py diag` and `Scripts/gen.py clang-diag`), and `Compiler/Diagnostic/TableGen/Clang.diag.toml`. Entries of `ClangDiagCodes.toml` are never renumbered or deleted.
 - Blocks between `BEGIN-GENERATED-CHECKS(...)` and `END-GENERATED-CHECKS(...)` in tests (from `Tests/gen_checks.py`).
 - `Docs/` (a copy of the documentation repository, where the fix belongs).
 

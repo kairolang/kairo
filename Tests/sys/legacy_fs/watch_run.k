@@ -82,7 +82,7 @@
 // --- lit wiring -----------------------------------------------------------
 // REQUIRES: shell, qemu-system-x86
 // RUN: rm -rf %t.sys %t.elf %t.v16 %t.d16
-// RUN: python3 %S/../../../Scripts/sys_gen.py gen --out %t.sys
+// RUN: python3 %S/../../../Scripts/gen.py sys gen --out %t.sys
 // RUN: %kairo --sys-dir %t.sys -DKAIRO_SYS_TEST %S/../watch_lib/standin.k --target=i686-unknown-none-elf --image=multiboot2 -o %t.elf
 // RUN: %mkfs_fat -F 16 -C %t.v16 16384
 // RUN: %fat_tool disk %t.d16 --part %t.v16@2048:active

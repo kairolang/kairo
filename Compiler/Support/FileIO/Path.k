@@ -201,7 +201,12 @@ pub class Path {
     /// with one `old` the first counts (clang's map keeps the first insert);
     /// an entry with no `=` maps nothing. Kairo spells these names itself,
     /// so clang never sees them to remap.
-    pub static fn remap_prefix(const p: string, const maps: [string]) -> string {
+    ///
+    /// `last_wins`: as clang applies -fdebug-prefix-map and
+    /// -fcoverage-prefix-map, the entries tried from the last to the first
+    pub static fn remap_prefix(const p:    string,
+                               const maps: [string],
+                               last_wins:  bool = false) -> string {
         var out  = p.copy()
         var won  = llvm::StringRef() // `old` of the entry `out` came from
         var have = false
@@ -212,7 +217,7 @@ pub class Path {
             }
 
             var old = kairo::sref((*m)).take_front(eq)
-            if have && old.compare(won) <= 0 {
+            if have && !last_wins && old.compare(won) <= 0 {
                 continue
             }
 
@@ -401,20 +406,69 @@ pub class Path {
         llvm::sys::fs::remove(llvm::Twine(kairo::sref(p)), true)
     }
 
-    /// A fresh, uniquely named directory under the system temp dir; "" on
-    /// failure. The caller owns removing it (remove_tree).
-    pub static fn make_temp_dir(const prefix: string) -> string {
-        // createUniqueDirectory takes the prefix relative to the cwd; anchor
-        // it in the temp dir first.
-        var base: llvm::SmallString<256>
-        llvm::sys::path::system_temp_directory(true, &base)
-        llvm::sys::path::append(&base, llvm::Twine(kairo::sref(prefix)))
-        var out: llvm::SmallString<256>
-        if llvm::sys::fs::createUniqueDirectory(llvm::Twine(base), &out).value() != 0 {
-            return ""
+    /// Where temporary files may go, in the order they are tried: the
+    /// system's temporary directory, /tmp and /var/tmp where the host has
+    /// them, then the directory of `output` when one is given
+    pub static fn temp_dirs(const output: string = "") -> [string] {
+        var dirs: [string]
+        dirs.push(Path::temp_dir().path_data.copy())
+        eval if !defined!(_WIN32) {
+            if !("/tmp" in dirs) {
+                dirs.push("/tmp")
+            }
+
+            if !("/var/tmp" in dirs) {
+                dirs.push("/var/tmp")
+            }
         }
 
-        return string_from_ref(out.str())
+        if !output.is_empty() {
+            var dir = Path::parent_of(output)
+            if dir.is_empty() {
+                dir = "."
+            }
+
+            if !(dir in dirs) {
+                dirs.push(dir)
+            }
+        }
+
+        return dirs
+    }
+
+    /// temp_dirs as one list, for a diagnostic
+    pub static fn temp_dirs_text(const output: string = "") -> string {
+        var text = ""
+        for *dir in Path::temp_dirs(output) {
+            if !text.is_empty() {
+                text += ", "
+            }
+
+            text += dir->copy()
+        }
+
+        return text
+    }
+
+    /// A fresh, uniquely named directory in the first of temp_dirs(output)
+    /// that takes one; "" when none does. The caller owns removing it
+    /// (remove_tree)
+    pub static fn make_temp_dir(const prefix: string, const output: string = "") -> string {
+        for *dir in Path::temp_dirs(output) {
+            // createUniqueDirectory puts a relative prefix under the system
+            // temp dir, so an output directory such as "." is anchored first
+            var base = llvm::SmallString<256>(
+                kairo::sref(Path::join_str(dir->copy(), prefix.copy())),
+            )
+
+            llvm::sys::fs::make_absolute(&base)
+            var out: llvm::SmallString<256>
+            if llvm::sys::fs::createUniqueDirectory(llvm::Twine(base), &out).value() == 0 {
+                return string_from_ref(out.str())
+            }
+        }
+
+        return ""
     }
 
     /// Reads all of standard input into `out`. False on a read error.
