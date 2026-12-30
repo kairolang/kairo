@@ -19,6 +19,7 @@ import base::iter::*
 import base::range::*
 import builtin::Null
 import containers::slice::*
+import string::*
 
 // The block every empty vector points just past: 64 bytes, 64-aligned, all
 // zero, so the capacity word at `buf - W` reads 0 on every word size and the
@@ -244,12 +245,30 @@ eval if defined!(__x86_64__) || defined!(__aarch64__) {
     }
 }
 
-/// Two words, the same two as a `Slice<T>`: the conversion to a slice is a
-/// reinterpretation. `[cap: usize]` sits just before element 0, padded to
-/// `T`'s alignment. An empty vector points at a shared header with cap 0,
-/// so push needs no null check (an over-aligned `T` uses null instead).
-/// Slice members are reached through the one-hop lookup rule: `v.sort()`.
-/// MOVE-ONLY: `copy()` duplicates. A literal `[a, b]` moves its temporaries in.
+// Two words, the same two as a `Slice<T>`: the conversion to a slice is a
+// reinterpretation. `[cap: usize]` sits just before element 0, padded to
+// `T`'s alignment. An empty vector points at a shared header with cap 0,
+// so push needs no null check (an over-aligned `T` uses null instead).
+
+/// The growable array behind `[T]`. It owns its elements and is move-only:
+/// `copy()` duplicates it. A literal `[a, b]` moves its elements in.
+///
+/// Every member of a slice, such as `sort`, `iter` and `sort_by_key`, is also
+/// called on a vector. An index out of range is a crash.
+///
+/// \example
+/// ```kairo
+/// import std::io::println
+///
+/// fn main() {
+///     var nums: [i32] = [3, 1, 2]
+///     nums.push(5)
+///     nums.sort()
+///     for *n in nums { *n *= 10 }
+///     nums.retain(fn (n: *const i32) -> bool { return *n > 10 })
+///     for n in nums { println(f"{n}") }   // 20, 30, 50
+/// }
+/// ```
 @relocatable
 pub class <T> Vector {
     // Element 0. Never null, except for a `T` aligned above 64 with no block.
@@ -307,6 +326,13 @@ pub class <T> Vector {
 
     @implicit pub fn op as (self) -> [T;] {
         return Slice<T>(self.base_(), self.len)
+    }
+
+    /// What an f-string hole prints for one with no `repr` and no `op as` string: the elements
+    /// as `[a, b]`, each as `ElementText` writes it. The compiler calls it by name. `S`:
+    /// see `ElementText`.
+    prot fn <S> fmt_elements_(const self) -> string {
+        return slice_text<T, S>(self.base_(), self.len)
     }
 
     @hot_path pub fn op []  (const self, i: usize) -> *const T { // traps
@@ -388,6 +414,10 @@ pub class <T> Vector {
     // The element walks count an index up to the length, not a pointer up to
     // an end pointer: the loop vectorizer's cost model on baseline x86-64
     // (SSE2) takes an index loop and refuses the pointer walk.
+
+    /// `for x in v`: `x` is the element, not a pointer: a copy when `T` can be
+    /// copied, and otherwise a read-only borrow. `for *x in v` binds a pointer
+    /// to the element, so `*x = y` writes the vector.
     pub fn op in (self) -> yield *T {
         var p        = self.base_()
         var n        = self.len
@@ -400,6 +430,8 @@ pub class <T> Vector {
         }
     }
 
+    /// `for x in v` over a `const` vector. `for const *x in v` reads the element
+    /// in place, with no copy.
     pub fn op in (const self) -> yield *const T {
         var p        = self.base_()
         var n        = self.len
@@ -955,6 +987,8 @@ extend <T> Vector<T> {
         self.len  = n + m
     }
 
+    /// Keeps the elements `keep` accepts, in order, and drops the others:
+    /// `nums.retain(fn (n: *const i32) -> bool { return *n > 10 })`.
     pub fn retain(self, keep: fn(*const T) -> bool) {
         // len stays 0 while elements are moved: a trap in keep leaks the
         // rest rather than destroying an element twice.
@@ -999,7 +1033,10 @@ extend <T> Vector<T> {
 }
 
 extend <T impl Default> Vector<T> {
-    pub static fn with_len(n: usize) -> [T] {
+    @deprecated("use with_size")
+    pub static fn with_len(n: usize) -> [T] = Vector<T>::with_size(n)
+
+    pub static fn with_size(n: usize) -> [T] {
         var v = Vector<T>()
         if n == 0 {
             return v
@@ -1327,5 +1364,13 @@ extend <T> Drain<T> impl ExactSize {
 extend <T> Vector<T> impl Default {
     static inline fn make_default() -> Vector<T> {
         return Vector<T>()
+    }
+}
+
+/// `v as string`: `[a, b]`, each element as an f-string prints it. Not for bytes, whose text is
+/// what they spell.
+extend <T> Vector<T> impl ToString requires !__builtin_is_same<T, u8>() {
+    pub fn op as (const self) -> string {
+        return self.fmt_elements_<void>()
     }
 }

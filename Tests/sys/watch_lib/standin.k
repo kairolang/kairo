@@ -28,7 +28,7 @@ eval if defined!(__UEFI__) {
 
 fn say(const s: string) {
     var line = s.copy()
-    line.push_str("\n")
+    line.push_string("\n")
     try {
         tty::write_text(handle::stdout(), OsStr::of(line).bytes())
     } catch {

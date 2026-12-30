@@ -1737,7 +1737,7 @@ pub fn register_kairo_flags(cmd: *Command) {
     cmd->mark_hidden("destructive-moves")
     cmd->define<FlagKind::Feature>(
         "infer-purity",
-        "infer `fn f() const` / `@pure` for functions that keep the promise without saying so, and emit __attribute__((const)) / __attribute__((pure)) for them (on; -fno-infer-purity turns it off)",
+        "infer `fn f() const` / `@pure` for functions that keep the promise without saying so, and emit __attribute__((const)) / __attribute__((pure)) for them (off; with one Kairo input -finfer-purity turns it on, and without it no function of a user file gets either attribute and inference only answers the check of a written promise; -fno-infer-purity stops inference too)",
     )
 
     cmd->section("Code generation and optimisation")
@@ -1818,7 +1818,7 @@ pub fn register_kairo_flags(cmd: *Command) {
     // ELF/Linux specific
     cmd->define<FlagKind::Feature>(
         "relro",
-        "partial RELRO: -z relro (ELF only; add --now for full RELRO)",
+        "partial RELRO: -z relro (ELF only; full with -z now, see --now)",
     )
 
     cmd->define<FlagKind::Feature>(
@@ -1970,6 +1970,14 @@ pub fn register_kairo_flags(cmd: *Command) {
         "",
         "Wfield-order",
         "warn on every record whose declared field order wastes padding (OPT003W), the ones stored in a better order too; off by default",
+        false,
+    )
+
+    cmd->define<FlagKind::Bool>(
+        "Wquadratic-loop",
+        "",
+        "Wquadratic-loop",
+        "warn on a loop that is quadratic by its form: a linear search, an insert or remove at an index, a string copied onto itself, or a loop nested over the same container (OPT006W); off by default",
         false,
     )
 
@@ -2226,7 +2234,7 @@ pub fn register_kairo_flags(cmd: *Command) {
         "now",
         "",
         "now",
-        "full RELRO: resolve all symbols at load time (-z now, ELF)",
+        "resolve all symbols at load time (-z now, ELF; the default of a dynamic glibc or BSD link)",
         false,
     )
 

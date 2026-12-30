@@ -11,7 +11,7 @@ import std::io::println
 
 extend Rec {
     fn fill(self) -> usize {
-        self.text.push_str(
+        self.text.push_string(
             "from this file ........................................................",
         )
 

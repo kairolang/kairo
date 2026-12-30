@@ -66,7 +66,7 @@ eval if defined!(__unix__) || defined!(__APPLE__) || defined!(__KAIRO_SYSTEM_STA
         /// numbering macOS, FreeBSD and NetBSD share, which differs from Linux's for `SIGBUS`,
         /// `SIGSYS`, `SIGURG`, `SIGSTOP`, `SIGTSTP`, `SIGCONT`, `SIGCHLD`, `SIGIO`, `SIGUSR1` and
         /// `SIGUSR2`. `SIGSTKFLT` and `SIGPWR` do not exist on these targets.
-        pub enum SIGNAL derives i32 {
+        pub enum SignalNumber derives i32 {
             SIGHUP    = 1,
             SIGINT    = 2,
             SIGQUIT   = 3,
@@ -104,7 +104,7 @@ eval if defined!(__unix__) || defined!(__APPLE__) || defined!(__KAIRO_SYSTEM_STA
         /// On a target with no OS whose os layer supplies the runtime, all of them exist (sys::signal
         /// raises them). On other non-unix targets only `SIGINT`, `SIGILL`, `SIGABRT`, `SIGFPE`,
         /// `SIGSEGV` and `SIGTERM` exist.
-        pub enum SIGNAL derives i32 {
+        pub enum SignalNumber derives i32 {
             SIGHUP    = 1,
             SIGINT    = 2,
             SIGQUIT   = 3,
@@ -141,7 +141,7 @@ eval if defined!(__unix__) || defined!(__APPLE__) || defined!(__KAIRO_SYSTEM_STA
 } else {
     /// A signal number, for `__builtin_signal`. Non-unix targets have only the C standard signals
     /// (`SIGINT`, `SIGILL`, `SIGABRT`, `SIGFPE`, `SIGSEGV`, `SIGTERM`).
-    pub enum SIGNAL derives i32 {
+    pub enum SignalNumber derives i32 {
         SIGINT  = 2,
         SIGILL  = 4,
         SIGABRT = 6,
@@ -692,7 +692,7 @@ pub inline fn __builtin_crash_abort(msg: *const u8, len: usize) -> ! {
 /// number instead.
 ///
 /// \safety `msg` must be valid for reads of `len` bytes.
-pub inline fn __builtin_signal(msg: *const u8, len: usize, signal: SIGNAL) -> ! {
+pub inline fn __builtin_signal(msg: *const u8, len: usize, signal: SignalNumber) -> ! {
     // no OS: one thread takes the crash, with interrupts off, before any
     // handler runs (rt/crash.h)
     eval if defined!(__KAIRO_SYSTEM_STATIC_HEAP__) {

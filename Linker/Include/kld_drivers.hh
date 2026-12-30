@@ -21,7 +21,12 @@
 #define KAIRO_LINKER_DRIVER_KLD_DRIVERS_H
 
 #include "lld/Common/Driver.h"
+#include "llvm/ADT/SmallVector.h"
+#include "llvm/Support/Allocator.h"
+#include "llvm/Support/CommandLine.h"
+#include "llvm/Support/Error.h"
 #include "llvm/Support/Path.h"
+#include "llvm/Support/StringSaver.h"
 #include <cstdio>
 #include <cstring>
 #include <string>
@@ -89,6 +94,39 @@ inline char **kld_argv_with_flavor(int argc, char **argv, const char *flavor) {
     v.insert(v.end(), argv + 1, argv + argc);
     v.push_back(nullptr);
     return v.data();
+}
+
+/// The linker's words from argv[first] on, with response files read as the lld named argv0
+/// reads them; a file it cannot read keeps its word. The quoting is lld's own choice:
+///   ld64.lld: GNU's.
+///   lld-link: Windows', or what --rsp-quoting= says.
+///   ld.lld, wasm-ld: the host's (Windows' on Windows, else GNU's), or what --rsp-quoting says.
+///   ld.lld for MinGW: the host's; it refuses a line with --rsp-quoting.
+inline std::vector<std::string> kld_words(int argc, const char *const *argv, int first, const char *argv0) {
+    if (first >= argc)
+        return {};
+    llvm::SmallVector<const char *, 256> v(argv + first, argv + argc);
+#if defined(_WIN32)
+    bool windows = std::strcmp(argv0, "ld64.lld") != 0;
+#else
+    bool windows = !std::strcmp(argv0, "lld-link");
+#endif
+    for (size_t i = 0; i < v.size() && std::strcmp(argv0, "ld64.lld"); ++i) {
+        llvm::StringRef s = v[i];
+        if (!s.consume_front("-"))
+            continue;
+        s.consume_front("-");
+        if (s.consume_front("rsp-quoting="))
+            windows = s == "windows";
+        else if (s == "rsp-quoting" && i + 1 < v.size() && std::strcmp(argv0, "lld-link"))
+            windows = llvm::StringRef(v[i + 1]) == "windows";
+    }
+    llvm::BumpPtrAllocator alloc;
+    llvm::cl::ExpansionContext files(
+        alloc, windows ? llvm::cl::TokenizeWindowsCommandLine : llvm::cl::TokenizeGNUCommandLine);
+    // lld reports the file when it meets the word
+    llvm::consumeError(files.expandResponseFiles(v));
+    return std::vector<std::string>(v.begin(), v.end());
 }
 
 #endif // KAIRO_LINKER_DRIVER_KLD_DRIVERS_H

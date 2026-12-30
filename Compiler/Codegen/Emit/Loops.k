@@ -526,6 +526,10 @@ extend EmitIR {
 
         self._spell.pe_gp.push(unwrap!(pt))
         self._spell.pe_name.push(nm)
+        // a nullable pointer converts to one to a base in an initializer, not as
+        // an argument
+        var var_decl: *Decl? = vd
+        self._spell.pe_var.push(var_decl)
         var sd = self._ef_depth
         var sl = self._ef_loops
         self._ef_depth += 1
@@ -538,6 +542,7 @@ extend EmitIR {
         self._ef_loops = sl
         self._spell.pe_gp.pop()
         self._spell.pe_name.pop()
+        self._spell.pe_var.pop()
         self._cg->out()->spell(at, "return true; }(")
         self.emit(unwrap!(n->iterable))
         self._cg->out()->spell(at, "));")
@@ -655,9 +660,11 @@ extend EmitIR {
         )
 
         if n->init != &null && !ahead {
-            self._in_for_init = true
-            self._var_decl(cast<VariableDecl>(unwrap!(ds)->decl))
-            self._in_for_init = false
+            var *vd     = cast<VariableDecl>(unwrap!(ds)->decl)
+            var *outer? = self._for_init
+            self._for_init = vd
+            self._var_decl(vd)
+            self._for_init = outer
         }
 
         self._cg->out()->spell(n->range, ";")

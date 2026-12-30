@@ -134,10 +134,24 @@ extend OsStr {
     }
 }
 
-/// The text of `s` when its bytes are UTF-8, else null. A function and not
-/// a method of `OsStr`: a method returning `string?` makes `OsStr?` need
-/// `string` complete in a program that never names it, which the backend
-/// rejects.
+// A function and not a method of `OsStr`: a method returning `string?` makes
+// `OsStr?` need `string` complete in a program that never names it, which
+// the backend rejects.
+
+/// The text of `s` as a new `string` when its bytes are UTF-8, else null.
+///
+/// \example
+/// ```kairo
+/// import std::io::println
+/// import sys::os_str
+/// import sys::os_str::OsStr
+///
+/// fn main() {
+///     var raw: [u8] = [0x41, 0xFF]
+///     println(os_str::to_string(OsStr::of("notes.txt")) ?? "(not UTF-8)")   // notes.txt
+///     println(os_str::to_string(OsStr::from_bytes(raw)) ?? "(not UTF-8)")   // (not UTF-8)
+/// }
+/// ```
 pub fn to_string(s: OsStr) -> string? {
     const b = s.bytes()
     if !text::utf8_valid(b) {
@@ -177,8 +191,8 @@ pub class OsString {
     pub static fn from_bytes(b: [const u8;]) -> OsString {
         var   s = OsString()
         const n = b.size()
-        // the zero byte after the copy comes from with_len
-        s._buf   = [u8]::with_len(n + 1)
+        // the zero byte after the copy comes from with_size
+        s._buf   = [u8]::with_size(n + 1)
         s._clean = nul_at(b) == n
         if n != 0 {
             unsafe __builtin_copy(
@@ -212,7 +226,7 @@ pub class OsString {
         }
 
         // an all-ASCII name in one kernel call, into one byte per unit
-        var buf        = [u8]::with_len(n + 1)
+        var buf        = [u8]::with_size(n + 1)
         var len: usize = 0
         var i:   usize = 0
         if s[0] != 0 && s[0] < 0x80 {
@@ -296,7 +310,7 @@ pub class OsString {
         }
 
         if len != 0 {
-            // the zero byte after the text: with_len zeroed it
+            // the zero byte after the text: with_size zeroed it
             buf.truncate(len + 1)
             out._buf = buf
         }
@@ -511,7 +525,7 @@ prot class WPath {
         const n = b.size()
         // a UTF-16 form never has more units than the WTF-8 form has bytes
         if n >= WIDE_STACK {
-            self._heap    = [u16]::with_len(n + 1)
+            self._heap    = [u16]::with_size(n + 1)
             self._on_heap = true
         }
 
@@ -608,7 +622,7 @@ prot class WPath {
             // the absolute form goes after 8 free units, room for the longest prefix
             var cap: u32 = 300
             loop {
-                var full = [u16]::with_len((cap as usize) + 8)
+                var full = [u16]::with_size((cap as usize) + 8)
                 const got = unsafe win::GetFullPathNameW(
                     unsafe self.c_ptr(),
                     cap,

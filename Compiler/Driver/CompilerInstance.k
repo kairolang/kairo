@@ -156,6 +156,11 @@ import API::EnvNames::{
     no_cache,
 }
 import API::FS::LinkFS
+import API::Link::NamedFiles
+import API::LinkABI::{
+    InputFacts,
+    InputNames,
+}
 import AST::Context::GlobalDisambigTable::GlobalDisambigTable
 import AST::DeclFacts::PackSetOrder
 import Command::Command::Command
@@ -184,11 +189,12 @@ import Driver::InputKinds::{
     InputClass,
     InputKind,
 }
-import Driver::KairoIncludes::DriverIncludeSource
-import Driver::ModuleRecords::{
-    ModuleRecords,
+import Driver::InputSet::{
+    InputsRead,
     SourceRead,
 }
+import Driver::KairoIncludes::DriverIncludeSource
+import Driver::ModuleRecords::ModuleRecords
 import Driver::Progress::progress_finish
 import Driver::TUResult::TUResult
 import Driver::TUStage::TUStage
@@ -237,6 +243,7 @@ import Support::TimeReport::{
     TimeRegion,
     time_set_pool_size,
 }
+import Sysroot::Cache::SysLock
 import Threading::ThreadPool::ThreadPool
 import Token::IdentifierToken::IdentifierToken
 import Token::TokenCacheManager::TokenCacheManager
@@ -292,8 +299,12 @@ pub class CompilerInstance {
     /// instance built from an invocation, which then never records.
     pub var incr_words: [string]
     /// Incremental Sema, phase 2: the records this run checks and writes.
-    /// The FrontendAction adds its modules, object keys and header files.
+    /// The FrontendAction adds its modules and object keys.
     pub var incr: ModuleRecords
+    /// Every file of every header set, for inputs_read. The FrontendAction
+    /// lists them when `incr` is on and for a live check, whose re-checks in
+    /// place never change a header set.
+    pub var header_inputs: [string]
     /// Contexts taken out of the table and kept: those a live check
     /// replaced when it re-checked their files (detach_for_refresh), and
     /// those release() could not free because the build-wide stores may
@@ -302,10 +313,18 @@ pub class CompilerInstance {
     /// The owner's word that the instance is destroyed next (LiveCheck's
     /// drop, OwnedUnit's): a release from here on frees a tree outright,
     /// because the stores that name it are read by nothing again.
-    pub var  ending:     bool   = false
-    prot var _obj_dir:   string = "" ///< where objects go; always set by _plan_outputs
-    prot var _obj_tmp:   bool   = false ///< _obj_dir is a temp dir this run owns and removes
-    priv var _stdin_dir: string = "" ///< holds stdin.k, the staged `-x kairo -` input; removed at the end
+    pub var  ending:   bool   = false
+    prot var _obj_dir: string = ""    ///< where objects go; always set by _plan_outputs
+    prot var _obj_tmp: bool   = false ///< _obj_dir is a temp dir this run owns and removes
+    /// Under --cache-dir, this run's own directory inside it: runs that share
+    /// the directory write modules of one name to one path there, so a file is
+    /// written here and moved to its place under _obj_lock (_keep). "" without
+    /// --cache-dir.
+    prot var _run_dir:   string   = ""
+    prot var _obj_lock:  SysLock ///< of the shared object directory: from the move to the end of the link
+    prot var _obj_held:  bool     = false ///< _obj_lock is held
+    prot var _kept:      [string] ///< the private names _keep moved
+    priv var _stdin_dir: string   = "" ///< holds stdin.k, the staged `-x kairo -` input; removed at the end
     /// A run that does not link and has no --cache-dir leaves only the objects
     /// of the files the command line names (_plan_outputs); the others go to
     /// spill_dir(), made at first use and removed when execute ends.
@@ -335,14 +354,16 @@ pub class CompilerInstance {
     /// on what other files' headers borrow from it and on which headers
     /// include each other (FrontendAction).
     pub var header_graph: [u32]
-    /// An object of this run has a runtime array: some TU's plan says so,
-    /// a reused object's included, since its key's fill made the plan
-    /// (FrontendAction). Under the bare flags rt/stack_limit.c is compiled
-    /// only then (_runtime_sources).
-    pub var runtime_array_objects: bool = false
-    /// The same for a runtime array or an index check, which call into
-    /// rt/check_fail.c.
-    pub var check_fail_objects: bool = false
+    /// The files the link names beside its inputs: set by _name_files.
+    prot var _named: NamedFiles
+    /// The libraries that the files of the link ask for themselves (_facts), and
+    /// whether _name_files has added them all to `_named`.
+    prot var _libraries:   [string]
+    prot var _files_named: bool     = false
+    /// What each file of the link says (_facts), by path. The answer reads the
+    /// whole file, and the driver has a question at each of several steps.
+    prot var _file_facts: {string: InputFacts}
+    prot var _file_names: InputNames
     /// The sysroot generator refused (or failed) for this --target
     /// (_sysroot_from_generator): the run exits 2 (3 on a failed build)
     /// rather than 1, as `ksys ensure` would (Compiler/Spec/SysRoot.md 8).
@@ -368,7 +389,14 @@ pub class CompilerInstance {
     prot var _rt_cache:          string
     prot var _rt_started:        bool                                              = false
     prot var _rt_prestart_tried: bool                                              = false
-    prot var _link_inputs:       [string] ///< .o/.a/.so given on the command line, in order
+    prot var _rt_parts:          bool                                              = false // _compile_runtime_parts is compiling
+    /// The parts no input is known to call, by their stems: one that does not
+    /// compile is left out.
+    prot var _rt_offered: [string]
+    /// rt/check_fail.c is compiled to call a shared library's crash handler
+    /// (_compile_library_checks).
+    prot var _rt_library_checks: bool     = false
+    prot var _link_inputs:       [string]         ///< .o/.a/.so given on the command line, in order
     /// Every command-line input, classified once by _plan_outputs (in
     /// command-line order, with the -x each was given under). execute() and
     /// the output rules read this; nothing re-derives a kind from a path.
@@ -1142,6 +1170,68 @@ pub class CompilerInstance {
         return true
     }
 
+    /// Makes the import resolver of the command line, and nothing else of what
+    /// initialize() does: for a caller that only asks what imports would find.
+    pub fn make_resolver(self, const cwd: Path) {
+        var _t = TimeRegion("ImportIndex")
+        var rb = ImportResolver::Builder()
+        rb.cwd(cwd)
+        rb.sm(self.sm())
+        rb.cache_dir(CompilerInstance::_cache_root())
+        for *dir in self.invocation()->include_dirs {
+            self._add_root(&rb, (*dir))
+        }
+
+        for *dir in self.invocation()->macro_paths {
+            self._add_root(&rb, (*dir))
+        }
+
+        // The toolchain's libraries, one named root per row of
+        // library_roots(), in row order.
+        //
+        // builtin is registered under the NAME `builtin` so every module
+        // beneath it carries that leading segment, since the lang-item
+        // fill addresses decls by qualified path, and an unnamed root
+        // would give them the directory's basename instead. With no
+        // builtin root at all the prelude resolves to nothing and the
+        // lang items stay unbound, and that is diagnosed at USE by
+        // whichever pass needs one, never here.
+        //
+        // std is NAMED `kairo::std` and SPELLED `std`. The name is its
+        // identity: `Lib/std/io.k` is `kairo::std::io` and emits into
+        // `::kairo::std`, which can never collide with C++'s own `std`
+        // (that one is reached through `cxx::std`). The spelling is what
+        // source writes, as in `import std::io`. Every later row is
+        // named and spelled the same way (`kairo::os`, `os`), and
+        // nothing reaches one without writing it: there is no prelude
+        // but builtin.
+        //
+        // A row's flag wins; otherwise <resource-dir>/<subdir>. A row
+        // the flags took out (--no-stdlib and std, --no-oslib and os)
+        // gets no root, and an import of it is then an ordinary
+        // unresolved import.
+        for var row: usize = 0; row < library_roots()->size(); ++row {
+            if !self.invocation()->pp.registers_root(row) {
+                continue
+            }
+
+            var dir = self._library_root(row)
+            if !dir.is_empty() {
+                rb.add_include(
+                    Path(dir),
+                    (*library_roots())[row].name,
+                    (*library_roots())[row].spelling,
+                    if (self.invocation()->pp.root_dir(
+                        row,
+                    ).is_empty()) => ("the toolchain's library directory")
+                    else => "a library directory flag",
+                )
+            }
+        }
+
+        self._imp = rb.create_ptr(self._pool)
+    }
+
     /// wires the batch-scoped subsystems: ImportResolver, PreProcessor,
     /// and the shared ClangBackend.
     ///
@@ -1149,65 +1239,8 @@ pub class CompilerInstance {
     /// execute() asserts on it.
     pub fn initialize(self, const cwd: Path) {
         self._report_root_warnings()
-        {
-            var _t = TimeRegion("ImportIndex")
-            var rb = ImportResolver::Builder()
-            rb.cwd(cwd)
-            rb.sm(self.sm())
-            for *dir in self.invocation()->include_dirs {
-                self._add_root(&rb, (*dir))
-            }
-
-            for *dir in self.invocation()->macro_paths {
-                self._add_root(&rb, (*dir))
-            }
-
-            // The toolchain's libraries, one named root per row of
-            // library_roots(), in row order.
-            //
-            // builtin is registered under the NAME `builtin` so every module
-            // beneath it carries that leading segment, since the lang-item
-            // fill addresses decls by qualified path, and an unnamed root
-            // would give them the directory's basename instead. With no
-            // builtin root at all the prelude resolves to nothing and the
-            // lang items stay unbound, and that is diagnosed at USE by
-            // whichever pass needs one, never here.
-            //
-            // std is NAMED `kairo::std` and SPELLED `std`. The name is its
-            // identity: `Lib/std/io.k` is `kairo::std::io` and emits into
-            // `::kairo::std`, which can never collide with C++'s own `std`
-            // (that one is reached through `cxx::std`). The spelling is what
-            // source writes, as in `import std::io`. Every later row is
-            // named and spelled the same way (`kairo::os`, `os`), and
-            // nothing reaches one without writing it: there is no prelude
-            // but builtin.
-            //
-            // A row's flag wins; otherwise <resource-dir>/<subdir>. A row
-            // the flags took out (--no-stdlib and std, --no-oslib and os)
-            // gets no root, and an import of it is then an ordinary
-            // unresolved import.
-            for var row: usize = 0; row < library_roots()->size(); ++row {
-                if !self.invocation()->pp.registers_root(row) {
-                    continue
-                }
-
-                var dir = self._library_root(row)
-                if !dir.is_empty() {
-                    rb.add_include(
-                        Path(dir),
-                        (*library_roots())[row].name,
-                        (*library_roots())[row].spelling,
-                        if (self.invocation()->pp.root_dir(
-                            row,
-                        ).is_empty()) => ("the toolchain's library directory")
-                        else => "a library directory flag",
-                    )
-                }
-            }
-
-            self._imp = rb.create_ptr(self._pool)
-            self._report_root_collisions()
-        }
+        self.make_resolver(cwd)
+        self._report_root_collisions()
 
         // Shared clang backend: kick the expensive startup (invocation parse,
         // TargetInfo, FileManager/SourceManager) onto the pool NOW so it runs
@@ -1401,9 +1434,9 @@ pub class CompilerInstance {
             return false
         }
 
-        self.incr.verify       = fe->incr_verify
-        self.incr.paranoid     = fe->incr_paranoid
-        self.incr.print_status = fe->print_incr_status
+        self.incr.verify          = fe->incr_verify
+        self.incr.inputs.paranoid = fe->incr_paranoid
+        self.incr.print_status    = fe->print_incr_status
         var format = self.invocation()->diag.format.copy()
         var basic  = renders_through_basic(self.invocation()->diag.error_format)
         var color  = false
@@ -1450,7 +1483,14 @@ pub class CompilerInstance {
         // a hit run too.
         self.incr.diag0 = if (basic) => (self._basic->count()) else => self._pretty->count()
         self.incr.warns0 = self._diag->warn_count()
-        var hit = self.incr.check()
+        // A hit links the recorded objects where they are: they are checked and
+        // linked under one hold of the lock.
+        self._lock_objects()
+        var hit = self.incr.check(unwrap!(self._imp))
+        if !hit || self.incr.verify {
+            self._unlock_objects()
+        }
+
         if self.incr.print_status && !(hit && self.incr.verify) {
             io::println(f"incremental: {self.incr.status}")
         }
@@ -1546,17 +1586,17 @@ pub class CompilerInstance {
         // R0: the modules whose text changed. A changed file that is no
         // module of this run's graph is a graph change.
         var edited: [string]
-        for var ci: usize = 0; all.is_empty() && ci < self.incr.changed.size(); ++ci {
+        for var ci: usize = 0; all.is_empty() && ci < self.incr.inputs.changed.size(); ++ci {
             var found = false
             for var mi: usize = 0; mi < now->size(); ++mi {
-                if (*now)[mi].path == self.incr.changed[ci] {
+                if (*now)[mi].path == self.incr.inputs.changed[ci] {
                     edited.push((*now)[mi].name.copy())
                     found = true
                 }
             }
 
             if !found {
-                all = "changed: " + self.incr.changed[ci] + " is no module of the graph"
+                all = "changed: " + self.incr.inputs.changed[ci] + " is no module of the graph"
             }
         }
 
@@ -1571,7 +1611,7 @@ pub class CompilerInstance {
         }
 
         var plan = IncrPlan()
-        incr_plan(&old, now, &edited, &self.incr.changed, &plan)
+        incr_plan(&old, now, &edited, &self.incr.inputs.changed, &plan)
         if show {
             io::println(
                 f"incremental: plan: re-check {plan.mods.size()} of {now->size()} modules",
@@ -1615,6 +1655,36 @@ pub class CompilerInstance {
             f"--incr-verify: the dependency rows leave a module out of the re-check set that a full run changes: {first}; the rows are incomplete",
         ).emit()
         return false
+    }
+
+    /// Every file this instance read, sources with the hash of the bytes it
+    /// has, and what its imports were resolved through. No objects: they are
+    /// the link's.
+    pub fn inputs_read(self) -> InputsRead {
+        var out = InputsRead()
+        for var fid: usize = 0; fid < self._sm->file_count(); ++fid {
+            var name = self._sm->get_filename(fid as u32)
+            if name.is_empty() || name == "<invalid>" || name.data()[0] == ('<' as u8) {
+                continue
+            }
+
+            var h    = ""
+            var buf? = self._sm->get_buffer(fid as u32)
+            if buf != null && buf.is_valid() {
+                h = objcache_hash128_bytes(buf.data(), buf.size())
+            }
+
+            out.sources.push(SourceRead { path: name.copy(), hash: h.copy() })
+        }
+
+        out.roots     = unwrap!(self._imp)->root_dirs()
+        out.libraries = unwrap!(self._imp)->root_names()
+        out.pin_files = unwrap!(self._imp)->pin_files()
+        out.missing   = unwrap!(self._imp)->missing_module_files()
+        out.probed    = unwrap!(self._imp)->probed_dirs()
+        out.pinned    = unwrap!(self._imp)->pin_answers()
+        out.headers = self.header_inputs.copy()
+        return out
     }
 
     /// after the loop of a run that did not skip: under
@@ -1701,31 +1771,11 @@ pub class CompilerInstance {
 
         self.incr.errors = errs
         var _t = TimeRegion("IncrRecords")
-        for var fid: usize = 0; fid < self._sm->file_count(); ++fid {
-            var name = self._sm->get_filename(fid as u32)
-            if name.is_empty() || name == "<invalid>" || name.data()[0] == ('<' as u8) {
-                continue
-            }
-
-            var h    = ""
-            var buf? = self._sm->get_buffer(fid as u32)
-            if buf != null && buf.is_valid() {
-                h = objcache_hash128_bytes(buf.data(), buf.size())
-            }
-
-            self.incr.sources.push(
-                SourceRead { path: name.copy(), hash: h.copy() },
-            )
-        }
-
-        self.incr.roots    = unwrap!(self._imp)->root_dirs()
-        self.incr.pins     = unwrap!(self._imp)->pin_inputs()
-        self.incr.pin_dirs = unwrap!(self._imp)->pin_dirs()
-
-        self.incr.objects = objs
-        self.incr.pthread = pth
-        self.incr.diag    = text.copy()
-        self.incr.warns   = warns
+        self.incr.read         = self.inputs_read()
+        self.incr.read.objects = objs
+        self.incr.pthread      = pth
+        self.incr.diag         = text.copy()
+        self.incr.warns        = warns
         self.incr.write()
     }
 
@@ -1776,6 +1826,10 @@ pub class CompilerInstance {
         }
 
         self._discover_includes()
+        if !self._link_out.is_empty() {
+            self._name_files()
+        }
+
         // A C++ input that includes a `.k` makes this Kairo code too.
         if !self._check_supported_target(self._link_has_kairo()) {
             result.aborted = true
@@ -1810,7 +1864,25 @@ pub class CompilerInstance {
         self.invocation()->lang.own_entry      = rt_n > 0 && self._own_entry()
         self.invocation()->lang.crash_silent = self.invocation()->lang.own_entry
             && self._crash_silent()
-        if !self._link_out.is_empty() && self._links_kairo_lib() {
+        var links_lib = !self._link_out.is_empty() && self._links_kairo_lib()
+        var actions: usize = if links_lib => 1 else => 0
+        for *k in self._inputs {
+            if k->cls == InputClass::Kairo {
+                actions += 1
+            }
+        }
+
+        self.invocation()->lang.several_actions = actions > 1
+        // -finfer-purity's marks rest on every header of the program
+        // (TranslationUnit::cxx_rivals). An input is compiled before a later one's
+        // are read, and what a C++ file declares ahead of a `.k` it includes is
+        // never seen: such a run is one without the flag.
+        if self.invocation()->lang.infer_purity == 1
+            && (self.kairo_only_input_count() > 1 || self.kairo_feeds_includes()) {
+            self.invocation()->lang.infer_purity = -1
+        }
+
+        if links_lib {
             if !self._kairo_lib() {
                 result.aborted = true
                 return result
@@ -1895,6 +1967,19 @@ pub class CompilerInstance {
             result.tu_results.push(move(action->result))
         }
 
+        // The objects take their shared places before anything reads them
+        // there, and the lock keeps them this run's until the link has. A C or
+        // C++ input is written to its place directly: its object names its own
+        // path (coverage notes, a dependency file).
+        if !self._link_out.is_empty()
+            || self.incr.on
+            || (!natives.is_empty() && self.single_object().is_empty()) {
+            self._lock_objects()
+            for var i: usize = 0; i < result.tu_results.size(); ++i {
+                self._keep_all(&result.tu_results[i].objects)
+            }
+        }
+
         self._incr_end(&result, incr_hit)
 
         // Each input may be a script (Compiler/Spec/ScriptMode.md#which-file-is-a-script) or write `fn main`,
@@ -1910,9 +1995,9 @@ pub class CompilerInstance {
         }
 
         // C/C++ inputs follow the run's action (_compile_sources); the
-        // runtime compiles to objects, and only when Kairo objects were
-        // emitted, since an --emit without obj asks for none, or for a bare
-        // link of objects alone (_bare_object_link).
+        // runtime compiles to objects: whole when this run emitted Kairo
+        // objects, since an --emit without obj asks for none, else the files
+        // the link or, under the bare flags, the objects name.
         if !result.aborted && self._diag->error_count() == 0 {
             var _t = TimeRegion("NativeCompile")
             if !self._compile_sources(natives) {
@@ -1920,23 +2005,25 @@ pub class CompilerInstance {
             }
 
             var *fe_rt = &self.invocation()->frontend
-            if !result.aborted
-                && (kairo_inputs > 0 || self._bare_object_link())
+            var emits = kairo_inputs > 0
                 && !fe_rt->stops_before_codegen()
                 && fe_rt->emit_obj
-                && !self.invocation()->linker.inputs_only() {
+                && !self.invocation()->linker.inputs_only()
+            if !result.aborted && emits && !self._bare_runtime() {
                 if !self._compile_runtime() {
+                    result.aborted = true
+                }
+            } else if !result.aborted && (emits || self._links_alone()) {
+                if !self._compile_runtime_parts(result.link_objects(), emits) {
                     result.aborted = true
                 }
             }
 
             if !result.aborted
-                && kairo_inputs == 0
                 && !self._link_out.is_empty()
-                && (self._wants_heap_only() || self._wants_soft_helpers()) {
-                if !self._link_heap_only() {
-                    result.aborted = true
-                }
+                && self._checks_end_in_library(result.link_objects())
+                && !self._compile_library_checks() {
+                result.aborted = true
             }
         }
 
@@ -1959,6 +2046,9 @@ pub class CompilerInstance {
             if !result.aborted
                 && self._diag->error_count() == 0
                 && !self.invocation()->linker.prints_subset() {
+                self._keep_all(&self._rt_objs)
+                self._keep_all(&self._native_objs)
+                self._keep_all(&self._lib_lazy)
                 self._link(&result)
             }
 
@@ -1973,6 +2063,8 @@ pub class CompilerInstance {
                 ).emit()
             }
         }
+
+        self._end_run_dir()
 
         // `self._diag` is one engine shared across every TU in this batch
         // (never reset between files), so its final counts are already the
@@ -2057,10 +2149,14 @@ pub class CompilerInstance {
     /// File `fid` is a Kairo input of this run (TranslationUnit::root_input),
     /// whatever else imports it.
     /// True with no Kairo input at all: a C/C++ file that includes a .k
-    /// (kcc) has no other file to be the program's entry.
+    /// (kcc) has no other file to be the program's entry. A library file
+    /// is an input then only when it is the one an action compiles.
     pub fn is_root_input(self, fid: u32) -> bool {
         if self._root_files.is_empty() {
-            return true
+            return !ResourceLayout::is_library_file(
+                self.invocation(),
+                self.sm()->get_filename(fid),
+            )
         }
 
         var p = Path(self.sm()->get_filename(fid)).full_path()

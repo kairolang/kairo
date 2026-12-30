@@ -24,7 +24,7 @@ struct ExtRepr {
 }
 
 extend ExtRepr {
-    fn repr(self) -> string { return f"ER{self.n}" }
+    pub fn repr(const self) -> string { return f"ER{self.n}" }
 }
 
 struct ExtAs {
@@ -32,7 +32,7 @@ struct ExtAs {
 }
 
 extend ExtAs {
-    fn op as(self) -> string { return f"EA{self.n}" }
+    pub fn op as(const self) -> string { return f"EA{self.n}" }
 }
 
 struct BodyAsExtRepr {
@@ -41,7 +41,7 @@ struct BodyAsExtRepr {
 }
 
 extend BodyAsExtRepr {
-    fn repr(self) -> string { return "repr" }
+    pub fn repr(const self) -> string { return "repr" }
 }
 
 fn <T> show(x: T) -> string {

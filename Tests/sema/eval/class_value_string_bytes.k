@@ -4,9 +4,9 @@
 // joined, each decoded by its own prefix. The spelled types below show the
 // bytes; two arguments with the same bytes are one type (line 20 converts).
 //
-// `Config` holds a `string`, which is not a structural type today, so the
-// declaration of `Widget` is refused as well; this test reads only the
-// argument values.
+// `Config` holds a `string`, which is structural for a value argument, so
+// the declaration of `Widget` is accepted and the only errors are the
+// refused conversions.
 
 pub struct Config {
     pub var size: i32

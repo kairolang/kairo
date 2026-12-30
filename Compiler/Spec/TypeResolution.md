@@ -1,25 +1,15 @@
 # Type resolution
 
-Document identifier: KS-TYP-0005
-
-Issue: 1.0-w01
-
-Date: 2026-12-23
-
-Quality state: draft
-
-Visibility: public
-
-Applicability: kairo 0.3.5 to 0.3.5, all targets
-
-Supersedes: none
-
-Author: D. Kartik,
-
-Kind: language
-
-Page code: TYPERES
-
+Document identifier: KS-TYP-0005  
+Issue: 1.0-w01  
+Date: 2026-12-23  
+Quality state: draft  
+Visibility: public  
+Applicability: kairo 0.3.5 to 0.3.5, all targets  
+Supersedes: none  
+Author: D. Kartik,  
+Kind: language  
+Page code: TYPERES  
 Status: partly implemented (kairo 0.3.5).
 
 ## 2 Scope
@@ -78,7 +68,7 @@ TABLE 1. Resolution of each written form
 | a `::` segment | a step into a scope, as TYPERES-15 states |
 | a generic parameter | the parameter of its declaration |
 | an alias | its target, as TYPERES-20 states for a generic alias |
-| a nominal type | its arguments, then a specialisation, as TYPERES-21 states |
+| a nominal type | its arguments, then a specialization, as TYPERES-21 states |
 | a qualifier | the qualified type, as TYPERES-23 states |
 | the receiver | `self` has the type of the enclosing record |
 | the underlying type of an enum | a builtin integer |
@@ -121,7 +111,7 @@ b. Its arguments, by position and by name.
 
 c. Its default arguments, resolved in the scope of the primary.
 
-d. The lookup of a specialisation.
+d. The lookup of a specialization.
 
 
 TYPERES-22 A default that names earlier parameters gets the arguments of those parameters.
@@ -146,7 +136,7 @@ KS-GEN-0003 1.0-w01 3.3 specifies associated types.
 
 TYPERES-29 The form `Foo<Args>::Inner` with concrete arguments is not dependent. It steps into the instance, except in one of these cases:
 
-a. A specialisation of the generic hides the name.
+a. A specialization of the generic hides the name.
 
 b. An imported instance cannot be filled.
 
@@ -352,7 +342,7 @@ TYPERES-83 Two constructors that both carry a `@copy` or `@move` marker are neve
 
 KS-MEM-0002 1.0-w01 3.1.3 states the rule of `SC057E`.
 
-TYPERES-84 The redeclarations of one function shall agree in their return type, their defaults, their linkage and their modifiers.
+TYPERES-84 The redeclarations of one function shall agree in their return type, their linkage and their modifiers. At most one of them gives a parameter its default: a second default is `R040E`.
 
 TYPERES-85 File scope permits repeated declarations of a function. A type body does not, and a repeat there is `R041E`.
 
@@ -394,7 +384,7 @@ TYPERES-98 Two members with no body that differ only in their bounds stay two ov
 
 TYPERES-99 Packs never align.
 
-#### 3.2.5 `op as`
+#### 3.2.5 Operator op as
 
 TYPERES-100 The operator `op as` is the one operator whose return type is part of its identity. Two `op as` with different result types are two entities, and `R052E` does not apply to them.
 
@@ -408,7 +398,7 @@ TYPERES-104 Two `op as` requirements of an interface with different results are 
 
 KS-GEN-0003 1.0-w01 3.2.3 specifies the composition of requirements.
 
-#### 3.2.6 Defaults and `inline`
+#### 3.2.6 Defaults and inline
 
 TYPERES-105 An out-of-line definition shall not carry a default.
 
@@ -428,7 +418,7 @@ TYPERES-111 For `R062E`, `= default` and `= delete` count as bodies.
 
 TYPERES-112 A pure virtual method is a `virtual fn` with no body. The spelling `= virtual` is `S047E`, with a fix-it that removes it.
 
-#### 3.2.7 Deferred `eval if` and `where` groups
+#### 3.2.7 Deferred eval if and where groups
 
 TYPERES-113 Two functions in sibling branches of one deferred `eval if` are never paired, either as one entity or as overloads. The fold keeps one of them.
 
@@ -446,7 +436,7 @@ TYPERES-119 Generic dispatch groups are formed up to the names of their paramete
 
 KS-TLC-0013 1.0-w01 3.1.22 specifies the checks of `where` groups.
 
-### 3.3 Late `eval if` folding
+### 3.3 Late eval if folding
 
 KS-SYN-0002 1.0-w01 3.2.3 states when expansion defers an `eval if` on a type fact.
 
@@ -473,9 +463,9 @@ TYPERES-124 The late fold answers `is_trivially_copyable!` and `is_trivially_des
 
 KS-MEM-0002 1.0-w01 3.1.1 specifies the lifecycle facts.
 
-TYPERES-125 In the late fold, a fact about a type parameter is `SC132E`. The note names the `requires`-selected partial specialisation to write.
+TYPERES-125 In the late fold, a fact about a type parameter is `SC132E`. The note names the `requires`-selected partial specialization to write.
 
-RATIONALE: The members of a generic cannot differ per instance. KS-GEN-0002 1.0-w01 3.2.5 specifies the selection of a partial specialisation.
+RATIONALE: The members of a generic cannot differ per instance. KS-GEN-0002 1.0-w01 3.2.5 specifies the selection of a partial specialization.
 
 TYPERES-126 The late fold of a condition waits when the condition reads one of these:
 
@@ -572,7 +562,7 @@ c. `R051E` is a member of an unconstrained parameter.
 
 #### 3.4.3 C++ templates over Kairo parameters
 
-TYPERES-147 A `::` step on an instance of an imported record with dependent arguments is a dependent qualified name in C++. Its members can come from a base, or from a partial specialisation that the template itself does not show.
+TYPERES-147 A `::` step on an instance of an imported record with dependent arguments is a dependent qualified name in C++. Its members can come from a base, or from a partial specialization that the template itself does not show.
 
 EXAMPLE: The path `cxx::std::is_trivially_destructible<T>::value` is such a name.
 
@@ -598,7 +588,7 @@ TYPERES-155 The check of a step on a type parameter is at the definition. The er
 
 TYPERES-156 A dependent composite, such as `*T`, `[T]` or `Foo<T>::Inner`, has no scope to look into under either regime.
 
-#### 3.4.5 `eval if T impl I`
+#### 3.4.5 Condition eval if T impl I
 
 TYPERES-157 In a function body, the backend decides an `eval if T impl I` per instance and discards the other branch.
 

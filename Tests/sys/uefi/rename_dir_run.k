@@ -18,7 +18,7 @@ import sys::os_str::*
 
 fn say(const s: string) {
     var line = s.copy()
-    line.push_str("\n")
+    line.push_string("\n")
     try {
         handle::write(handle::stdout(), OsStr::of(line).bytes())
     } catch {
@@ -30,10 +30,10 @@ fn names(const dir: string) -> string {
     var line = f"{dir}:"
     try {
         for e in fs::DirReader::open(OsStr::of(dir)) {
-            line.push_str(f" {to_string(e.name) ?? "?"}")
+            line.push_string(f" {to_string(e.name) ?? "?"}")
         }
     } catch {
-        line.push_str(" (failed)")
+        line.push_string(" (failed)")
     }
 
     return line
@@ -117,7 +117,7 @@ ffi "c" fn efi_main(image: EFI_HANDLE, st: unsafe *EFI_SYSTEM_TABLE) -> EFI_STAT
 // CHECK-NEXT: rename dir done
 
 // --- lit wiring -----------------------------------------------------------
-// REQUIRES: shell
+// REQUIRES: shell, sysroot-x86_64-uefi
 // RUN: rm -rf %t.sys %t.efi %t.files && mkdir -p %t.files
 // RUN: python3 %S/../../../Scripts/sys_gen.py gen --out %t.sys
 // RUN: %kairo --sys-dir %t.sys %s --target=x86_64-unknown-uefi -o %t.efi

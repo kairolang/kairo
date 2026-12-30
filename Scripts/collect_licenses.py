@@ -88,9 +88,9 @@ def T(name: str) -> Path:
 
 
 TABLE: list[Component] = [
-    Component("kairo", "Kairo (kairo, kcc, kld, kfmt, ksys, kals, builtin, std, os, sys, rt, debugger formatters, scripts)",
+    Component("kairo", "Kairo (kairo, kcc, kld, kfmt, ksys, kals, ktextract, builtin, std, os, sys, rt, debugger formatters, scripts)",
               KAIRO_LICENSE, "",
-              "bin/kairo, bin/kcc, bin/kld (and bin/wasm-ld, the same binary), bin/kfmt, bin/ksys, bin/kals, bin/kairo-lldb, bin/kairo-gdb, "
+              "bin/kairo, bin/kcc, bin/kld (and bin/wasm-ld, the same binary), bin/kfmt, bin/ksys, bin/kals, bin/ktextract, bin/kairo-lldb, bin/kairo-gdb, "
               "lib/builtin, lib/std, lib/os, lib/sys, lib/rt, lib/debugger, "
               "scripts/darwin-sysroot.sh, scripts/msvc-sysroot.{sh,ps1}, share/kairo/templates; "
               "share/kairo/sysroot's own files "
@@ -98,7 +98,7 @@ TABLE: list[Component] = [
               [("LICENSE", [C("LICENSE")])],
               # share/kairo/sysroot is claimed whole here; installed() then reads its
               # registry.toml [licenses] and pulls in the component of every input dir.
-              claims=["bin/kairo*", "bin/kcc*", "bin/kld*", "bin/wasm-ld*", "bin/kfmt*", "bin/ksys*", "bin/kals*",
+              claims=["bin/kairo*", "bin/kcc*", "bin/kld*", "bin/wasm-ld*", "bin/kfmt*", "bin/ksys*", "bin/kals*", "bin/ktextract*",
                       "lib/builtin", "lib/std", "lib/os", "lib/sys", "lib/rt", "lib/debugger", "scripts/darwin-sysroot.sh",
                       "scripts/msvc-sysroot.sh", "scripts/msvc-sysroot.ps1", "share/kairo/sysroot",
                       "share/kairo/templates"]),

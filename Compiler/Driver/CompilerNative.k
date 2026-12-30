@@ -112,7 +112,7 @@ extend CompilerInstance {
     /// path. The objects, logs and cache stores are the same either way.
     prot fn _compile_runtime(self) -> bool {
         if !self._rt_started {
-            if !self._start_runtime() {
+            if !self._start_runtime(self._runtime_sources()) {
                 return false
             }
         }
@@ -120,52 +120,102 @@ extend CompilerInstance {
         return self._finish_runtime()
     }
 
-    /// Compiles the runtime and keeps its heap object alone for the link: on
-    /// ELF and wasm mimalloc's definitions of malloc, free and operator new
-    /// replace the C library's (on MinGW operator new and delete only). The
-    /// rest of the runtime serves Kairo code, which this link has none of;
-    /// the heap object depends on nothing else in it. Linked eagerly, so its
-    /// definitions win even when no object of the program references malloc
-    /// before the C library is searched. Where floats are soft their helpers
-    /// stay too, each for the link that names it: the C library's archive has
-    /// the same names and reads the operands from SSE registers.
-    prot fn _link_heap_only(self) -> bool {
-        var before = self._native_objs.size()
-        var lazy   = self._lib_lazy.size()
-        if !self._compile_runtime() {
+    /// Compiles the runtime files a run takes that takes neither the whole
+    /// runtime nor the Kairo library: a link with no Kairo code, or the bare
+    /// flags. `objects` are the run's own, `emits` whether Kairo code is
+    /// among them.
+    ///
+    /// The files the inputs name (_named_runtime) join lazily. One only offered
+    /// is no part the link is known to need, so its failed compile is not
+    /// the run's; what the link then lacks lld reports. Under the bare
+    /// flags the start code and the helpers of _runtime_sources stay in the
+    /// list, for a run with Kairo code and for a link of objects.
+    ///
+    /// Under --heaplib=kairo the heap object is linked eagerly: on ELF and
+    /// wasm mimalloc's definitions of malloc, free and operator new replace
+    /// the C library's (on MinGW operator new and delete only), and win even
+    /// when no object of the program references malloc before the C library
+    /// is searched. Where floats are soft their helpers come too, each for
+    /// the link that names it: the C library's archive has the same names and
+    /// reads the operands from SSE registers.
+    prot fn _compile_runtime_parts(self, const objects: [string], emits: bool) -> bool {
+        var offered: [string]
+        var named             = self._named_runtime(objects, &offered)
+        var rest              = emits || self._bare_object_link()
+        var heap              = self._wants_heap_only()
+        var helpers: [string]
+        if self._wants_soft_helpers() || (heap && self.invocation()->soft_float()) {
+            helpers = self._builtins_sources()
+        }
+
+        if named.is_empty() && offered.is_empty() && !rest && !heap && helpers.is_empty() {
+            return true
+        }
+
+        var parts: [InputKind]
+        for *k in self._runtime_sources() {
+            var stem = Path(k->path).stem()
+            if stem in named
+                || stem in offered
+                || (heap && stem == ResourceLayout::rt_heap_stem())
+                || k->path in helpers
+                || (rest && !ResourceLayout::every_tier(stem.copy())) {
+                parts.push(k->copy())
+            }
+        }
+
+        // no list of the bare flags has it
+        if self._bare_runtime()
+            && (ResourceLayout::panic_sites_stem() in named
+                || ResourceLayout::panic_sites_stem() in offered) {
+            self._push_every_tier(&parts, ResourceLayout::panic_sites_stem())
+        }
+
+        self._rt_parts   = true
+        self._rt_offered = offered.copy()
+        finally {
+            self._rt_parts   = false
+            self._rt_offered = []
+        }
+
+        return self._start_runtime(parts) && self._finish_runtime()
+    }
+
+    /// Puts rt/check_fail.c built to call `@handler(crash)` in the place of the
+    /// link's own, for a program whose failed checks end in a shared library's
+    /// handler (_checks_end_in_library). Known once the C and C++ inputs are
+    /// objects, so after the runtime, and never part of a cached Kairo library.
+    prot fn _compile_library_checks(self) -> bool {
+        var check          = ResourceLayout::check_fail_stem()
+        var lazy: [string]
+        for const *o in self._lib_lazy {
+            if Path::stem_of(*o) != check {
+                lazy.push(o->copy())
+            }
+        }
+
+        var parts: [InputKind]
+        for *k in self._runtime_sources() {
+            if Path(k->path).stem() == check {
+                parts.push(k->copy())
+            }
+        }
+
+        // _run_facts tells the runtime's objects from the program's by this list
+        var objs = self._rt_objs.copy()
+        self._lib_lazy = lazy
+        // it holds the other build of the file; _link writes one of _lib_lazy
+        self._lib_archive       = ""
+        self._rt_library_checks = true
+        finally {
+            self._rt_library_checks = false
+        }
+
+        if !self._start_runtime(parts) || !self._finish_runtime() {
             return false
         }
 
-        while self._lib_lazy.size() > lazy {
-            self._lib_lazy.pop()
-        }
-
-        var helpers: [string]
-        if self.invocation()->soft_float() {
-            for *f in self._builtins_sources() {
-                helpers.push(Path(f->copy()).stem())
-            }
-        }
-
-        var heap_on          = self._wants_heap_only()
-        var heap:   [string]
-        for var i: usize = before; i < self._native_objs.size(); ++i {
-            var stem = Path::stem_of(self._native_objs[i])
-            if heap_on && stem == ResourceLayout::rt_heap_stem() {
-                heap.push(self._native_objs[i].copy())
-            } else if stem in helpers {
-                self._lib_lazy.push(self._native_objs[i].copy())
-            }
-        }
-
-        while self._native_objs.size() > before {
-            self._native_objs.pop()
-        }
-
-        for *o in heap {
-            self._native_objs.push(o->copy())
-        }
-
+        self._rt_objs.append(objs)
         return true
     }
 
@@ -188,7 +238,7 @@ extend CompilerInstance {
             return
         }
 
-        if !self._start_runtime() {
+        if !self._start_runtime(self._runtime_sources()) {
             self._rt_started = false
         }
     }
@@ -278,7 +328,7 @@ extend CompilerInstance {
         return out
     }
 
-    priv fn _start_runtime(self) -> bool {
+    priv fn _start_runtime(self, const runtime: [InputKind]) -> bool {
         self._rt_invs.clear()
         self._rt_objs.clear()
         self._rt_logs.clear()
@@ -287,7 +337,6 @@ extend CompilerInstance {
         self._rt_used.clear()
         self._rt_cache   = ""
         self._rt_started = true
-        var runtime = self._runtime_sources()
         if runtime.size() == 0 {
             return true
         }
@@ -334,8 +383,10 @@ extend CompilerInstance {
 
         // The os layer supplies the runtime (UEFI, x86 with no OS): rt/alloc.h
         // and rt/mimalloc.c read the same macro the Kairo code is compiled
-        // with (LowerTargets::system_static_heap_macro).
-        if self._os_runtime() {
+        // with (LowerTargets::system_static_heap_macro). Parts of the runtime
+        // join a link without that layer: its scheduler is not in it, and the
+        // panic site tables need no lock.
+        if self._os_runtime() && !self._rt_parts {
             extra.push("-D" + LowerTargets::system_static_heap_macro())
         }
 
@@ -397,7 +448,9 @@ extend CompilerInstance {
         // cache keeps the builds apart.
         for var k: u8 = 0; k < (HandlerKind::COUNT as u8); ++k {
             var m = LowerTargets::handler_rt_macro(k as HandlerKind)
-            if !m.is_empty() && (self.invocation()->pp.handlers_set & ((1 as u8) << k)) != 0 {
+            var on = (self.invocation()->pp.handlers_set & ((1 as u8) << k)) != 0
+                || (self._rt_library_checks && k == (HandlerKind::Crash as u8))
+            if !m.is_empty() && on {
                 extra.push("-D" + m)
             }
         }
@@ -443,11 +496,19 @@ extend CompilerInstance {
         var exe   = env::exe_path()
         var none  = cxx::std::shared_ptr<clang::CompilerInvocation>()
 
-        for *src in runtime {
+        for const *src in runtime {
             var stem = Path(src->path).stem()
             var obj  = ResourceLayout::rt_object(dir.copy(), stem.copy())
             Path::make_parent_dirs(obj)
             var key = ""
+            // A link without the default libraries may have none of the lock
+            // functions the site tables take on a hosted target. A -lc on it
+            // is no answer: glibc before 2.34 has pthread_once in libpthread.
+            var words = copy_strings(extra)
+            if stem == ResourceLayout::panic_sites_stem() && ci->linker.no_libs() {
+                words.push("-ffreestanding")
+            }
+
             // The argument record links first (Mach-O runs initializers in
             // link order), so a compile unit of its own would come ahead of
             // the program's in the debug info: it is built without one.
@@ -457,7 +518,7 @@ extend CompilerInstance {
                 src->type_name(),
                 src->is_c_family_c(),
                 stem != ResourceLayout::start_record_stem(),
-                copy_strings(extra),
+                words,
                 &key,
             )
 
@@ -554,6 +615,16 @@ extend CompilerInstance {
         var lazy = self.invocation()->pp.no_builtins
         var uefi = self.invocation()->target.is_uefi()
         for var i: usize = 0; i < n; ++i {
+            var stem = Path::stem_of(self._rt_objs[i])
+            if self._rt_oks[i] == (0 as u8) && stem in self._rt_offered {
+                kairo::Logger::info(
+                    kairo::Logger::Stage::Driver,
+                    f"the offered runtime file {stem} does not compile: {self._rt_logs[i]}",
+                )
+
+                continue
+            }
+
             if !self._rt_logs[i].is_empty() {
                 io::eprint(f"{self._rt_logs[i]}")
             }
@@ -575,11 +646,12 @@ extend CompilerInstance {
 
             // uefi_main's efi_main joins only when the program has none;
             // the rest of a UEFI runtime links whole, --freestanding too.
-            // The every-tier objects join only for a symbol an object names:
-            // stack_limit's cold path calls __kairo_rta_bytes, which a
-            // program with no runtime array does not define.
-            var stem = Path::stem_of(self._rt_objs[i])
-            var lazy_one = stem == "uefi_main" || ResourceLayout::every_tier(stem)
+            // The every-tier objects join only for a symbol an object names,
+            // so an image takes none it does not call.
+            // Of parts only the heap is there for no symbol's sake.
+            var lazy_one = stem == "uefi_main"
+                || ResourceLayout::every_tier(stem.copy())
+                || (self._rt_parts && stem != ResourceLayout::rt_heap_stem())
             if lazy_one || (lazy && !uefi) {
                 self._lib_lazy.push(self._rt_objs[i].copy())
             } else {
@@ -1031,15 +1103,15 @@ extend CompilerInstance {
     ///
     /// With neither the builtin library nor the os layer in the build (the
     /// bare flags, _bare_runtime) nothing calls into a runtime but a runtime
-    /// array and an index check, and none is compiled, whatever roots the
-    /// command line names, except the every-tier files they call.
+    /// array, an index check and an `assert` with a run-time message, and
+    /// none is compiled, whatever roots the command line names, except the
+    /// every-tier files they call.
     ///
     /// Those (ResourceLayout::every_tier) need no C library and are compiled
     /// on every tier: a runtime array, a check and a panic are the same
-    /// feature on each. Under the bare flags, rt/stack_limit.c only for an
-    /// object with a runtime array, rt/check_fail.c for one with a runtime
-    /// array or an index check, and rt/panic_sites.c never, having no panic
-    /// without the builtin library. Both flags are known after code
+    /// feature on each. The bare flags leave rt/panic_sites.c out, having no
+    /// panic without the builtin library, and compile of the other two what
+    /// the objects name (_compile_runtime_parts), which is known after code
     /// generation, so that tier starts no runtime early (prestart_runtime).
     /// Soft floats still take their helpers (_builtins_sources).
     prot fn _runtime_sources(self) -> [InputKind] {
@@ -1052,16 +1124,8 @@ extend CompilerInstance {
         )
 
         var bare = self._bare_runtime()
-        // under the bare flags no plan says what a linked object calls
-        var loose = bare && self._links_native_objects()
-        if !bare || loose || self.runtime_array_objects {
-            self._push_every_tier(&out, ResourceLayout::stack_limit_stem())
-        }
-
-        if !bare || loose || self.check_fail_objects {
-            self._push_every_tier(&out, ResourceLayout::check_fail_stem())
-        }
-
+        self._push_every_tier(&out, ResourceLayout::stack_limit_stem())
+        self._push_every_tier(&out, ResourceLayout::check_fail_stem())
         if !bare {
             self._push_every_tier(&out, ResourceLayout::panic_sites_stem())
         }
@@ -1213,7 +1277,7 @@ extend CompilerInstance {
             // The same classifier as a command-line input: rt holds C and
             // C++ only, and a stray header or README must not compile.
             var k = classify_input(
-                string(
+                string::from_bytes_unchecked(
                     unsafe ((p.data() as unsafe *const u8) as *const u8),
                     p.size(),
                 ),
@@ -1538,10 +1602,14 @@ extend CompilerInstance {
         return inv->pp.no_builtins && !inv->pp.searches_root(OS_ROOT)
     }
 
-    /// True when the command line gives objects or archives to link. Under
-    /// the bare flags no plan says what they call, and the every-tier objects
-    /// join lazily, so such a run takes them (_runtime_sources).
-    prot fn _links_native_objects(self) -> bool {
+    /// A link of objects or archives alone under the bare flags: no Kairo
+    /// source starts the runtime. --kairo-lib builds it into the library
+    /// instead.
+    prot fn _bare_object_link(self) -> bool {
+        if !self._bare_runtime() || self._link_out.is_empty() || self._links_kairo_lib() {
+            return false
+        }
+
         for *k in self._inputs {
             if k->cls == InputClass::LinkInput {
                 return true
@@ -1549,17 +1617,6 @@ extend CompilerInstance {
         }
 
         return false
-    }
-
-    /// A link of objects alone under the bare flags: no Kairo source starts
-    /// the runtime, yet an object a bare `kairo -c` wrote may reference
-    /// stack_limit.o or check_fail.o. --kairo-lib builds them into the
-    /// library instead.
-    prot fn _bare_object_link(self) -> bool {
-        return self._bare_runtime()
-            && !self._link_out.is_empty()
-            && self._links_native_objects()
-            && !self._links_kairo_lib()
     }
 
     /// Adds <runtime root>/rt/<stem>.c, nothing when the root or the file is
@@ -1737,7 +1794,7 @@ extend CompilerInstance {
 
                 var p = it->path()
                 out.push(
-                    string(
+                    string::from_bytes_unchecked(
                         unsafe ((p.data() as unsafe *const u8) as *const u8),
                         p.size(),
                     ),

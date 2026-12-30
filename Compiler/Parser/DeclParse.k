@@ -524,7 +524,7 @@ pub class <T: type> DeclParse {
         if (lead_k == TokenKind::KwPub
             || lead_k == TokenKind::KwPriv
             || lead_k == TokenKind::KwProt)
-            && self.dyn()->check_peek(TokenKind::OpLBrace) {
+            && self.dyn()->_peek_kind_past_nl(1) == TokenKind::OpLBrace {
             return self._parse_visibility_group()
         }
 
@@ -593,7 +593,7 @@ pub class <T: type> DeclParse {
                 }
 
                 // `eval {` decl block vs `eval var/const/fn ...`
-                if self.dyn()->check_peek(TokenKind::OpLBrace) {
+                if self.dyn()->_peek_kind_past_nl(1) == TokenKind::OpLBrace {
                     return self._parse_eval_block_decl()
                 }
 
@@ -623,15 +623,16 @@ pub class <T: type> DeclParse {
 
     /// leading modifiers consumed before the decl keyword.
     struct LeadMods {
-        var abi:         Declarations::AbiKind
-        var is_final:    bool                     = false
-        var any:         bool                     = false ///< true if any modifier was consumed.
-        var fn_mods:     Declarations::FnModifier ///< leading `inline`/`eval`, folded into fd->modifiers.
-        var is_const_fn: bool                     = false ///< leading `const` before `fn`: FunctionDecl::is_const_fn.
-        var const_range: SourceRange ///< that `const`, for the fix-it that removes it.
-        var abi_range:   SourceRange ///< the last `static` / `virtual` / `override`: FunctionDecl::abi_at.
-        var final_range: SourceRange ///< `final`, for the fix-it that removes it from a struct or union.
-        var range:       SourceRange
+        var abi:          Declarations::AbiKind
+        var is_final:     bool                     = false
+        var any:          bool                     = false ///< true if any modifier was consumed.
+        var fn_mods:      Declarations::FnModifier ///< leading `inline`/`eval`, folded into fd->modifiers.
+        var is_const_fn:  bool                     = false ///< leading `const` before `fn`: FunctionDecl::is_const_fn.
+        var const_range:  SourceRange ///< that `const`, for the fix-it that removes it.
+        var abi_range:    SourceRange ///< the `static` / `virtual` / `override` `abi` was read from: FunctionDecl::abi_at.
+        var static_range: SourceRange ///< `static`, for the fix-it that removes it beside `virtual` or `override`.
+        var final_range:  SourceRange ///< `final`, for the fix-it that removes it from a struct or union.
+        var range:        SourceRange
     }
 
     /// `requires <expr>` after a declaration head, or null when there is
@@ -685,7 +686,7 @@ pub class <T: type> DeclParse {
     }
 
     priv fn _parse_requires_clause(self) -> *Expr? {
-        if !self._peek_past_nl(TokenKind::KwRequires) {
+        if !self.dyn()->_skip_nl_if_next(TokenKind::KwRequires) {
             return &null
         }
 
@@ -699,35 +700,6 @@ pub class <T: type> DeclParse {
         }
 
         return req
-    }
-
-    /// if the next non-newline token is `kind`, consume any newlines in
-    /// front of it and return true; otherwise leave the cursor exactly
-    /// where it was.
-    ///
-    /// a decl head may wrap onto a continuation line -
-    ///     struct <P> Foo<P>
-    ///       requires is_ptr<P>() { ... }
-    /// - but a newline also *terminates* a bodyless decl, so the
-    /// newlines can only be eaten once we know a continuation keyword
-    /// follows. Peek first, commit second.
-    priv fn _peek_past_nl(self, kind: TokenKind) -> bool {
-        if self.dyn()->check(kind) {
-            return true
-        }
-
-        if !self.dyn()->check(TokenKind::TkNewLine) {
-            return false
-        }
-
-        var save = self.dyn()->c_idx
-        self.dyn()->advance(T::SkipNL::Only)
-        if self.dyn()->check(kind) {
-            return true
-        }
-
-        self.dyn()->_restore_cursor(save)
-        return false
     }
 
     /// true if the modifier run starting at the current token leads to a
@@ -868,13 +840,14 @@ pub class <T: type> DeclParse {
     /// its keyword still on the cursor.
     priv fn _consume_leading_modifiers(self, require_decl_head: bool = true) -> Self::LeadMods {
         var m = Self::LeadMods{}
-        m.abi         = Declarations::AbiKind::None
-        m.is_final    = false
-        m.any         = false
-        m.fn_mods     = Declarations::FnModifier::None
-        m.is_const_fn = false
-        m.abi_range   = SourceRange::invalid()
-        m.final_range = SourceRange::invalid()
+        m.abi          = Declarations::AbiKind::None
+        m.is_final     = false
+        m.any          = false
+        m.fn_mods      = Declarations::FnModifier::None
+        m.is_const_fn  = false
+        m.abi_range    = SourceRange::invalid()
+        m.static_range = SourceRange::invalid()
+        m.final_range  = SourceRange::invalid()
 
         var start = self._cur_range()
         m.range = start
@@ -883,9 +856,17 @@ pub class <T: type> DeclParse {
 
         while true {
             if self.dyn()->check(TokenKind::KwStatic) && to_fn {
-                m.abi       = Declarations::AbiKind::Static
-                m.abi_range = self._cur_range()
-                m.any       = true
+                // in either order `virtual` is the one kept, and SC375E
+                // names it: _refuse_static_dispatch on a method with a
+                // `self`, CallConvCheck on one with none
+                m.static_range = self._cur_range()
+                if m.abi != Declarations::AbiKind::Virtual
+                    && m.abi != Declarations::AbiKind::Override {
+                    m.abi       = Declarations::AbiKind::Static
+                    m.abi_range = m.static_range
+                }
+
+                m.any = true
                 self.dyn()->advance()
                 continue
             }
@@ -1114,25 +1095,49 @@ pub class <T: type> DeclParse {
         return true
     }
 
-    /// `priv` / `prot` (`vis`, at `at`) on a member of a struct or on a
-    /// group there: obeyed, but a type that hides its members is a class
-    /// (S114W). Library files are not warned.
-    priv fn _warn_struct_member_vis(self,
-                                    owner: *DeclContext,
-                                    vis:   VisibilityKind,
-                                    at:    SourceRange) {
-        if owner->dc_kind != DeclContextKind::Struct
-            || (vis != VisibilityKind::Private && vis != VisibilityKind::Protected)
-            || is_library_tu(self.dyn()->tu) {
-            return
+    /// `priv` / `prot` (`vis`, at `at`) on a member of an interface or a
+    /// struct, or on a `group` there. An interface's is an error (S122E): a
+    /// requirement is met by a public member. The result is what the member
+    /// then has, `pub`. A struct's is obeyed, but a type that hides its
+    /// members is a class (S114W); library files are not warned.
+    priv fn _check_member_vis(self,
+                              owner: *DeclContext,
+                              vis:   VisibilityKind,
+                              at:    SourceRange,
+                              group: bool = false) -> VisibilityKind {
+        if vis != VisibilityKind::Private && vis != VisibilityKind::Protected {
+            return vis
         }
 
         var kw = if (vis == VisibilityKind::Private) => ("priv") else => "prot"
+        if owner->dc_kind == DeclContextKind::Interface {
+            var b = self.dyn()->diag->report(
+                DiagID::S122E,
+                at.start,
+                f"'{kw}' on a member of an interface: every member of an interface is 'pub'",
+            )
+
+            b.first(at)
+            if group {
+                b.fix(at, "pub", f"replace '{kw}' with 'pub'")
+            } else {
+                b.remove(at, f"remove '{kw}'")
+            }
+
+            self.dyn()->emit_repaired(&b)
+            return VisibilityKind::Public
+        }
+
+        if owner->dc_kind != DeclContextKind::Struct || is_library_tu(self.dyn()->tu) {
+            return vis
+        }
+
         self.dyn()->diag->report(
             DiagID::S114W,
             at.start,
             f"'{kw}' on a struct member: a struct's members are 'pub', and a type that hides its members is a class",
         ).first(at)->emit()
+        return vis
     }
 
     /// visibility group inside a type body. Same rules as decl scope;
@@ -1148,10 +1153,16 @@ pub class <T: type> DeclParse {
         allow_methods:      bool,
         field_idx:          *u32,
     ) {
-        var start    = self._cur_range()
-        var *vg      = self._open_vis_group()
-        var vis_kind = (vg->group_visibility as VisibilityKind)
-        self._warn_struct_member_vis(owner, vis_kind, start)
+        var start = self._cur_range()
+        var *vg   = self._open_vis_group()
+        var vis_kind = self._check_member_vis(
+            owner,
+            (vg->group_visibility as VisibilityKind),
+            start,
+            true,
+        )
+
+        vg->group_visibility = (vis_kind as u8)
 
         var members: llvm::SmallVector<*Decl, 8>
 
@@ -2421,14 +2432,14 @@ pub class <T: type> DeclParse {
             // Reported, then kept as the name so the parameters and body
             // still parse and resolve: nothing downstream cascades.
             var at = self.dyn()->current()
+            // the name a macro makes is wrapped: ask for the kind inside
+            var name = token_kind_to_readable_string(self.dyn()->ig_kind())
             self.dyn()->diag->report(
                 DiagID::S047E,
                 at.range.start,
-                f"'{token_kind_to_readable_string(at.kind)}' names a primitive type and cannot name a function",
+                f"'{name}' names a primitive type and cannot name a function",
             ).first(at.range)->emit()
-            at.imm = self.dyn()->ctx->hoisted->intern(
-                token_kind_to_readable_string(at.kind),
-            )
+            at.imm = self.dyn()->ctx->hoisted->intern(name)
 
             at.kind  = TokenKind::LitIdentifier
             fd->name = at
@@ -2550,6 +2561,10 @@ pub class <T: type> DeclParse {
             ).first(start)->emit()
         }
 
+        if has_self_param {
+            self._refuse_static_dispatch(lead)
+        }
+
         // function modifiers: volatile unsafe eval async final panic inline
         // (a trailing `const` is diagnosed there; it is spelled `const self`)
         self._parse_fn_modifiers(fd)
@@ -2561,7 +2576,7 @@ pub class <T: type> DeclParse {
         // when the `)` before it happened to be consumed under newline
         // suppression (a list ending in a typed parameter), and `fn f()` or
         // `fn m(self)` with it was S048E in a type body and S052E outside.
-        if self._peek_past_nl(TokenKind::OpArrow) {
+        if self.dyn()->_skip_nl_if_next(TokenKind::OpArrow) {
             self.dyn()->advance(T::SkipNL::After) // consume `->`
             if self.dyn()->check(TokenKind::OpExclaim) {
                 fd->is_noreturn = true
@@ -2585,7 +2600,7 @@ pub class <T: type> DeclParse {
         // where.mdx writes it on its own line under the head, the way
         // `requires` may sit; `where` cannot begin a declaration or a
         // statement, so the newline in front of it never ends anything.
-        if self._peek_past_nl(TokenKind::KwWhere) {
+        if self.dyn()->_skip_nl_if_next(TokenKind::KwWhere) {
             var wh = self._cur_range()
             self.dyn()->advance(T::SkipNL::After)
             var wex: *Expr? = self.dyn()->parse_guard_expr()
@@ -2602,17 +2617,9 @@ pub class <T: type> DeclParse {
 
         self._parse_shape_clause(fd)
 
-        // body
-        // In a type body the `{` may sit on its own line under a wrapped
-        // signature: no member can begin with `{`, so the newline cannot be
-        // ending a bodyless method, and without the join every following
-        // member cascades into S048E. At module or block scope it stays a
-        // terminator: a bodyless `fn f()` there may legally be followed by a
-        // bare block statement, so joining would change what the code means.
-        if in_type_scope {
-            self._peek_past_nl(TokenKind::OpLBrace)
-        }
-
+        // body: a `{` on a later line opens it, so a declaration without one
+        // cannot be followed by a bare block
+        self.dyn()->_skip_nl_if_next(TokenKind::OpLBrace)
         self._parse_fn_body(fd)
 
         // type-only signatures are forward declarations: reject any body.
@@ -3581,6 +3588,26 @@ pub class <T: type> DeclParse {
                 break
             }
         }
+    }
+
+    /// `static` beside `virtual` or `override` on a method that takes
+    /// `self`: the two exclude each other, and the method keeps the one
+    /// that `self` agrees with.
+    priv fn _refuse_static_dispatch(self, lead: *Self::LeadMods) {
+        if !lead->static_range.is_valid() || lead->abi == Declarations::AbiKind::Static {
+            return
+        }
+
+        var kw = if (lead->abi == Declarations::AbiKind::Virtual) => ("virtual") else => "override"
+        var b = self.dyn()->diag->report(
+            DiagID::SC375E,
+            lead->static_range.start,
+            f"a method cannot be both 'static' and '{kw}'; one that takes 'self' is not 'static'",
+        )
+
+        b.first(lead->static_range)
+        b.remove(lead->static_range, "remove 'static'")
+        self.dyn()->emit_repaired(&b)
     }
 
     /// diagnoses the C++-style trailing `fn f(self) const` and consumes it.
@@ -4575,7 +4602,7 @@ pub class <T: type> DeclParse {
         // On its own line too (where.mdx writes `class <T> Buffer` and then
         // `where ...` under it): the newline must not hide the clause, or it
         // reaches the body parser as a stray `where`.
-        if !self._peek_past_nl(TokenKind::KwWhere) {
+        if !self.dyn()->_skip_nl_if_next(TokenKind::KwWhere) {
             return
         }
 
@@ -4753,7 +4780,7 @@ pub class <T: type> DeclParse {
             return false
         }
 
-        if !self.dyn()->check(TokenKind::OpLBrace) {
+        if !self.dyn()->_skip_nl_if_next(TokenKind::OpLBrace) {
             var r = self._cur_range()
             self.dyn()->diag->report(
                 DiagID::S048E,
@@ -4799,7 +4826,7 @@ pub class <T: type> DeclParse {
                 break
             }
 
-            self._warn_struct_member_vis(
+            m_annot.visibility = self._check_member_vis(
                 owner,
                 m_annot.visibility,
                 m_annot.vis_range,
@@ -4810,7 +4837,7 @@ pub class <T: type> DeclParse {
             // visibility group inside a type body: members route through the
             // normal field/method paths with the group's visibility stamped.
             if (k == TokenKind::KwPub || k == TokenKind::KwPriv || k == TokenKind::KwProt)
-                && self.dyn()->check_peek(TokenKind::OpLBrace) {
+                && self.dyn()->_peek_kind_past_nl(1) == TokenKind::OpLBrace {
                 var grp_annot = !m_annot.empty()
                 if grp_annot {
                     self.dyn()->report_tok(
@@ -4903,8 +4930,9 @@ pub class <T: type> DeclParse {
 
             // Function member in a struct/union body, always parsed in full:
             // dropping tokens would desync the body and turn one bad member
-            // into a cascade. _record_member_refused reports and drops a
-            // member the body may not hold, with exactly one diagnostic.
+            // into a cascade. _record_member_refused reports a member the body
+            // may not hold once and drops it; the method's own parse may have
+            // reported its modifiers (`static` beside `virtual`).
             if is_method_lead {
                 var mr   = self._cur_range()
                 var lead = self._consume_leading_modifiers(false)
@@ -5007,14 +5035,14 @@ pub class <T: type> DeclParse {
     /// three record kinds it built. Each kind derives its own mixin
     /// instantiations, so no base pointer reaches them.
     struct RecordSlots {
-        var generic_params: unsafe *FrozenList<*Declarations::GenericParamDecl> = &null
-        var spec_args:      unsafe *FrozenList<*Type>                           = &null
-        var spec_kind:      unsafe *Declarations::SpecKind                      = &null
-        var implements:     unsafe *FrozenList<Declarations::InheritEdge>       = &null
-        var requires_clause: unsafe *(*Expr?) = &null
-        var fields:  unsafe *FrozenList<*Declarations::FieldDecl>    = &null
-        var methods: unsafe *FrozenList<*Declarations::FunctionDecl> = &null
-        var dc:      *DeclContext?                                   = null
+        var generic_params:  unsafe *FrozenList<*Declarations::GenericParamDecl> = &null
+        var spec_args:       unsafe *FrozenList<*Type>                           = &null
+        var spec_kind:       unsafe *Declarations::SpecKind                      = &null
+        var implements:      unsafe *FrozenList<Declarations::InheritEdge>       = &null
+        var requires_clause: unsafe *(*Expr?)                                    = &null
+        var fields:          unsafe *FrozenList<*Declarations::FieldDecl>        = &null
+        var methods:         unsafe *FrozenList<*Declarations::FunctionDecl>     = &null
+        var dc:              *DeclContext?                                       = null
     }
 
     /// the record keyword's word, as diagnostics spell it.
@@ -5285,7 +5313,7 @@ pub class <T: type> DeclParse {
 
         self._reject_where_on_type(self._record_word(kw))
 
-        if self.dyn()->check(TokenKind::OpLBrace) {
+        if self.dyn()->_skip_nl_if_next(TokenKind::OpLBrace) {
             var body_dc: *DeclContext = unwrap!(slots.dc)
             self.dyn()->enter_generic_scope(
                 ScopeKind::Block,
@@ -5917,7 +5945,7 @@ pub class <T: type> DeclParse {
         self._reject_where_on_type("enum")
 
         // forward decl: `enum Foo derives u8` with no body.
-        if !self.dyn()->check(TokenKind::OpLBrace) {
+        if !self.dyn()->_skip_nl_if_next(TokenKind::OpLBrace) {
             en->range = start | self.dyn()->prev().range
             self.dyn()->exit_depth()
             return unsafe (en as *Decl)
@@ -6015,7 +6043,7 @@ pub class <T: type> DeclParse {
         )
 
         // ADT payload: `Found { key: K, value: V }`
-        if self.dyn()->check(TokenKind::OpLBrace) {
+        if self.dyn()->_skip_nl_if_next(TokenKind::OpLBrace) {
             self.dyn()->advance(T::SkipNL::After) // consume `{`
             var pf:   llvm::SmallVector<*Declarations::FieldDecl, 4>
             var fidx: u32                                            = 0
@@ -6066,6 +6094,8 @@ pub class <T: type> DeclParse {
                     continue
                 }
 
+                // the last field takes no comma: its `}` may be a line below
+                self.dyn()->_skip_nl_if_next(TokenKind::OpRBrace)
                 break
             }
 
@@ -6334,7 +6364,7 @@ pub class <T: type> DeclParse {
         md->is_inline    = is_inline
         md->is_anonymous = anon
 
-        if !self.dyn()->check(TokenKind::OpLBrace) {
+        if !self.dyn()->_skip_nl_if_next(TokenKind::OpLBrace) {
             self.dyn()->diag->report(
                 DiagID::S050E,
                 start.start,
@@ -6423,7 +6453,7 @@ pub class <T: type> DeclParse {
             self.dyn()->advance(T::SkipNL::After)
         }
 
-        if !self.dyn()->check(TokenKind::OpLBrace) {
+        if !self.dyn()->_skip_nl_if_next(TokenKind::OpLBrace) {
             self.dyn()->diag->report(
                 DiagID::S050E,
                 start.start,
@@ -6512,7 +6542,7 @@ pub class <T: type> DeclParse {
         mac->params_spec.from_buf(pbuf, params.size(), self.dyn()->ctx)
 
         // body: unchanged from current implementation (brace-balance, span)
-        if !self.dyn()->check(TokenKind::OpLBrace) {
+        if !self.dyn()->_skip_nl_if_next(TokenKind::OpLBrace) {
             self.dyn()->diag->report(
                 DiagID::S050E,
                 start.start,
@@ -6614,7 +6644,7 @@ pub class <T: type> DeclParse {
 
         // A body is MANDATORY: unlike a function, a proc macro cannot be
         // forward-declared.
-        if !self.dyn()->check(TokenKind::OpLBrace) {
+        if !self.dyn()->_skip_nl_if_next(TokenKind::OpLBrace) {
             var r = self._cur_range()
             self.dyn()->diag->report(
                 DiagID::S050E,
@@ -7232,7 +7262,7 @@ pub class <T: type> DeclParse {
         var start = self._cur_range()
         self.dyn()->advance(T::SkipNL::After) // consume `eval`
 
-        if !self.dyn()->check(TokenKind::OpLBrace) {
+        if !self.dyn()->_skip_nl_if_next(TokenKind::OpLBrace) {
             self.dyn()->diag->report(
                 DiagID::S050E,
                 start.start,
@@ -7444,7 +7474,7 @@ pub class <T: type> DeclParse {
         if !self.dyn()->check(TokenKind::OpPipe)
             && !self.dyn()->check(TokenKind::OpPipePipe)
             && !self.dyn()->check(TokenKind::OpArrow)
-            && !self.dyn()->check(TokenKind::OpLBrace)
+            && !self.dyn()->_skip_nl_if_next(TokenKind::OpLBrace)
             && !self.dyn()->check(TokenKind::OpEqual)
             && !self._is_closure_modifier(self.dyn()->ig_kind())
             && !self.dyn()->is_eof() {

@@ -1589,18 +1589,19 @@ group = "generics"
     explain = "Points at the generic parameter."
 
 [R061]
-brief = "redeclared with different bounds on a generic parameter"
+brief = "redeclared with different constraints"
 group = "redeclaration"
 
     [R061.E]
     explain = """
-    # redeclared with different bounds on a generic parameter
+    # redeclared with different constraints
 
-    a declaration and its definition must name the same bounds on each generic parameter.
+    a declaration and its definition must name the same bounds on each generic parameter, and state the same
+    constraints in their 'requires' clauses.
 
     ## how to fix
 
-    copy the bounds of the first declaration onto the other.
+    copy the bounds and the 'requires' clause of the first declaration onto the other.
     """
 
     [R061.N]
@@ -1647,7 +1648,7 @@ group = "imports"
     explain = """
     # misplaced `module` pin
 
-    a bare `module name` declaration is read only from the first declaration of a file, and at most once. in a module.k it names the directory as a library; in any other file it is the file's module path, which several files may share. inside a library that path starts with the library's name.
+    a bare `module name` declaration is read only from the first declaration of a file, and at most once. in a module.k it names the directory as a library; in any other file it is the file's module path, which several files may share. inside a library that path starts with the library's name, and only a file of the compiler's own libraries (`std`, `builtin`, `os`, `sys`) pins a path under one of them.
 
     ## example
 
@@ -1658,7 +1659,7 @@ group = "imports"
 
     ## how to fix
 
-    keep one bare `module` declaration, first in the file; inside a library, start its path with the library's name (`module geo::shapes`).
+    keep one bare `module` declaration, first in the file; inside a library, start its path with the library's name (`module geo::shapes`); outside the compiler's own, start it with another name than theirs.
     """
 
 [R065]
@@ -1783,12 +1784,11 @@ group = "import"
 
     remove the include from the header and have the header declare what it needs itself. to use
     Kairo declarations from C++, compile the C++ with `kcc` and `#include` the `.k` file from a C++
-    source file, or include the C++ headers that `kairo --emit-headers <dir>` writes. a Kairo file
-    is imported from Kairo with `import`, never with `ffi import`.
+    source file. a Kairo file is imported from Kairo with `import`, never with `ffi import`.
     """
 
     [R070.N]
-    explain = "Says what to do instead: a header declares what it needs; C++ reaches Kairo declarations through kcc's `#include \"file.k\"` or the headers `--emit-headers` writes; Kairo reaches a Kairo file with `import`."
+    explain = "Says what to do instead: a header declares what it needs; C++ reaches Kairo declarations through kcc's `#include \"file.k\"` in a C++ source file; Kairo reaches a Kairo file with `import`."
 
 [R071]
 brief = "a visibility keyword cannot be written on an out-of-line definition"

@@ -1,6 +1,6 @@
-// A generic body's f-string hole on a const value whose repr() or op as to
-// string takes a mutable self is an error at the instance, as the concrete
-// hole is SC063E: the record's own repr, an extension's repr, and an op as.
+// A generic body's f-string hole on a value whose repr() or op as to string
+// takes a mutable self is an error at the instance, as the concrete hole is
+// SC162E: the record's own repr, an extension's repr, and an op as.
 // The address form is never the fallback.
 
 import std::io::println
@@ -44,5 +44,6 @@ fn main() -> i32 {
 // RUN: rm -rf %t.d
 // RUN: { %kairo %s -o %t.exe --cache-dir %t.d 2>&1 || true; } | %FileCheck %s
 // CHECK-NOT: CL001E
-// CHECK-COUNT-3: error [SC063E]: no matching overload for call to '{{(repr|op as)}}'
+// CHECK-COUNT-2: error [SC162E]: '{{.*}}Repr' does not conform to 'Repr': no member 'repr' with the requirement's signature
+// CHECK: error [SC162E]: 'MutConv' does not conform to 'ToString': no member 'op as' with the requirement's signature
 // CHECK-NOT: CL001E

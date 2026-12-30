@@ -4,7 +4,7 @@
 import std::io::println
 
 class Shown {
-    fn repr(const self) -> string {
+    pub fn repr(const self) -> string {
         return "R!"
     }
 }

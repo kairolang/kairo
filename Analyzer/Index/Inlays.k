@@ -36,6 +36,7 @@ import AST::DeclFacts::{
     decl_name_tok,
     decl_requires_clause,
 }
+import AST::ExprFacts::object_arg
 import AST::Node::Base::{
     Decl,
     Expr,
@@ -170,9 +171,9 @@ extend IndexWalker {
             return
         }
 
-        // The receiver is not an argument the caller writes in the list.
+        // A receiver is an argument the caller writes only in `Type::m(obj, ...)`.
         var skip: usize = 0
-        if (f->params.size() > 0) && f->params[0]->is_self {
+        if (f->params.size() > 0) && f->params[0]->is_self && (object_arg(c, f) == &null) {
             skip = 1
         }
 
@@ -188,7 +189,7 @@ extend IndexWalker {
             }
 
             var *p = f->params[pi]
-            if p->unname || p->is_pack || (!p->name.range.start.is_valid()) {
+            if p->is_self || p->unname || p->is_pack || (!p->name.range.start.is_valid()) {
                 continue
             }
 

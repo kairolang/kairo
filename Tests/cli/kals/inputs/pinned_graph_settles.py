@@ -46,7 +46,8 @@ def project(root, listed):
 def snapshot(c):
     s = c.request("$/kals/snapshot", {"textDocument": {"uri": c.uri("main.k")}}) or {"deps": [], "files": []}
     pins = sum(p.endswith("module.k") for p in s["deps"])
-    rows = sum(f["path"].startswith(c.root) for f in s["files"])
+    # normcase: kals writes "/" in a path on every host
+    rows = sum(os.path.normcase(f["path"]).startswith(os.path.normcase(c.root)) for f in s["files"])
     return len(s["deps"]), len(s["deps"]) - pins, rows
 
 

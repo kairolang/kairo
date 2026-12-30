@@ -195,8 +195,8 @@ import Sema::Foreign::MacroConst::Suggest::suggest_macro_use
 import Sema::Lower::Tuple::TupleAssignDesugar
 import Sema::Resolve::ImportResolution::{
     qualified_head,
-    report_anchored_pin,
     report_not_visible,
+    report_pinned_place,
 }
 import Sema::Resolve::MemberLookup::{
     MemberLookup,
@@ -887,6 +887,8 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
         self._bind_lang(root, WellKnownType::HashMap)
         self._bind_lang(root, WellKnownType::Hash)
         self._bind_lang(root, WellKnownType::Copyable)
+        self._bind_lang(root, WellKnownType::Repr)
+        self._bind_lang(root, WellKnownType::ToString)
         self._bind_lang(root, WellKnownType::String)
 
         self._bind_lang(root, WellKnownType::Range)
@@ -894,6 +896,8 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
         self._bind_lang(root, WellKnownType::RangeTo)
         self._bind_lang(root, WellKnownType::Step)
         self._bind_lang(root, WellKnownType::Ordering)
+        self._bind_lang(root, WellKnownType::MemoryOrder)
+        self._bind_lang(root, WellKnownType::Atomic)
         self._bind_lang(root, WellKnownType::Future)
         self._bind_lang(root, WellKnownType::Yield)
         self._bind_lang(root, WellKnownType::Null)
@@ -1144,6 +1148,8 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
         if cd == &null {
             return
         }
+
+        cd->cxx_structural = true
 
         for var i: usize = 0; i < cd->methods.size(); ++i {
             var *m = cd->methods[i]
@@ -2112,10 +2118,10 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
         for var i: usize = 0; i < gps.size(); ++i {
             if !is_null_addr(gps[i]) {
                 if i > 0 {
-                    list.push_str(", ")
+                    list.push_string(", ")
                 }
 
-                list.push_str(unwrap!(oc)->get_spelling(gps[i]->name))
+                list.push_string(unwrap!(oc)->get_spelling(gps[i]->name))
             }
         }
 
@@ -2217,10 +2223,10 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
 
             if !declared {
                 if missing != "" {
-                    missing.push_str(", ")
+                    missing.push_string(", ")
                 }
 
-                missing.push_str(pn)
+                missing.push_string(pn)
             }
         }
 
@@ -4627,7 +4633,7 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
             return
         }
 
-        report_anchored_pin(self.sc, q, head->range)
+        report_pinned_place(self.sc, q, head->range)
         head->resolved_decl = q.decl
         var u = QualifiedUse{}
         u.origin = q.origin

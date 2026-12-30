@@ -278,11 +278,13 @@ extend MoveCheck {
     /// a type not known statically for a typed one. A C++ exception arm
     /// catches what C++ code throws, at points the walk does not see, so
     /// the entry joins the state before the body and after it, as it does
-    /// when no point was recorded.
+    /// when no point was recorded. What `walked`, the body and the arms before
+    /// this one, reported stays reported.
     prot fn _arm_entry_of(self,
                           const before: MoveState,
                           const after:  MoveState,
                           const met:    TryFrame,
+                          const walked: MoveState,
                           has_cxx:      bool,
                           arm:          usize) -> MoveState {
         var entry = before.copy()
@@ -300,6 +302,16 @@ extend MoveCheck {
 
             if any || ty == &null || pset_has(&tys, ty) {
                 entry = move_join(entry, met.panics[i])
+            }
+        }
+
+        // One move is one error: an arm that reads what an earlier arm has
+        // reported stays quiet. Only for what is already moved here, so an
+        // arm's own move is still its own error.
+        for var i: usize = 0; i < walked.reported.size(); ++i {
+            var *d = walked.reported[i]
+            if entry.holds_move(d) && !entry.was_reported(d) {
+                entry.reported.push(d)
             }
         }
 

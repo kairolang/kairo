@@ -56,11 +56,11 @@ import package_release as pkg  # noqa: E402
 import build_component_ld as bcl  # noqa: E402
 
 HOST = "x86_64-linux-musl"
-TOOLS = ["kairo", "kcc", "kld", "kfmt", "ksys", "kals"]
+TOOLS = ["kairo", "kcc", "kld", "kfmt", "ksys", "kals", "ktextract"]
 BEGIN = "<!-- dist:checksums:begin -->"
 END = "<!-- dist:checksums:end -->"
 # Fork commit of the LLVM the previous release's archives (and their llvm-symbolizer) came from.
-PREV_LLVM_PIN = "f71528dff6e1"
+PREV_LLVM_PIN = "e64a70a85b5a"
 BUILD_PEAK = 8 << 30        # the largest build process
 GiB = 1 << 30
 LANES_CAP = 3
@@ -223,7 +223,7 @@ def checksum_table(ver: str, targets: list[str], sums: dict[str, str], out: Path
 
 
 def fill_notes(text: str, table: str) -> str:
-    """Puts table between the markers; adds the markers once (before "## What's Changed", else the
+    """Puts table between the markers; adds the markers once (before "## Features", else the
     first "## " heading, else at the end) when the notes have none. Running it again changes nothing."""
     block = f"{BEGIN}\n{table}\n{END}"
     if (BEGIN in text) != (END in text):
@@ -231,7 +231,7 @@ def fill_notes(text: str, table: str) -> str:
     if BEGIN in text:
         return re.sub(re.escape(BEGIN) + ".*?" + re.escape(END), lambda m: block, text, count=1, flags=re.S)
     section = f"## Downloads and checksums\n\n{block}\n\n"
-    m = re.search(r"^## What's Changed$", text, re.M) or re.search(r"^## ", text, re.M)
+    m = re.search(r"^## Features$", text, re.M) or re.search(r"^## ", text, re.M)
     return text[:m.start()] + section + text[m.start():] if m else text.rstrip("\n") + "\n\n" + section
 
 
@@ -245,7 +245,7 @@ def write_notes(ver: str, targets: list[str], out: Path) -> None:
         if src.is_file():
             shutil.copyfile(src, notes)
         else:       # a rehearsal of a version with no notes yet
-            notes.write_text("## What's Changed\n")
+            notes.write_text("## Features\n")
     sums = read_sums(out / "SHA256SUMS")
     table = checksum_table(ver, targets, sums, out)
     new = fill_notes(notes.read_text(), table)
@@ -641,10 +641,10 @@ def smoke(ctx: dict) -> None:
 # --- self-check ------------------------------------------------------------------------
 
 def self_check() -> int:
-    notes = "## What's Changed\n\n- one\n\n## Breaking changes\n\n- two\n"
+    notes = "Intro.\n\n## Features\n\n- one\n\n## Breaking Changes and Notices\n\n- two\n"
     table = "| a | b |\n| --- | --- |\n| 1 | 2 |"
     once = fill_notes(notes, table)
-    assert once.index(BEGIN) < once.index("## What's Changed") and table in once, once
+    assert once.index(BEGIN) < once.index("## Features") and table in once, once
     assert fill_notes(once, table) == once, "a second fill changed the notes"
     t2 = table.replace("2", "3")
     twice = fill_notes(once, t2)

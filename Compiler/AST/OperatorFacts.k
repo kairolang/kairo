@@ -41,6 +41,7 @@ import AST::DeclFacts::{
 import AST::LangItems::{
     LangAttrs,
     LangMembers,
+    WellKnownType,
 }
 import AST::Node::Base::Type
 import AST::Node::CanonicalNodes::{
@@ -54,7 +55,10 @@ import AST::Node::Casting::{
     dyn_cast_if_present,
     isa,
 }
-import AST::Node::Declarations::FunctionDecl
+import AST::Node::Declarations::{
+    FunctionDecl,
+    InterfaceDecl,
+}
 import AST::Node::Types::{
     CXXLValueRefType,
     PointerType,
@@ -751,7 +755,7 @@ pub class OperatorFacts {
     /// ctx_of's walk, restated here because the AST layer cannot import
     /// Sema: the function's own scope chain first, then its semantic and
     /// lexical parents for a decl whose own chain is not linked.
-    priv static fn _ctx(f: *FunctionDecl?) -> *ASTContext? {
+    priv static fn _tu(f: *FunctionDecl?) -> *TranslationUnit? {
         if f == &null {
             return &null
         }
@@ -766,6 +770,11 @@ pub class OperatorFacts {
             tu = tu_of(f->lexical_dc)
         }
 
+        return tu
+    }
+
+    priv static fn _ctx(f: *FunctionDecl?) -> *ASTContext? {
+        var *tu? = OperatorFacts::_tu(f)
         if tu == &null {
             return &null
         }
@@ -1337,13 +1346,30 @@ pub class OperatorFacts {
         return f->has_attribute_named(k)
     }
 
-    /// What `f` is to an f-string hole on its record: 1 for `fn repr(self)`,
-    /// 2 for `fn op as(self)`, else 0. Both take nothing after `self`; only
-    /// one whose result is `string` formats, which the caller checks.
-    /// LiteralTyping ranks a concrete hole's candidates by it and
-    /// InterfaceEmitter picks the extension members a generic hole's
-    /// instance may call, so the two never disagree on what counts.
-    pub static fn fmt_conv(f: *FunctionDecl?) -> u8 {
+    /// The name of the function the builtin interface `Repr` declares, or ""
+    /// where the build has no such interface.
+    pub static fn repr_name(tu: *TranslationUnit?) -> string {
+        if tu == &null || is_null_addr(unwrap!(tu)->global_scope) {
+            return ""
+        }
+
+        var *id? = dyn_cast_if_present<InterfaceDecl>(
+            unwrap!(tu)->global_scope->well_known()->get(WellKnownType::Repr),
+        )
+
+        if id == &null || id->methods.size() == 0 {
+            return ""
+        }
+
+        return decl_name(id->methods[0])
+    }
+
+    /// Which row of a generic body's f-string hole the extension member `f`
+    /// fills (LowerTargets::fmt_conv_trait): 1 for `Repr`'s function, whose
+    /// name is `repr` (repr_name), 2 for `op as`, else 0. Both take nothing
+    /// after `self`; the row is keyed by the result type, so only one that
+    /// gives `string` formats.
+    pub static fn fmt_conv(f: *FunctionDecl?, const repr: string) -> u8 {
         if f == &null || !f->is_method() || OperatorFacts::arity(unwrap!(f)) != 0 {
             return 0
         }
@@ -1352,7 +1378,25 @@ pub class OperatorFacts {
             return if (OperatorFacts::single_kind(f) == TokenKind::KwAs) => (2) else => 0
         }
 
-        return if (decl_name(f) == LangMembers::repr()) => (1) else => 0
+        return if (repr != "" && decl_name(f) == repr) => (1) else => 0
+    }
+
+    /// `f` is a builtin container's LangMembers::elements_text. A program may
+    /// declare the name: only the library's own file makes it the hook, for
+    /// Sema (FormatRule::prints_elements) and for codegen
+    /// (LowerTargets::fmt_elements) alike.
+    pub static fn is_elements_text(f: *FunctionDecl?) -> bool {
+        if f == &null
+            || !f->is_method()
+            || f->is_operator
+            || decl_name(f) != LangMembers::elements_text() {
+            return false
+        }
+
+        var *tu? = OperatorFacts::_tu(f)
+        return tu != &null
+            && !is_null_addr(tu->global_scope)
+            && tu->global_scope->is_builtin_fid(tu->fid)
     }
 
     /// Parameters after `self`.
@@ -1380,6 +1424,14 @@ pub class OperatorFacts {
         return r->base
     }
 
+    /// `v op= w` on lane vectors, op the binary operator `base`, is written
+    /// through a name bound to `v` (EmitIR::_lane_assign): a mask holds its
+    /// lanes in a record, and a shift masks its count. Any other is the
+    /// backend's own operator on the vector.
+    pub static fn lane_update_binds(mask: bool, base: TokenKind) -> bool {
+        return mask || base == TokenKind::OpLessLess || base == TokenKind::OpGreaterGreater
+    }
+
     /// The compound assignment built from a binary operator, or TkUnknown.
     pub static fn compound_of(k: TokenKind) -> TokenKind {
         var *r? = operator_row(k)
@@ -1390,8 +1442,26 @@ pub class OperatorFacts {
         return r->compound
     }
 
+    /// `a <k> b` answered by `f`, the compound assignment of `k`: a copy of
+    /// `a` is written and yielded. TkUnknown is guarded first: `compound_of`
+    /// gives it for `^^`, and `op_kind` for the pow lang item, which has no
+    /// `op_token`.
+    pub static fn derives_from_compound(k: TokenKind, f: *FunctionDecl?) -> bool {
+        var ck = OperatorFacts::compound_of(k)
+        return ck != TokenKind::TkUnknown && OperatorFacts::op_kind(f) == ck
+    }
+
     pub static fn is_compound(k: TokenKind) -> bool {
         return OperatorFacts::compound_base(k) != TokenKind::TkUnknown
+    }
+
+    /// `f` writes its operand by what it is (`op +=`, `op ++`), so declaring
+    /// it `const self` leaves it nothing to do.
+    pub static fn writes_operand(f: *FunctionDecl?) -> bool {
+        var k = OperatorFacts::op_kind(f)
+        return OperatorFacts::is_compound(k)
+            || k == TokenKind::OpPlusPlus
+            || k == TokenKind::OpMinusMinus
     }
 
     /// The `i`th operator a comparison `k` the type does not declare is

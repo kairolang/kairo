@@ -44,7 +44,7 @@ pub fn get(name: OsStr) -> OsString? {
                     return os_string_from_wide(buf_h[0..(r as usize)])
                 }
                 buf_cap = (r as usize) + 1
-                buf_h = [u16]::with_len(buf_cap)
+                buf_h = [u16]::with_size(buf_cap)
                 buf_p = unsafe &buf_h[0]
             } else {
                 return get_cold_windows()
@@ -65,7 +65,7 @@ pub fn get(name: OsStr) -> OsString? {
                 return os_string_from_ucs2(buf_h[0..size])
             } else if r == os_uefi_proto::EFI_BUFFER_TOO_SMALL {
                 buf_cap = size
-                buf_h = [u8]::with_len(buf_cap)
+                buf_h = [u8]::with_size(buf_cap)
                 buf_p = unsafe &buf_h[0]
             } else {
                 return get_cold_uefi(r)

@@ -65,16 +65,19 @@ ffi "c++" import "llvm/ADT/SmallVector.h"
 
 import AST::ASTSupport::FrozenList
 import AST::Context::ASTContext::ASTContext
+import AST::Context::InstantiationRegistry::ConformanceRow
 import AST::DeclFacts::{
     decl_extension_of,
     decl_generic_params,
     decl_implements,
     decl_is_ctor,
+    decl_is_generic,
     decl_is_imported,
 }
 import AST::ExprFacts::{
     CalleeOpt,
     callee_decl,
+    object_arg,
 }
 import AST::Kind::TypeKind::TypeKind
 import AST::LangItems::WellKnownType
@@ -123,6 +126,7 @@ import AST::Node::Types::{
     CXXRValueRefType,
     FunctionPointerType,
     NullableType,
+    OpaqueFFIType,
     PointerType,
 }
 import AST::OperatorFacts::OperatorFacts
@@ -753,19 +757,15 @@ pub fn panic_call_receiver(tu: *TypeUtil,
         }
     }
 
-    // `I::m(x)` / `Box::m(b)`: `self` is the first argument.
-    if f != &null
-        && f->params.size() > 0
-        && !is_null_addr(f->params[0])
-        && f->params[0]->is_self
-        && c->args.size() > 0 {
-        var *a = c->args[0]
-        if !is_null_addr(a) {
-            return panic_recv_value(tu, a->type_)
-        }
+    var *obj? = object_arg(c, f)
+    // shortcut: a construction answers its first argument, which is not its
+    // object. Null is right, once a generic constructor's by-value parameter
+    // is handed over as a function's is (MoveCheck::_pass_dest)
+    if f != &null && c->ctor_decl != &null && c->args.size() > 0 {
+        obj = c->args[0]
     }
 
-    return &null
+    return if (obj != &null) => (panic_recv_value(tu, obj->type_)) else => &null
 }
 
 /// The record `r` is, or derives, whose pattern is `owner`, read through
@@ -1183,7 +1183,7 @@ pub fn override_param_same(tu: *TypeUtil,
     return a != &null && b != &null && tu->cxx_same(a, b, true)
 }
 
-/// The virtual and `override` methods of `bc`, filed by name.
+/// The `virtual`, `override` and `final` methods of `bc`, filed by name.
 priv fn virtual_names_of(tu: *TypeUtil, bc: *Declarations::ClassDecl) -> *MethodNames {
     var *names = &tu->sc->virtual_names
     var n      = bc->methods.size()
@@ -1196,7 +1196,8 @@ priv fn virtual_names_of(tu: *TypeUtil, bc: *Declarations::ClassDecl) -> *Method
         var *b = bc->methods[i - 1]
         if is_null_addr(b)
             || b->abi != Declarations::AbiKind::Virtual
-                && b->abi != Declarations::AbiKind::Override {
+                && b->abi != Declarations::AbiKind::Override
+                && !b->is_final() {
             continue
         }
 
@@ -1273,7 +1274,8 @@ priv fn same_method_shape(tu:       *TypeUtil,
         }
 
         var *yt? = unwrap!(y->type_)->canonical
-        if generic && panic_dep(yt) {
+        // a type nested in the base is the instance's: `Sink<f64>::Row`
+        if generic && (panic_dep(yt) || unwrap!(yt)->in_generic_owner()) {
             var *ys? = sub->substitute(yt)
             if ys != &null {
                 yt = ys
@@ -1288,17 +1290,77 @@ priv fn same_method_shape(tu:       *TypeUtil,
     return true
 }
 
+/// The record whose methods and bases `bt`, a base as a class derives it,
+/// has: the specialization that serves the instance, Kairo's or C++'s, else
+/// the primary template. Clang completes a closed C++ instance, where
+/// `typename Id<T>::type` is a type and a nested `Mode` is this instance's
+/// own; its types are Kairo's spelling of the arguments (TypeImport), and
+/// where two arguments are one C++ type, TypeUtil::cxx_same reads them as one.
+/// `known` is false when another record may serve `bt` than the one
+/// answered: its arguments are still open, or clang could not complete it.
+priv fn base_body(tu: *TypeUtil, bt: *Type, known: *bool) -> *Decl? {
+    var *d? = tu->record_decl(bt)
+    if bt->is_dependent() || bt->is_instantiation_dependent() {
+        *known = !specialized(tu, bt)
+    } else {
+        *known = !MemberLookup::filled_by_clang(d) || MemberLookup::ensure_filled(tu->sc, d)
+    }
+
+    return NameLookup::representative(tu->sc->record_body(bt))
+}
+
+/// Some instance of the generic record `bt` names may have a body other
+/// than its primary's. The registry holds no C++ specialization over a value
+/// or a template argument, which imports as an opaque type.
+priv fn specialized(tu: *TypeUtil, bt: *Type) -> bool {
+    var *p? = NameLookup::representative(tu->pattern_of(tu->record_decl(bt)))
+    var specs: [*Decl]
+    if !is_null_addr(tu->sc->instances) {
+        tu->sc->instances->specs_of(p, &specs)
+    }
+
+    if specs.size() > 0 {
+        return true
+    }
+
+    if !decl_is_imported(p) {
+        return false
+    }
+
+    var gps = decl_generic_params(p)
+    for var i: usize = 0; i < gps.size(); ++i {
+        if gps[i]->is_const_param {
+            return true
+        }
+    }
+
+    var args = tu->record_args(bt)
+    for var i: usize = 0; i < args.size(); ++i {
+        if isa_and_present<OpaqueFFIType>(canon_unqual(args[i])) {
+            return true
+        }
+    }
+
+    return false
+}
+
 /// `loose`: name and arity only, the parameter types unread: the base
 /// method an `override` was meant for when no parameter list matches (SI8).
 /// `out_open` is set when some base's methods cannot be read here (a type
 /// parameter, an unresolved or imported base): a null result then does not
-/// prove that no base declares the method.
-pub fn overridden_at(tu:       *TypeUtil,
-                     cd:       *Declarations::ClassDecl,
-                     m:        *Declarations::FunctionDecl,
-                     out_base: *(*Type?),
-                     loose:    bool,
-                     out_open: *bool) -> *Declarations::FunctionDecl? {
+/// prove that no base declares the method. `finals`: the nearest `final`
+/// method that has a slot to lock instead; one that is not virtual itself
+/// and has no virtual above it has none, and `m` overrides another base's.
+/// `known_only`, which `finals` implies, is for a caller that refuses `m`:
+/// a base another specialization may serve (base_body) is passed over.
+pub fn overridden_at(tu:         *TypeUtil,
+                     cd:         *Declarations::ClassDecl,
+                     m:          *Declarations::FunctionDecl,
+                     out_base:   *(*Type?),
+                     loose:      bool,
+                     out_open:   *bool,
+                     finals:     bool = false,
+                     known_only: bool = false) -> *Declarations::FunctionDecl? {
     *out_open = false
     // A constructor not written `override` or `virtual` replaces nothing.
     if m->abi != Declarations::AbiKind::Override
@@ -1311,6 +1373,9 @@ pub fn overridden_at(tu:       *TypeUtil,
     var seen = llvm::DenseSet<u64>()
     var todo = llvm::SmallVector<*Type, 2>()
     var sub  = Substitution(tu->sc)
+    // Instances walked. A base cycle whose arguments grow (SC002E) has no
+    // last one, so past a limit an instance is not read, nor its bases.
+    var instances: usize = 0
     for var i: usize = 0; i < cd->derives_list.size(); ++i {
         var *e = cd->derives_list.get(i)
         if is_null_addr(e) || is_null_addr(e->base) || e->base->canonical == &null {
@@ -1339,12 +1404,21 @@ pub fn overridden_at(tu:       *TypeUtil,
             continue
         }
 
-        var *d? = NameLookup::representative(tu->pattern_of(bd0))
-        if decl_is_imported(d) {
+        var known = true
+        var *d?   = base_body(tu, bt, &known)
+        if decl_is_imported(d) || !known {
             *out_open = true
         }
 
-        if !seen.insert(unwrap!(d) as usize as u64).second {
+        if !known && (finals || known_only) {
+            continue
+        }
+
+        // Each instance is a base of its own: `Sink<i32>` and `Sink<string>`
+        // declare two methods.
+        var generic = decl_is_generic(bd0)
+        var key     = if (generic) => (bt as usize) else => unwrap!(d) as usize
+        if !seen.insert(key as u64).second {
             continue
         }
 
@@ -1353,8 +1427,13 @@ pub fn overridden_at(tu:       *TypeUtil,
             continue
         }
 
-        var generic = decl_generic_params(d).size() > 0
         if generic {
+            instances += 1
+            if instances > 64 {
+                *out_open = true
+                continue
+            }
+
             sub.bindings = []
             sub.packs    = []
             sub.bind_from_record(bt)
@@ -1381,13 +1460,21 @@ pub fn overridden_at(tu:       *TypeUtil,
                 i += 1
             }
 
-            if is_null_addr(b)
-                || b->abi != Declarations::AbiKind::Virtual
-                    && b->abi != Declarations::AbiKind::Override {
+            if is_null_addr(b) {
+                continue
+            }
+
+            var slot = b->abi == Declarations::AbiKind::Virtual
+                || b->abi == Declarations::AbiKind::Override
+            if finals && !b->is_final() || !finals && !slot {
                 continue
             }
 
             if !same_method_shape(tu, m, b, nm, &sub, generic, loose) {
+                continue
+            }
+
+            if !slot && panic_overridden(tu, unwrap!(bc), b) == &null {
                 continue
             }
 
@@ -1420,8 +1507,8 @@ pub fn overridden_at(tu:       *TypeUtil,
 /// panic_overridden, and the base record it was found in, `out_base`, as
 /// `cd` derives it (`B<i32>` for `class D derives B<i32>`): a generic
 /// base's method is read through it (its parameters, its panic set).
-/// A generic base is walked as its pattern (an instance shell holds no
-/// methods), each hop's bases read through the hop's arguments.
+/// A generic base is walked as the body that serves it (base_body), each
+/// hop's bases read through the hop's arguments.
 pub fn panic_overridden_at(tu:       *TypeUtil,
                            cd:       *Declarations::ClassDecl,
                            m:        *Declarations::FunctionDecl,
@@ -1461,6 +1548,118 @@ pub fn panic_overridden_by(tu:     *TypeUtil,
     }
 
     return panic_overridden_at(tu, unwrap!(cd), f, out_bt)
+}
+
+/// The interface requirement `f` implements, from the conformance rows
+/// ConformanceChecking recorded: those declared by `f`'s owner (`class
+/// X impl I`, `extend X impl I` holding it) and, for a record's own
+/// method, by its extensions (`extend X impl I` met by X's member).
+/// Null for a method that implements none. The first row wins; one
+/// method meeting two requirements with different sets is not reconciled.
+pub fn panic_requirement_of(ml:      *MemberLookup,
+                            f:       *Declarations::FunctionDecl,
+                            out_row: *(*ConformanceRow?)) -> *Declarations::FunctionDecl? {
+    if is_null_addr(ml->sc->instances) {
+        return &null
+    }
+
+    var *dc? = f->semantic_dc
+    if dc == &null || dc->owner_decl() == &null {
+        return &null
+    }
+
+    var *owner?         = NameLookup::representative(dc->owner_decl())
+    var by:     [*Decl]
+    if isa_and_present<Declarations::ExtensionDecl>(owner) {
+        by.push(unwrap!(owner))
+    } else if isa_and_present<Declarations::ClassDecl>(owner)
+        || isa_and_present<Declarations::StructDecl>(owner) {
+        by.push(unwrap!(owner))
+        var unsafe *exts = ml->extensions_of_decl(owner)
+        if exts != &null {
+            for var i: usize = 0;
+            i < exts->size();
+            ++i {
+                by.push(unsafe ((*exts)[i] as *Decl))
+            }
+        }
+    } else {
+        return &null
+    }
+
+    var *me?                    = NameLookup::representative(f)
+    var rows: [*ConformanceRow]
+    for var i: usize = 0; i < by.size(); ++i {
+        ml->sc->instances->declared_rows(by[i], &rows)
+    }
+
+    for var r: usize = 0; r < rows.size(); ++r {
+        var *row = rows[r]
+        if is_null_addr(row) {
+            continue
+        }
+
+        for var i: usize = 0; i < row->witnesses.size() && i < row->reqs.size(); ++i {
+            var *w? = row->witnesses[i]
+            if w == &null || NameLookup::representative(w) != me {
+                continue
+            }
+
+            var *q? = dyn_cast<Declarations::FunctionDecl>(row->reqs[i])
+            if q != &null && row->reqs[i] != me {
+                *out_row = row
+                return q
+            }
+        }
+    }
+
+    return &null
+}
+
+/// The function whose panic result a call of `f` returns, or null when the
+/// call returns its plain value. The base method `f` overrides, when a call of
+/// that one can panic: C++ wants one return type through the vtable; `out_bt`
+/// is the base it is read through. Else the requirement `f` meets, when a
+/// call of that one can: the witness names its type; `out_row` is the
+/// conformance. Else `f`, when its own set is not empty.
+pub fn panic_result_source(tu:      *TypeUtil,
+                           ml:      *MemberLookup,
+                           f:       *Declarations::FunctionDecl?,
+                           out_bt:  *(*Type?),
+                           out_row: *(*ConformanceRow?)) -> *Declarations::FunctionDecl? {
+    *out_bt  = &null
+    *out_row = &null
+
+    // A generator's call returns its handle, whatever its set: the error
+    // reaches the loop at a step. A `: type` body has no set to close.
+    if f == &null
+        || f->is_poisoned()
+        || f->is_noreturn
+        || panic_in_duck(unwrap!(f))
+        || panic_generator(tu, f) {
+        return &null
+    }
+
+    var at:    *Type?           = null
+    var via:   *ConformanceRow? = null
+    var *base?                  = panic_overridden_by(tu, unwrap!(f), out_bt)
+    if base != &null && panic_result_source(tu, ml, base, &at, &via) != &null {
+        return base
+    }
+
+    *out_bt = &null
+    var *req? = panic_requirement_of(ml, unwrap!(f), out_row)
+    if req != &null && panic_result_source(tu, ml, req, &at, &via) != &null {
+        return req
+    }
+
+    *out_row = &null
+    if f->panic_result != &null {
+        return f
+    }
+
+    var set: [*Type]
+    return if (panic_set_of_fn(tu, f, &set) == PanicKnown::Set) => (f) else => &null
 }
 
 /// The requirement of an interface that generator method `f` meets under an

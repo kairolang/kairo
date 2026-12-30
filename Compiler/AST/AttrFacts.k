@@ -82,6 +82,64 @@ pub fn attr_max_align() -> u64 {
 }
 
 pub class AttrFacts {
+    /// `e`, the `@unwind` or `@no_unwind` spelled `nm`, says that nothing
+    /// unwinds: `@no_unwind` or `@unwind(never)`.
+    pub static fn says_never_unwinds(e: *AnnotationEntry, const nm: string) -> bool {
+        if nm == LangAttrs::no_unwind() {
+            return true
+        }
+
+        if nm != LangAttrs::unwind() || e->args.size() != 1 {
+            return false
+        }
+
+        var *id? = dyn_cast_if_present<NamedIdentExpr>(e->args[0])
+        return id != &null && id->ctx->get_spelling(id->name) == LangAttrs::unwind_never()
+    }
+
+    /// The first of `d`'s unwind attributes that says nothing unwinds
+    /// (`never`), or else that says it may (a plain `@unwind`).
+    pub static fn find_unwind(d:     *Decl?,
+                              never: bool,
+                              local: *ImmediateTable? = null) -> *AnnotationEntry? {
+        var *off? = AttrFacts::find(d, LangAttrs::no_unwind(), local)
+        if never && off != &null {
+            return off
+        }
+
+        var *on? = AttrFacts::find(d, LangAttrs::unwind(), local)
+        if on == &null || d == &null {
+            return &null
+        }
+
+        // `@unwind @unwind(never)` on one declaration carries both.
+        for var i: usize = 0; i < d->annotations.size(); ++i {
+            var *e = d->annotations.get(i)
+            if e->kind == AnnotationKind::Attribute
+                && e->name == on->name
+                && AttrFacts::says_never_unwinds(e, LangAttrs::unwind()) == never {
+                return e
+            }
+        }
+
+        return &null
+    }
+
+    /// A written type carries the unwind attribute find_unwind looks for.
+    pub static fn type_has_unwind(t: *Type, never: bool, tbl: *ImmediateTable) -> bool {
+        var k = tbl->find_ident(LangAttrs::unwind())
+        for var i: usize = 0; k != u32::MAX && i < t->annotations.size(); ++i {
+            var *e = t->annotations.get(i)
+            if e->kind == AnnotationKind::Attribute
+                && e->name == k
+                && AttrFacts::says_never_unwinds(e, LangAttrs::unwind()) == never {
+                return true
+            }
+        }
+
+        return false
+    }
+
     /// S116E at `whole`, a `@set_file_target` that is not the first item of
     /// its file: the parser reports the ones it sees, AttributeCheck the rest.
     pub static fn report_file_target_misplaced(diag: *BufferedDiagSink, whole: SourceRange) {
@@ -96,9 +154,23 @@ pub class AttrFacts {
         b.emit()
     }
 
-    /// `d`'s attribute named `name`, or null. `local` is the table of
-    /// the file `d` is written in, for a decl no scope reaches (a local
-    /// variable has no semantic_dc): the caller knows the file it is in.
+    /// The table the words of `d` are in, its own file's. `local` is
+    /// the answer for a decl no scope reaches (a local variable has no
+    /// semantic_dc): the caller knows the file it is in.
+    pub static fn table_of(d: *Decl, local: *ImmediateTable?) -> *ImmediateTable? {
+        var *tu? = tu_of(d->semantic_dc)
+        if tu == &null {
+            tu = tu_of(d->lexical_dc)
+        }
+
+        if tu != &null && !is_null_addr(tu->ctx) && tu->ctx->get_imm_table() != &null {
+            return tu->ctx->get_imm_table()
+        }
+
+        return local
+    }
+
+    /// `d`'s attribute named `name`, or null. `local` as in table_of.
     pub static fn find(d:          *Decl?,
                        const name: string,
                        local:      *ImmediateTable? = null) -> *AnnotationEntry? {
@@ -106,16 +178,7 @@ pub class AttrFacts {
             return &null
         }
 
-        var *tbl? = local
-        var *tu?  = tu_of(d->semantic_dc)
-        if tu == &null {
-            tu = tu_of(d->lexical_dc)
-        }
-
-        if tu != &null && !is_null_addr(tu->ctx) && tu->ctx->get_imm_table() != &null {
-            tbl = tu->ctx->get_imm_table()
-        }
-
+        var *tbl? = AttrFacts::table_of(unwrap!(d), local)
         if tbl == &null {
             return &null
         }

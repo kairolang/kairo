@@ -14,6 +14,6 @@ fn main() -> i32 {
 }
 
 // --- lit wiring -----------------------------------------------------------
-// RUN: { %kairo %s -I %S/inputs/link_section_kinds --type-check-only 2>&1 || true; } | %FileCheck %s --implicit-check-not="error ["
+// RUN: { %kairo %s --target=x86_64-linux-musl -I %S/inputs/link_section_kinds --type-check-only 2>&1 || true; } | %FileCheck %s --implicit-check-not="error ["
 // CHECK-DAG: link_section_kinds_imports.k:6:1: error [SC144E]: section '.lib_fn' cannot hold both a function and a variable
 // CHECK-DAG: link_section_kinds_imports.k:9:1: error [SC144E]: section '.lib_generic' cannot hold both a function and a variable

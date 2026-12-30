@@ -11,7 +11,7 @@
 
 struct Rec {
     var n: i32
-    fn op as(self) -> string { return "r" }
+    fn op as(const self) -> string { return "r" }
 }
 
 fn ints() {

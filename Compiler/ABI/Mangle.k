@@ -157,7 +157,7 @@ priv class Sink {
     }
 
     pub fn put(self, const text: string) {
-        self.kept.push_str(text)
+        self.kept.push_string(text)
         self.total += text.size() as u64
         if self.bounded && self.total > MAX_BYTES {
             self.hash.update(self.kept)
@@ -171,7 +171,7 @@ priv class Sink {
         var d           = self.hash.finish()
         var out: string
         for var i: usize = 0; i < 16; ++i {
-            out.push_str(f"{d.bytes[i]:02x}")
+            out.push_string(f"{d.bytes[i]:02x}")
         }
 
         return out

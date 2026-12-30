@@ -30,7 +30,7 @@ struct Shown {
 }
 
 extend Shown {
-    fn repr(const self) -> string { return f"<shown {self.v}>" }
+    pub fn repr(const self) -> string { return f"<shown {self.v}>" }
 }
 
 struct HoldsShown {

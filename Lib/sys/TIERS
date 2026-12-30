@@ -21,7 +21,7 @@ lost fs freestanding: a bare machine has no file system
 lost tty freestanding: a bare machine has no console; handle's target hook is its only output
 lost net legacy: the BIOS has no network stack outside PXE's UNDI driver, which sys does not drive
 lost net freestanding: a bare machine has no network device sys knows
-lost watch wasi: WASI has no call that reports a change to a file or a directory, and the host changes the same directories, so nothing in the program can stand in for one
+lost watch wasi, wasip2: WASI has no call that reports a change to a file or a directory, and the host changes the same directories, so nothing in the program can stand in for one
 lost watch freestanding: a bare machine has no file system to watch
 lost net wasi: WASI preview 1 cannot create, bind or connect a socket, nor look up a name; target wasm32-wasip2, whose wasi:sockets can
 

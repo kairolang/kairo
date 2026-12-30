@@ -1,5 +1,5 @@
 ---
-applyTo: "Compiler/Spec/**,Docs/**,**/*.md,**/*.mdx,**/README*,CONTRIBUTING.md,BUILD.md"
+applyTo: "Compiler/Spec/**,Docs/**,**/*.md,**/*.mdx,**/README*,.github/CONTRIBUTING.md,BUILD.md"
 ---
 
 # Documentation and the specification

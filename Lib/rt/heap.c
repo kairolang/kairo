@@ -119,7 +119,7 @@ static unsigned char *mi_side_realloc(unsigned char *ptr, size_t old_size, size_
  * alignment, which the mapping's page start then gives), and the two words
  * just below the block hold its slot in the live list (below) and the
  * mapping's length with that offset / 16 in its low 12 bits, which a length
- * of whole 4096-byte pages leaves zero (the offset is at most 4096). The
+ * of whole 4096-byte pages leaves zero (the offset is at most 2048). The
  * length is the mapping's own, which may be up to twice what the block's
  * size needs: a block that takes a longer cached mapping keeps all of it,
  * so growing into it costs neither a system call nor a page fault. */
@@ -155,14 +155,26 @@ static size_t len_of(const unsigned char *ptr) { return hdr_word(ptr) & ~KAIRO_R
 
 /* The live list: every mapped block handed out and not freed, so a heap
  * walk (kairo_rt_heap_visit_mapped) reads them beside mimalloc's blocks.
+ * Only a program that includes Compiler/Native/Shims.hh, where the walk is,
+ * keeps it: that header defines kairo_rt_heap_listed. Elsewhere
+ * every block's slot is LIVE_NONE and nothing is locked, so a block freed or
+ * grown by another image of the runtime (a loaded library) carries no index
+ * that could be read against this image's list.
  * A dense array in a mapping of its own (never a block of the heap it
  * lists), each block's slot in the word at ptr - 16, so adding, removing
  * (the last entry moves into the hole) and moving a block are O(1). One
  * spin lock guards it, held across a mremap that moves or shrinks a listed
  * block, so a walk never reads a mapping that is gone or a stale length.
  * A block the list had no room for (its own mmap failed) gets slot
- * LIVE_NONE and is still a correct block, only not walked. */
+ * LIVE_NONE and is still a correct block, only not walked. The word stored is
+ * the slot xor the block's address and SLOT_KEY, so the header of another
+ * block, copied or made of constants, does not read as this block's: is_mapped
+ * knows a mapped block by it. */
 #define LIVE_NONE SIZE_MAX
+#define SLOT_KEY ((size_t)0x96afb7ae1db14f2fu)
+/* Hidden: each image says for itself whether it walks its heap. */
+extern const char kairo_rt_heap_listed __attribute__((weak, visibility("hidden")));
+#define LISTED (&kairo_rt_heap_listed != NULL)
 static unsigned char **live_blocks;
 static size_t          live_n, live_cap;
 static _Bool           live_busy;
@@ -170,6 +182,7 @@ static _Bool           live_busy;
 /* The lock is held across a mremap and a whole debug scan: a waiter yields
  * its core after a few hundred spins instead of burning it. */
 static void live_lock(void) {
+    if (!LISTED) { return; }
     while (__atomic_test_and_set(&live_busy, __ATOMIC_ACQUIRE)) {
         for (unsigned spins = 0; __atomic_load_n(&live_busy, __ATOMIC_RELAXED); ++spins) {
             if (spins >= 256) {
@@ -187,11 +200,15 @@ static void live_lock(void) {
 }
 static void live_unlock(void) { __atomic_clear(&live_busy, __ATOMIC_RELEASE); }
 
-static void slot_set(unsigned char *ptr, size_t i) { memcpy(ptr - 16, &i, sizeof i); }
+static size_t slot_key(const unsigned char *ptr) { return SLOT_KEY ^ (size_t)(uintptr_t)ptr; }
+static void slot_set(unsigned char *ptr, size_t i) {
+    i ^= slot_key(ptr);
+    memcpy(ptr - 16, &i, sizeof i);
+}
 static size_t slot_of(const unsigned char *ptr) {
     size_t i;
     memcpy(&i, ptr - 16, sizeof i);
-    return i;
+    return i ^ slot_key(ptr);
 }
 
 /* Under the lock. */
@@ -211,6 +228,10 @@ static void live_fork_child(void) { __atomic_clear(&live_busy, __ATOMIC_RELAXED)
 
 static unsigned char *live_add(unsigned char *ptr) {
     static _Bool atfork_set;
+    if (!LISTED) {
+        slot_set(ptr, LIVE_NONE);
+        return ptr;
+    }
     live_lock();
     if (!atfork_set) {
         atfork_set = 1;
@@ -229,15 +250,32 @@ static unsigned char *live_add(unsigned char *ptr) {
 /* Under the lock. */
 static void live_remove(const unsigned char *ptr) {
     size_t i = slot_of(ptr);
-    if (i == LIVE_NONE) { return; }
+    if (!LISTED || i == LIVE_NONE) { return; }
     unsigned char *last = live_blocks[--live_n];
     live_blocks[i]      = last;
     slot_set(last, i);
 }
 
-/* A large-sized block is a mapping of ours unless mimalloc's page map holds
- * it (kept there by realloc, a fallback when mmap failed, or a C-heap block). */
-static int is_mapped(const unsigned char *ptr) { return KAIRO_RT_HEAP_MAPS && !mi_is_in_heap_region(ptr); }
+/* A large-sized block is a mapping of ours, or mimalloc's: one below the
+ * threshold, one realloc kept, one made when mmap failed, one aligned to
+ * KAIRO_RT_HEAP_LARGE_ALIGN, or the C heap's. A mapped block starts 16 to
+ * 2048 bytes into a page (hdr_len), so a block nearer to a page's start is
+ * not one, and nothing below it is read; further in, the two words below it
+ * are in the block's own page. A mapped block says so in its slot word, which
+ * also tells another image's mapping (a loaded library's) from that image's
+ * mimalloc block; the latter goes to mi_free, which returns it to its own
+ * heap. A program with the live list has indices in its slots instead, and
+ * takes every block that far into a page that its own page map does not hold
+ * for a mapping. */
+static int is_mapped(const unsigned char *ptr) {
+    return KAIRO_RT_HEAP_MAPS && ((uintptr_t)ptr & KAIRO_RT_HEAP_PAGE_BITS) >= KAIRO_RT_HEAP_HDR_MIN
+        && (LISTED ? !mi_is_in_heap_region(ptr) : slot_of(ptr) == LIVE_NONE);
+}
+
+/* A block aligned to KAIRO_RT_HEAP_LARGE_ALIGN would start on a page, where
+ * only a read of the page below could tell whose it is, and that page may not
+ * be readable: it is never mapped. */
+static int mappable(size_t align) { return KAIRO_RT_HEAP_MAPS && align < KAIRO_RT_HEAP_LARGE_ALIGN; }
 
 /* The cache: freed mappings, each with its length in its first word (the
  * mapping is free, so the word is ours), and that length again in
@@ -316,8 +354,8 @@ static unsigned char *cache_take(size_t len, size_t *have) {
  * out of mimalloc, and rises with every unmapped block. So a block too long
  * for the cache, once freed, keeps longer blocks and growing ones in
  * mimalloc without sending cacheable allocations there too. Neither has a
- * cap: mimalloc reuses a block of any size. The page map tells every free
- * which heap a block is in. */
+ * cap: mimalloc reuses a block of any size. is_mapped tells every free which
+ * of the two a block is. */
 static size_t fresh_min           = KAIRO_RT_HEAP_LARGE_MIN;
 static size_t fresh_min_cacheable = KAIRO_RT_HEAP_LARGE_MIN;
 
@@ -328,9 +366,9 @@ static void raise_threshold(size_t *threshold, size_t len) {
 /* A mapped block for `size` bytes: a cached mapping (not for a zeroed
  * block: a cached one holds old bytes), else a fresh one, which is zero.
  * Out of mappings (vm.max_map_count) is not out of memory: mimalloc's arenas
- * may still have room, and its page map tells the free. */
+ * may still have room, and is_mapped tells the free. */
 static unsigned char *map_block(size_t size, size_t align, int zeroed, int fresh_ok) {
-    if (!KAIRO_RT_HEAP_MAPS) { return mi_side_alloc(size, align, zeroed); }
+    if (!mappable(align)) { return mi_side_alloc(size, align, zeroed); }
     size_t hdr = hdr_len(align), len = map_len(size, hdr);
     if (len == 0) { return NULL; }
     if (!zeroed) {
@@ -420,10 +458,14 @@ unsigned char *kairo_rt_heap_realloc(unsigned char *ptr, size_t old_size, size_t
         size_t hdr = hdr_of(ptr), len = len_of(ptr), need = map_len(new_size, hdr);
         if (need == 0) { return NULL; }
         live_lock();
+        size_t         i = slot_of(ptr);
         void          *q = mremap(ptr - hdr, len, need, MREMAP_MAYMOVE);
         unsigned char *r = q == MAP_FAILED ? NULL : hdr_set((unsigned char *)q, hdr, need);
-        /* the slot word moved with the block */
-        if (r != NULL && slot_of(r) != LIVE_NONE) { live_blocks[slot_of(r)] = r; }
+        /* the slot word names its address, which may have changed */
+        if (r != NULL) {
+            slot_set(r, i);
+            if (LISTED && i != LIVE_NONE) { live_blocks[i] = r; }
+        }
         live_unlock();
         return r;
     }
@@ -435,7 +477,7 @@ unsigned char *kairo_rt_heap_realloc(unsigned char *ptr, size_t old_size, size_t
          * mapping more than twice its length could serve: cut to length,
          * the mapping's resident tail would be lost to the block's next
          * growths, which reach it whole once they need half of it. */
-        if (!KAIRO_RT_HEAP_MAPS || new_size <= old_size || new_size < __atomic_load_n(&fresh_min, __ATOMIC_RELAXED)) {
+        if (!mappable(align) || new_size <= old_size || new_size < __atomic_load_n(&fresh_min, __ATOMIC_RELAXED)) {
             return mi_side_realloc(ptr, old_size, new_size, align);
         }
         size_t need = map_len(new_size, hdr_len(align));
@@ -462,14 +504,28 @@ unsigned char *kairo_rt_heap_realloc(unsigned char *ptr, size_t old_size, size_t
 
 /* --- thread exit: the scope stack's storage ------------------------------- */
 
-#if !defined(__KAIRO_SYSTEM_STATIC_HEAP__)
-
 typedef _Bool (*scope_release_fn)(void *record, _Bool last);
 
 /* release is the record's first member; false: not yet, call again */
 static _Bool scope_release_call(void *record, _Bool last) { return (*(scope_release_fn *)record)(record, last); }
 
-#if defined(_WIN32)
+#if defined(__KAIRO_SYSTEM_STATIC_HEAP__)
+
+/* The os layer's thread exit (Lib/os/include/thread_rt.c) makes the call once,
+ * after the thread's destructors */
+static _Thread_local void *scope_record;
+
+void kairo_rt_scope_at_thread_exit(void *record) { scope_record = record; }
+
+void kairo_rt_scope_thread_end(void) {
+    void *record = scope_record;
+    if (record != NULL) {
+        scope_record = NULL;
+        (void)scope_release_call(record, 1);
+    }
+}
+
+#elif defined(_WIN32)
 
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
@@ -591,4 +647,3 @@ void kairo_rt_scope_at_thread_exit(void *record) {
 void kairo_rt_scope_at_thread_exit(void *record) { (void)record; }
 
 #endif
-#endif /* !__KAIRO_SYSTEM_STATIC_HEAP__ */

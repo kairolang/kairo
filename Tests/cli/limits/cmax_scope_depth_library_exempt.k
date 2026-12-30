@@ -6,7 +6,7 @@
 
 fn main() -> i32 {
     var s = "ab".copy()
-    s.push_str("cd")
+    s.push_string("cd")
     s.push('e')
     return (s.size() as i32) - 5
 }

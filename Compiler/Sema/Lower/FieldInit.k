@@ -281,7 +281,7 @@ pub class FieldInitLowering derives ASTWriter<FieldInitLowering> {
         var *t? = unwrap!(f->type_)->canonical
         var *e? = f->init
         if self.tu.is_integer(t) {
-            var c = self.ce.eval_int(e)
+            var c = self.ce.value_of(e)
             if !c.ok || c.overflow || !self.ce.fits(c, t) {
                 return false
             }

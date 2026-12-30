@@ -59,7 +59,7 @@ class Log {
     pub var count: i32 = 0
 
     fn Log(self) {
-        self.text.push_str("a log, long enough to leave the small buffer ..........")
+        self.text.push_string("a log, long enough to leave the small buffer ..........")
     }
 
     fn add(self, n: i32) {
@@ -95,7 +95,7 @@ fn literal() -> string {
 @allocator(Bump)
 fn length() -> usize {
     var s = "built and dropped in the scope ......................".copy()
-    s.push_str("!")
+    s.push_string("!")
     return s.size()
 }
 
@@ -148,7 +148,7 @@ fn main() -> i32 {
         check(l.items[0] == 1, "an element read from outside")
         l.count = 5
         check(l.count == 5, "a field that owns no memory, assigned from outside")
-        copied.push_str("the caller's copy grows on the caller's heap ..............")
+        copied.push_string("the caller's copy grows on the caller's heap ..............")
         check(aof(unsafe (copied.data() as unsafe *const u8)) == 8, "the copy is not in the arena")
     }
 

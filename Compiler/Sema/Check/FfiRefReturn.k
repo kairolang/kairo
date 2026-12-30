@@ -65,7 +65,9 @@ ffi "c++" import "vector"
 import AST::DeclFacts::{
     decl_generic_params,
     decl_in_cxx_template,
+    decl_instantiated_from,
     decl_is_imported,
+    null_flow_is_global,
     peel_ref,
 }
 import AST::ExprFacts::subscript_prefix
@@ -78,6 +80,7 @@ import AST::Node::CanonicalNodes::{
     canon_has_const,
     canon_quals,
     canon_unqual,
+    quals_fit,
 }
 import AST::Node::Casting::{
     cast,
@@ -118,12 +121,15 @@ import Diagnostic::Code::DiagCode
 import Diagnostic::DiagBuilder::DiagBuilder
 import Diagnostic::Registry::DiagID
 import Location::SourceRange::SourceRange
-import Sema::Check::EffectPropagation::panic_overridden
+import Sema::Check::EffectPropagation::{
+    overridden_at,
+    panic_overridden,
+}
 import Sema::SemaContext::{
     SemaContext,
     SemaPhase,
 }
-import Sema::Type::NullnessFlow::null_flow_is_global
+import Sema::Type::OverloadResolution::has_opaque_ffi
 import Sema::Type::Substitution::Substitution
 import Sema::Type::TypeUtil::TypeUtil
 import Support::NullAddr::is_null_addr
@@ -499,7 +505,19 @@ pub class FfiRefReturnCheck derives RecursiveASTVisitor<FfiRefReturnCheck> {
                 continue
             }
 
-            var *base? = panic_overridden(&self._tu, cd, m)
+            var bt:  *Type? = null
+            var open        = false
+            var *base? = overridden_at(
+                &self._tu,
+                cd,
+                m,
+                &bt,
+                false,
+                &open,
+                false,
+                true,
+            )
+
             if base == &null {
                 continue
             }
@@ -507,7 +525,7 @@ pub class FfiRefReturnCheck derives RecursiveASTVisitor<FfiRefReturnCheck> {
             if decl_is_imported(base) {
                 self._check_override_return(m, base)
             } else {
-                self._check_kairo_override_return(m, base)
+                self._check_kairo_override_return(m, base, bt)
             }
         }
 
@@ -546,6 +564,27 @@ pub class FfiRefReturnCheck derives RecursiveASTVisitor<FfiRefReturnCheck> {
         return false
     }
 
+    /// `base` belongs to a C++ template, an instance or a specialization of
+    /// one, whose types are C++'s spelling of the arguments the `derives`
+    /// wrote: `int*` for a `*i32`, `unsigned long` for a `usize`. True when
+    /// the returns are one C++ type, or when the base's holds one Kairo cannot
+    /// read (`typename Id<T>::type` while `T` is open, a type nested in
+    /// another instance).
+    priv fn _template_return_agrees(self, mc: *Type?, bc: *Type?, base: *FunctionDecl) -> bool {
+        var *dc? = base->semantic_dc
+        if dc == &null {
+            return false
+        }
+
+        var *owner? = dc->owner_decl()
+        if decl_instantiated_from(owner) == &null && !decl_in_cxx_template(owner) {
+            return false
+        }
+
+        return has_opaque_ffi(bc, true)
+            || self._tu.cxx_same(canon_unqual(mc), canon_unqual(bc), true)
+    }
+
     priv fn _check_override_return(self, m: *FunctionDecl, base: *FunctionDecl) {
         if base->return_type == &null || unwrap!(base->return_type)->canonical == &null {
             return
@@ -571,7 +610,7 @@ pub class FfiRefReturnCheck derives RecursiveASTVisitor<FfiRefReturnCheck> {
             return
         }
 
-        if mc == bc {
+        if mc == bc || self._template_return_agrees(mc, bc, base) {
             return
         }
 
@@ -702,14 +741,29 @@ pub class FfiRefReturnCheck derives RecursiveASTVisitor<FfiRefReturnCheck> {
 
         // [class.virtual]: the override's class type has the same or less
         // cv-qualification than the base's.
-        if (mq & (~bq)) != 0 {
+        if !quals_fit(mp, bp) {
             return false
         }
 
         return mpu == bpu || Substitution(self.sc).derives_from(mpu, bpu)
     }
 
-    priv fn _check_kairo_override_return(self, m: *FunctionDecl, base: *FunctionDecl) {
+    /// The return of a virtual read through `bt`, the base record it was
+    /// found in: a type nested in a generic base (`Mode`) is the instance's
+    /// (`Sink<f64>::Mode`), which is how an override spells it. The type as it
+    /// is while `bt` is open.
+    priv fn _return_through(self, bc: *Type, bt: *Type?) -> *Type {
+        if bt == &null || !bc->in_generic_owner() {
+            return bc
+        }
+
+        var sub = Substitution(self.sc)
+        sub.bind_from_record(bt)
+        var *x? = sub.substitute(bc)
+        return if (x == &null || x->is_dependent()) => (bc) else => unwrap!(x)
+    }
+
+    priv fn _check_kairo_override_return(self, m: *FunctionDecl, base: *FunctionDecl, bt: *Type?) {
         // `base` has `m`'s `self` constness: the base walk compares it
         // (overridden_at), since a `const self` beside a plain-`self`
         // virtual is another method (classes-inheritance.mdx).
@@ -719,6 +773,8 @@ pub class FfiRefReturnCheck derives RecursiveASTVisitor<FfiRefReturnCheck> {
             if bc == &null || bc->is_dependent() {
                 return // unresolved (T reported it), or decided per instance.
             }
+
+            bc = self._return_through(unwrap!(bc), bt)
         }
 
         var mc: *Type? = null

@@ -42,7 +42,7 @@ class G {
 fn label(n: i32) -> string {
     check(cur == 0, "before the frontier no arena is open")
     var s = "a label computed before the object exists ...........................".copy()
-    s.push_str(f"{n}")
+    s.push_string(f"{n}")
     return s
 }
 
@@ -60,7 +60,7 @@ class Fixed {
         self.ready = true
         self.cells = [1, 2, 3, 4]
         check(cur != 0, "after the frontier the arena is open")
-        self.text.push_str(
+        self.text.push_string(
             "after the frontier, in the arena ......................................",
         )
     }
@@ -74,7 +74,7 @@ class Fixed {
 class Copyable {
     pub var text: string
     fn Copyable(self) {
-        self.text.push_str(
+        self.text.push_string(
             "copyable, long enough to leave the small buffer .........................",
         )
     }
@@ -139,7 +139,7 @@ class Plain {
     fn Plain(self, id: i32) {
         self.id = id
         var s = "after the frontier, in the scope ......................................".copy()
-        s.push_str("!")
+        s.push_string("!")
         self.n = s.size()
     }
 }

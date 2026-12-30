@@ -128,7 +128,7 @@ pub class SourceLineTable {
         }
 
         /// checks if the entry is ready (index built).
-        fn is_ready(self) -> bool {
+        fn is_ready(const self) -> bool {
             return self._state.load(
                 kairo::std::MemoryOrder::acquire,
             ) == (LineEntryState::Ready as u8)
@@ -250,7 +250,7 @@ pub class SourceLineTable {
             )
         }
 
-        fn op as (self) -> string {
+        pub fn op as (const self) -> string {
             return f"FileEntry(file_id:{self.file_id}, file_size:{self.file_size}, line_count:{self.line_count.load(kairo::std::MemoryOrder::acquire)}, ready:{self.is_ready()})"
         }
     }

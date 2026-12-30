@@ -1,25 +1,15 @@
 # Interop
 
-Document identifier: KS-FFI-0001
-
-Issue: 1.0-w01
-
-Date: 2026-12-23
-
-Quality state: draft
-
-Visibility: public
-
-Applicability: kairo 0.3.5 to 0.3.5, all targets
-
-Supersedes: none
-
-Author: D. Kartik,
-
-Kind: ABI
-
-Page code: INTEROP
-
+Document identifier: KS-FFI-0001  
+Issue: 1.0-w01  
+Date: 2026-12-23  
+Quality state: draft  
+Visibility: public  
+Applicability: kairo 0.3.5 to 0.3.5, all targets  
+Supersedes: none  
+Author: D. Kartik,  
+Kind: ABI  
+Page code: INTEROP  
 Status: partly implemented (kairo 0.3.5).
 
 ## 2 Scope
@@ -142,7 +132,7 @@ INTEROP-33 Whichever way the lists are parsed, every object of the program is co
 
 INTEROP-34 When each list parses alone and the parse of all of them fails, the errors of that parse are reported at type check, once. Two headers that cannot be included together are such a case.
 
-#### 3.1.5 `cxx::std`
+#### 3.1.5 Namespace cxx::std
 
 INTEROP-35 The `std` of C++ is spelled `cxx::std`, because a bare `std` is the standard library of Kairo (see KS-SYN-0003 1.0-w01 3.3.8).
 
@@ -193,7 +183,7 @@ INTEROP-49 A collision that a Kairo import takes part in is reported at the impo
 
 #### 3.1.7 Naming a tag
 
-INTEROP-50 A `struct`, `class` or `union` with no body can be a foreign forward declaration, as in `ffi "c" struct T`. It is one at module scope under an `ffi` prefix or in an `ffi { }` block.
+INTEROP-50 A `struct`, `class` or `union` with no body can be a foreign forward declaration, as in `ffi "c" struct T`. It is one at the top level of a file, under an `ffi` prefix or in an `ffi { }` block. Inside a `module` block it declares a new Kairo type of that module, not the tag of the header.
 
 INTEROP-51 A declaration of INTEROP-50 names the tag `T` of the headers that the translation unit imports, a hidden tag included. A type built from it is therefore the type of the header.
 
@@ -205,9 +195,9 @@ INTEROP-54 INTEROP-50 does not cover enums.
 
 #### 3.1.8 Instances of imported templates
 
-INTEROP-55 Clang completes an instance of an imported class template, such as `cont<i32>` (see KS-TLC-0001 1.0-w01 3.1). Its members are those of the C++ specialisation, so `size()` returns the `size_type` of that instance.
+INTEROP-55 Clang completes an instance of an imported class template, such as `cont<i32>` (see KS-TLC-0001 1.0-w01 3.1). Its members are those of the C++ specialization, so `size()` returns the `size_type` of that instance.
 
-INTEROP-56 An explicit specialisation that a header declares belongs to its primary template and is not bound as a record of its own name. One with a non-type argument is the exception.
+INTEROP-56 An explicit specialization that a header declares belongs to its primary template and is not bound as a record of its own name. One with a non-type argument is the exception.
 
 #### 3.1.9 Clang builtins
 
@@ -412,7 +402,7 @@ INTEROP-104 An `ffi "c"` function with no body that is declared with these names
 
 INTEROP-105 `usize` and `isize` reach C++ as the `size_t` and `ptrdiff_t` of the target on every target, as C++ template arguments too.
 
-INTEROP-106 Where `size_t` is not the fixed-width integer (Darwin, wasm32), `C<usize>` and `C<u64>` are two specialisations.
+INTEROP-106 Where `size_t` is not the fixed-width integer (Darwin, wasm32), `C<usize>` and `C<u64>` are two specializations.
 
 INTEROP-107 One C++ entity that is reached through more than one import is one Kairo declaration.
 
@@ -456,7 +446,7 @@ b. A generic with a pack parameter.
 
 c. An ADT with a pack-expanded variant.
 
-#### 3.2.3 Reference returns: `ffi::ref` and `ffi::mref`
+#### 3.2.3 Reference returns: ffi::ref and ffi::mref
 
 INTEROP-114 A C++ reference return is written in Kairo only where Kairo defines a function that C++ declares. Table 5 in 3.2.3 lists the spellings.
 
@@ -671,7 +661,7 @@ INTEROP-173 A lane mask is a struct that holds the signed integer vector of its 
 
 INTEROP-174 A function with `@target("...")`, or in a file with `@set_file_target("...")`, has a target attribute that names its features. The compiler of the C++ side therefore applies its own check on a call.
 
-INTEROP-175 A global built in place is a reference, `T &name;`, or `T const &name;` for a `const` global. Constant initialisation binds it to storage that the defining translation unit owns.
+INTEROP-175 A global built in place is a reference, `T &name;`, or `T const &name;` for a `const` global. Constant initialization binds it to storage that the defining translation unit owns.
 
 INTEROP-176 The object of INTEROP-175 is built before `main` in the position of the global among the globals of the file, and destroyed after `main`.
 
@@ -679,7 +669,7 @@ INTEROP-177 `decltype(name)` of the global of INTEROP-175 is `T &`. The storage 
 
 INTEROP-178 A `*T` parameter of a Kairo function is a `T*` that shall not be null.
 
-INTEROP-179 Under `-fnonnull-safe-pointers` a C++ caller that passes `nullptr` has undefined behaviour. `ffi "c"` and `@export` entry points are exempt.
+INTEROP-179 Under `-fnonnull-safe-pointers` a C++ caller that passes `nullptr` has undefined behavior. `ffi "c"` and `@export` entry points are exempt.
 
 #### 3.3.5 Visibility
 
@@ -702,7 +692,7 @@ d. A member with no modifier that is `priv` by default is `private:`, except an 
 
 RATIONALE: C++ has no word for a module.
 
-#### 3.3.6 C names: `@export`
+#### 3.3.6 C names: @export
 
 INTEROP-183 `@export("name")` on a function also defines the C function `name`, with no mangling, beside it. A C caller declares it and links against the object of the module.
 
@@ -752,7 +742,7 @@ INTEROP-197 Memory that follows the allocator of C++ uses `@cxx::new` and `@cxx:
 
 INTEROP-198 `@cxx::new` and `@cxx::delete` of a Kairo record use the allocator of INTEROP-193. Each therefore pairs with the C++ expression, arrays included: `@cxx::new` with a C++ `delete`, and a C++ `new` with `@cxx::delete`.
 
-INTEROP-199 A record nested in a generic record or in a specialisation of one, or nested as `priv` or `prot`, stays on the heap of C++. It is freed only by `@cxx::delete`.
+INTEROP-199 A record nested in a generic record or in a specialization of one, or nested as `priv` or `prot`, stays on the heap of C++. It is freed only by `@cxx::delete`.
 
 #### 3.3.8 The global allocator
 
@@ -896,7 +886,7 @@ EXAMPLE: `-1 is out of range [RangeError at app.k:59:9]` is such a text.
 
 INTEROP-231 `value_or_throw`, `panic_error` and `panic_error_base` exist only where the C++ is compiled with exceptions.
 
-#### 3.3.14 Iteration and `data()`
+#### 3.3.14 Iteration and data()
 
 INTEROP-232 A Kairo record with an iteration `op in` has `begin()`, `end()`, `iterator` and `const_iterator` in C++. A C++ range `for` therefore walks its `op in`.
 
@@ -912,7 +902,7 @@ INTEROP-236 Kairo uses the C++ ABI of the target (see KS-TLC-0010 1.0-w01 3.2). 
 
 KS-TLC-0006 1.0-w01 3.2.8 specifies the checks that a link makes on Kairo objects.
 
-### 3.4 `kcc`
+### 3.4 Driver kcc
 
 #### 3.4.1 Compiling a mixed program
 
@@ -920,13 +910,13 @@ INTEROP-237 `kcc` is the driver of the toolchain for clang command lines, and un
 
 INTEROP-238 A mixed program of `main.cc` and `foo.k` is built in these steps:
 
-a. Clang compiles `main.cc`. At `#include "foo.k"` it receives the C++ view of `foo.k`, from the tree that the same build analysed.
+a. Clang compiles `main.cc`. At `#include "foo.k"` it receives the C++ view of `foo.k`, from the tree that the same build analyzed.
 
 b. The Kairo pipeline compiles `foo.k`.
 
 c. The objects are linked with those of the builtin library, the standard library and the runtime.
 
-#### 3.4.2 Including a `.k`
+#### 3.4.2 Including a .k file
 
 INTEROP-239 The include takes the ordinary include path of clang, so it may stand inside `#if`.
 
@@ -962,7 +952,7 @@ INTEROP-247 Before the Kairo files run, every C++ and Objective-C++ input is sca
 
 INTEROP-248 Quoted includes are followed recursively. They are resolved through the directory of the including file, then `-iquote`, then `-I`.
 
-INTEROP-249 Each `.k` that is found and that the command line does not name joins the build. It is analysed, compiled and linked when the run links, and never written to `-o`.
+INTEROP-249 Each `.k` that is found and that the command line does not name joins the build. It is analyzed, compiled and linked when the run links, and never written to `-o`.
 
 INTEROP-250 The scan ignores conditions, so a `.k` behind `#if 0` is still built.
 
@@ -999,7 +989,7 @@ INTEROP-257 The default dialect is C++23. A user may go lower, down to C++20, wh
 
 INTEROP-258 `--version` prints the banner of clang with `kcc-` joined to its first word and the version of `kcc` after it.
 
-RATIONALE: Build systems that look for `clang version` then recognise it.
+RATIONALE: Build systems that look for `clang version` then recognize it.
 
 INTEROP-259 Under `--driver-mode=cl`, or a program name that ends in `-cl`, `kcc` reads the line with the options of clang-cl.
 

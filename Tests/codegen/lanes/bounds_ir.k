@@ -7,7 +7,7 @@
 // the index: a `for i in lo..hi` variable with constant bounds.
 
 // CHECK-LABEL: define {{.*}}@{{.*}}proven
-// CHECK-NOT: call {{.*}}__kairo_ix_fail
+// CHECK-NOT: call {{.*}}kairo_rt_index_fail
 // CHECK: ret i32
 pub fn proven(v: __builtin_i32x4) -> i32 {
     var s = 0
@@ -19,7 +19,7 @@ pub fn proven(v: __builtin_i32x4) -> i32 {
 }
 
 // CHECK-LABEL: define {{.*}}@{{.*}}in_unsafe
-// CHECK: call {{.*}}__kairo_ix_fail
+// CHECK: call {{.*}}kairo_rt_index_fail
 pub fn in_unsafe(v: __builtin_i32x4, i: usize) -> i32 {
     unsafe {
         return v[i]
@@ -27,7 +27,7 @@ pub fn in_unsafe(v: __builtin_i32x4, i: usize) -> i32 {
 }
 
 // CHECK-LABEL: define {{.*}}@{{.*}}mask_write
-// CHECK: call {{.*}}__kairo_ix_fail
+// CHECK: call {{.*}}kairo_rt_index_fail
 pub fn mask_write(v: __builtin_m32x4, i: usize) -> __builtin_m32x4 {
     var m = v
     m[i] = true

@@ -129,6 +129,7 @@ import AST::Node::Casting::{
     dyn_cast_if_present,
 }
 import AST::Node::Declarations
+import AST::OperatorFacts::OperatorFacts
 import AST::VisibilityFacts::{
     default_visibility_of,
     is_operator_fn,
@@ -213,6 +214,9 @@ pub enum HelperBlock derives u64 {
     Placement    = 1 << 29, ///< _placement_block (LowerTargets::placement_tag).
     CxxHeap      = 1 << 30, ///< _cxx_heap_helpers.
     Later        = 1 << 31, ///< _later_block (LowerTargets::later).
+    ReadOnly     = 1 << 32, ///< LowerTargets::read_only.
+    Atomic       = 1 << 33, ///< _atomic_block (LowerTargets::atomic_type).
+    CPass        = 1 << 34, ///< _c_pass_helpers (LowerTargets::c_bytes).
 }
 
 /// HelperBlock's variants are its FlagSet's bits (Support/FlagSet.k).
@@ -241,9 +245,11 @@ pub class InterfaceEmitter {
     /// (_panic_api). A header decides with `#if __cpp_exceptions`; an
     /// object's own TU never throws and never gets it.
     pub var cxx_exceptions: bool = false
-    /// The `__kairo_tid` specializations already written into this C++ TU
-    /// (their keys): a token stream carries no guard, so a kcc include
-    /// chain carries this from one include to the next (IncludedDecls).
+    /// The `__kairo_tid` and `__kairo_ct` specializations and the address
+    /// names (_fmt_name_decl) already written into this C++ TU, by their
+    /// keys (_first_in_tu): a token stream carries no guard, so a kcc
+    /// include chain and the interface PCH carry this from one stream to the
+    /// next (IncludedDecls).
     pub var tid_seen: [u64]
     /// The long compile-time strings (EmitPlan::big_strs, Compiler/Spec/Eval.md
     /// §11) already defined in this C++ TU, for the same reason.
@@ -470,10 +476,13 @@ pub class InterfaceEmitter {
     /// builtin_info, so the rows are the types EmitIR writes), a builtin
     /// number spelled as a class calling that class's put
     /// (LowerTargets::fmt_self_mark), a string, a
-    /// pointer's address, a plain enum's discriminant, a record's `repr()`,
-    /// its `op as` string (each its own member or an extension's), a `T?`'s
-    /// value or `null`, a fixed array's elements, a struct's fields
-    /// (_fmt_fields, each field in its `?` form), its address, and a static_assert for anything
+    /// pointer's address, a `T?`'s value or `null`, a fixed array's elements,
+    /// a record's or enum's `repr()`, its `op as` string (each its own
+    /// member or an extension's), a container's elements
+    /// (LowerTargets::fmt_elements), a plain enum's variant name (_enum_names),
+    /// or `E(number)` when no variant has the value, a struct's fields
+    /// (_fmt_fields, each field in its `?` form), its address, led by the
+    /// variant's name for an ADT, and a static_assert for anything
     /// else, which is that instance's error. A conversion that answers only
     /// on a mutable value is that error too on a const one: the concrete
     /// hole is SC063E there, never the address form. An address print
@@ -519,6 +528,8 @@ pub class InterfaceEmitter {
         var sz  = builtin_info(BuiltinKind::USize)->cxx.copy()
         var byt = builtin_info(BuiltinKind::U8)->cxx.copy()
         var arg = LowerTargets::fmt_dyn_arg()
+        // The function of the builtin interface Repr, by its declared name.
+        var rn = OperatorFacts::repr_name(self._cg->tu)
         // A record's repr / op as from an extension, keyed by its result
         // (LowerTargets::fmt_conv_trait), ranked as a concrete hole ranks
         // them (OperatorFacts::fmt_conv): repr from either place, then op as.
@@ -536,12 +547,34 @@ pub class InterfaceEmitter {
         var ask = nam + "(static_cast<" + tag + "<U>*>(nullptr), nullptr)"
         out += " template <class T> struct " + tag + " {};"
         out += " template <" + byt + "... C> struct " + nst + " { static constexpr " + byt + " s[sizeof...(C) + 1] = {C..., 0}; };"
-        out += " template <class U, class B> inline void " + LowerTargets::fmt_addr() + "(B& b, " + sz + " a, const " + byt + "* n, " + sz + " nl, unsigned long long s) {"
-        out += " if constexpr (requires { " + ask + "; }) { using N = decltype(" + ask + "); b.put_ptr(a, N::s, sizeof(N::s) - 1, s); }"
-        out += " else b.put_ptr(a, n, nl, s); }"
+        // an enum's text as its fmt_enum hands it over
+        var enm = LowerTargets::fmt_enum_name()
+        out += " struct " + enm + " { const " + byt + "* t; " + sz + " k, o, n;"
+        out += " void set(const char* p, " + sz + " a, " + sz + " b, " + sz + " c) { t = reinterpret_cast<const " + byt + "*>(p); k = a; o = b; n = c; }"
+        out += " template <class B> static void text(B& b, const " + byt + "* p, " + sz + " n) { " + sz + " c = 0; for (" + sz + " i = 0; i < n; ++i) c += (p[i] & 0xC0) != 0x80; b.text(p, n, c); }"
+        out += " template <class B> void put(B& b) const { text(b, t, k); text(b, t + o, n); } };"
+        out += " template <class U, class B> inline void " + LowerTargets::fmt_addr() + "(B& b, " + sz + " a, const " + byt + "* n, " + sz + " nl, unsigned long long s, const " + enm + "* r = nullptr) {"
+        out += " if constexpr (requires { " + ask + "; }) { using N = decltype(" + ask + "); n = N::s; nl = sizeof(N::s) - 1; }"
+        out += " if (!r) return b.put_ptr(a, n, nl, s);"
+        // padded, the address counts in the width: the name goes with it
+        out += " auto w = [&](B& o) { " + enm + "::text(o, n, nl); o.text(reinterpret_cast<const " + byt + "*>(\"::\"), 2, 2); r->put(o); };"
+        out += " if (s == 0) { w(b); b.put_ptr(a, n, 0, 0); } else { B t; w(t); b.put_ptr(a, t.data, t.len, s); } }"
         // a conversion only a mutable value has, asked on a const one
         var mut = " else if constexpr (requires (U& w) { "
+        // the same for an `op as`, whose rows a hole with `?` leaves out (`A`)
+        var mut_as = " else if constexpr (A && requires (U& w) { "
         var bad = "; }) static_assert(sizeof(U) == 0, \"an f-string hole in a generic body calls a repr() or op as that is not const on a const value of this instance's type\");"
+        // a container (LowerTargets::fmt_elements): the call's type is written,
+        // so asking for it builds no text
+        var has_el = "requires { v.template " + LowerTargets::fmt_elements() + "<S>(); }"
+        // A record's own `op as` string. A cast takes every way to a string,
+        // and a `[u8]` has one that is no text of its elements, string's
+        // constructor from bytes: a container is asked for the operator.
+        var rec    = "(__is_class(U) || __is_union(U))"
+        var box_as = " else if constexpr (A && " + has_el + " && requires { v.operator S(); }) "
+        var rec_as = " else if constexpr (A && " + rec + " && !" + has_el + " && requires { static_cast<S>(v); }) "
+        // `v.repr()`, a member C++ finds by itself, as a condition and a call
+        var own = "requires { v." + rn + "(); }"
         // A struct's fields (InterfaceEmitter::_fmt_fields) put through
         // this: declared first, so the member template that calls it
         // through `fp` needs no declaration of its own.
@@ -549,11 +582,11 @@ pub class InterfaceEmitter {
         // each field in its `?` form, a string or char quoted and escaped:
         // unquoted, a field's text could pass for the struct's own syntax
         var dbg = f"{(FMT_DEBUG as u64) << FMT_SHIFT_FLAGS}ULL"
-        var put = " template <class B, class T> inline void " + LowerTargets::fmt_dyn() + "(B& b, T&& v, const " + byt + "* n, " + sz + " nl, unsigned long long s)"
-        out += put.copy() + ";"
+        var put = "class B, class T> inline void " + LowerTargets::fmt_dyn() + "(B& b, T&& v, const " + byt + "* n, " + sz + " nl, unsigned long long s"
+        out += " template <bool A = true, " + put + ");"
         out += " struct " + fp + " { template <class B> static void text(B& b, const char* t, " + sz + " n, " + sz + " cp) { b.text(reinterpret_cast<const " + byt + "*>(t), n, cp); }"
         out += " template <class B, class T> static void value(B& b, const T& v, const char* t, " + sz + " n) { ::" + LowerTargets::fmt_dyn() + "(b, v, reinterpret_cast<const " + byt + "*>(t), n, " + dbg + "); } };"
-        out += put + " {" + " using U = __remove_cvref(T); using S = __remove_cvref(decltype(b.finish()));"
+        out += " template <bool A, " + put + ") { using U = __remove_cvref(T); using S = __remove_cvref(decltype(b.finish()));"
         out += " if constexpr (__is_same(U, char)) b.put_u8(static_cast<" + byt + ">(v), s);"
         for var i: usize = 0; i < kinds.size(); ++i {
             var k = kinds[i]
@@ -583,7 +616,6 @@ pub class InterfaceEmitter {
         out += " else if constexpr (requires { typename U::" + LowerTargets::lane_mask_tag() + "; }) " + lb + "(int)__builtin_vectorelements(v.v)" + le + LowerTargets::fmt_dyn() + "(b, v.v[i] != 0, n, nl, s); } b.text(p + 3, 1, 1); }"
         out += " else if constexpr (__is_same(U, S)) b.put_str(v, s);"
         out += " else if constexpr (__is_pointer(U)) " + adr + "(b, reinterpret_cast<" + sz + ">(v), n, nl, s);"
-        out += " else if constexpr (__is_enum(U)) b.put_i64(static_cast<long long>(v), s);"
         // a `T?` (the Null record: is_null() and __value()) as its value or
         // `null`, a fixed array as its elements in brackets
         var lit = "reinterpret_cast<const " + byt + "*>("
@@ -592,38 +624,64 @@ pub class InterfaceEmitter {
             ".",
         ) + " }) { if (v." + LowerTargets::nullable_is_null() + "()) b.text(" + lit + "\"null\"), 4, 4); else ::" + LowerTargets::fmt_dyn() + "(b, v." + LowerTargets::nullable_value() + "(), n, nl, s); }"
         out += " else if constexpr (__is_array(U)) { b.text(" + lit + "\"[\"), 1, 1); for (" + sz + " i = 0; i < __array_extent(U, 0); ++i) { if (i != 0) b.text(" + lit + "\", \"), 2, 2); ::" + LowerTargets::fmt_dyn() + "(b, v[i], n, nl, s); } b.text(" + lit + "\"]\"), 1, 1); }"
-        out += " else if constexpr (requires { v.repr(); }) b.put_str(v.repr(), s);"
-        out += mut.copy() + "w.repr()" + bad
+        if rn != "" {
+            out += " else if constexpr (" + own + ") b.put_str(v." + rn + "(), s);"
+            out += mut.copy() + "w." + rn + "()" + bad
+        }
+
         out += " else if constexpr (requires { " + fc + "<U, S, 0>::" + get + "(v); }) b.put_str(" + fc + "<U, S, 0>::" + get + "(v), s);"
         out += mut.copy() + fc + "<U, S, 0>::" + get + "(w)" + bad
-        out += " else if constexpr (__is_class(U) && requires { static_cast<S>(v); }) b.put_str(static_cast<S>(v), s);"
-        out += " else if constexpr (__is_class(U) && requires (U& w) { static_cast<S>(w)" + bad
-        out += " else if constexpr (requires { " + fc + "<U, S, 1>::" + get + "(v); }) b.put_str(" + fc + "<U, S, 1>::" + get + "(v), s);"
-        out += mut.copy() + fc + "<U, S, 1>::" + get + "(w)" + bad
+        out += box_as.copy() + "b.put_str(v.operator S(), s);"
+        out += rec_as.copy() + "b.put_str(static_cast<S>(v), s);"
+        out += " else if constexpr (A && " + rec + " && !" + has_el + " && requires (U& w) { static_cast<S>(w)" + bad
+        out += " else if constexpr (A && " + has_el + " && requires (U& w) { w.operator S()" + bad
+        out += " else if constexpr (A && requires { " + fc + "<U, S, 1>::" + get + "(v); }) b.put_str(" + fc + "<U, S, 1>::" + get + "(v), s);"
+        out += mut_as + fc + "<U, S, 1>::" + get + "(w)" + bad
+        // a container with no conversion: its elements, never quoted
+        out += " else if constexpr (" + has_el + ") b.put_str(v.template " + LowerTargets::fmt_elements() + "<S>(), s & ~" + dbg + ");"
+        // a plain enum with no conversion: its variant's name, and for a
+        // value no variant has `E(number)`, which no variant's name reads
+        // as; padded as one text. An enum with no names (an imported one)
+        // has the number alone.
+        var fe = LowerTargets::fmt_enum()
+        var num = " { if constexpr (static_cast<__underlying_type(U)>(-1) < static_cast<__underlying_type(U)>(0)) b.put_i64(static_cast<long long>(v), s); else b.put_u64(static_cast<unsigned long long>(v), s); }"
+        var chr = "(reinterpret_cast<const " + byt + "*>("
+        out += " else if constexpr (requires (" + enm + "& r) { " + fe + "(v, r); }) { " + enm + " r; unsigned long long p = s & ~" + dbg + ";"
+        out += " auto w = [&](B& b) { if (" + fe + "(v, r)) return r.put(b); if constexpr (__is_enum(U)) { unsigned long long s = 0; " + enm + "::text(b, r.t, r.k - 2); b.text" + chr + "\"(\"), 1, 1);" + num + " b.text" + chr + "\")\"), 1, 1); } };"
+        out += " if (p == 0) w(b); else { B t; w(t); b.put_str(t.view(), p); } }"
+        out += " else if constexpr (__is_enum(U))" + num
         // a struct with no conversion: its fields, padded as one text
         var ff = "." + LowerTargets::fmt_fields() + "("
         out += " else if constexpr (requires { v" + ff + "b, " + fp + "{}); }) { unsigned long long p = s & ~" + dbg + "; if (p == 0) v" + ff + "b, " + fp + "{}); else { B t; v" + ff + "t, " + fp + "{}); b.put_str(t.finish(), p); } }"
-        out += " else if constexpr (__is_class(U)) " + adr + "(b, reinterpret_cast<" + sz + ">(" + LowerTargets::clang_addressof() + "(v)), n, nl, s);"
+        var obj = "reinterpret_cast<" + sz + ">(" + LowerTargets::clang_addressof() + "(v))"
+        out += " else if constexpr (requires (" + enm + "& r) { v." + fe + "(r); }) { " + enm + " r; " + adr + "(b, " + obj + ", n, nl, s & ~" + dbg + ", v." + fe + "(r) ? &r : nullptr); }"
+        out += " else if constexpr (" + rec + ") " + adr + "(b, " + obj + ", n, nl, s);"
         out += " else static_assert(sizeof(U) == 0, \"an f-string hole in a generic body has no formatter for this instance's type\"); }"
+        out += " template <" + put + ", int) { ::" + LowerTargets::fmt_dyn() + "<false>(b, static_cast<T&&>(v), n, nl, s); }"
 
         // The hold (FStringLowering::_deferred_hold), always on an lvalue,
         // rows in the put's order so it reads what the put would: a
         // non-record or a self-formatting number class copied, a string borrowed (the reference, never a
-        // copy), a `repr()` or an `op as` string run here, in order, any
+        // copy), a record's or enum's `repr()` or an `op as` string run here, in order, any
         // other record returned as `T&&` so an address print still shows
         // that object. The tag only carries the string type, which the
         // preamble cannot name and the put reads off its buffer.
-        out += " template <class T, class S> inline decltype(auto) " + LowerTargets::fmt_dyn() + "(T&& v, S*) { using U = __remove_cvref(T);"
-        out += " if constexpr (!__is_class(U) && !__is_union(U) && !__is_array(U)) return U(v);"
+        out += " template <bool A = true, class T, class S> inline decltype(auto) " + LowerTargets::fmt_dyn() + "(T&& v, S*) { using U = __remove_cvref(T);"
+        out += " if constexpr (!__is_class(U) && !__is_union(U) && !__is_array(U) && !(__is_enum(U) && (requires { " + fc + "<U, S, 0>::" + get + "(v); } || (A && requires { " + fc + "<U, S, 1>::" + get + "(v); })))) return U(v);"
         out += self_mark
         out += " return U(v);"
         out += " else if constexpr (requires { typename U::" + LowerTargets::lane_mask_tag() + "; }) return U(v);"
         out += " else if constexpr (__is_same(U, S)) return static_cast<T&&>(v);"
-        out += " else if constexpr (requires { v.repr(); }) return v.repr();"
+        if rn != "" {
+            out += " else if constexpr (" + own + ") return v." + rn + "();"
+        }
+
         out += " else if constexpr (requires { " + fc + "<U, S, 0>::" + get + "(v); }) return " + fc + "<U, S, 0>::" + get + "(v);"
-        out += " else if constexpr (__is_class(U) && requires { static_cast<S>(v); }) return static_cast<S>(v);"
-        out += " else if constexpr (requires { " + fc + "<U, S, 1>::" + get + "(v); }) return " + fc + "<U, S, 1>::" + get + "(v);"
+        out += box_as + "return v.operator S();"
+        out += rec_as + "return static_cast<S>(v);"
+        out += " else if constexpr (A && requires { " + fc + "<U, S, 1>::" + get + "(v); }) return " + fc + "<U, S, 1>::" + get + "(v);"
         out += " else return static_cast<T&&>(v); }"
+        out += " template <class T, class S> inline decltype(auto) " + LowerTargets::fmt_dyn() + "(T&& v, S* s, int) { return ::" + LowerTargets::fmt_dyn() + "<false>(static_cast<T&&>(v), s); }"
         return out
     }
 
@@ -685,6 +743,10 @@ pub class InterfaceEmitter {
         // stream cannot be guarded; HelperBlock::Helpers stands in for the macro.
         if !self.written.has(HelperBlock::Helpers) {
             self._cg->out()->unanchored(true)
+            if header && self._cg->opts.crash_handler {
+                self._library_handler_mark()
+            }
+
             if header {
                 self._cg->out()->directive(
                     self._tu_at(),
@@ -804,8 +866,19 @@ pub class InterfaceEmitter {
             self.written.set(HelperBlock::Helpers)
         }
 
-        // A memberwise constructor evaluates its deferred values.
-        if !self.written.has(HelperBlock::Later) && self._needs_later() {
+        // An atomic type and its operations (EmitPlan::needs_atomic), ahead of
+        // the f-string put, which has to find the overloads it deletes.
+        if !self.written.has(HelperBlock::Atomic) && self._plan->needs_atomic {
+            self._cg->out()->unanchored(true)
+            self._atomic_block()
+            self._cg->out()->unanchored(false)
+            self.written.set(HelperBlock::Atomic)
+        }
+
+        // A memberwise constructor evaluates its deferred values, and braces in a
+        // generic body name the same helpers (EmitPlan::needs_later).
+        if !self.written.has(HelperBlock::Later)
+            && (self._plan->needs_later || self._needs_later()) {
             self._cg->out()->unanchored(true)
             self._later_block()
             self._cg->out()->unanchored(false)
@@ -996,12 +1069,14 @@ pub class InterfaceEmitter {
 
         // The destructive-move trait: before the slots, which ask it, and
         // before any record definition specializes it. Only where one does,
-        // a slot is planned, or a by-value parameter's helpers are (they
-        // ask it too: EmitPlan::needs_value_param), so no other TU's text
-        // changes.
+        // a slot is planned, a by-value parameter's helpers are (they ask
+        // it too: EmitPlan::needs_value_param), or an instance decides a
+        // move, whose site asks it (EmitIR::_disarm_site), so no other TU's
+        // text changes.
         var slots = !self.written.has(HelperBlock::CtorSlots) && self._needs_ctor_slots()
         var vparam = self._plan->needs_value_param
-        if !self.written.has(HelperBlock::DmTrait) && (slots || vparam || self._needs_dm_trait()) {
+        if !self.written.has(HelperBlock::DmTrait)
+            && (slots || vparam || self._plan->needs_instance_move || self._needs_dm_trait()) {
             self._cg->out()->unanchored(true)
             self._dm_trait_helper(header)
             self._cg->out()->unanchored(false)
@@ -1132,6 +1207,20 @@ pub class InterfaceEmitter {
             self.written.set(HelperBlock::IndexCheck)
         }
 
+        // A failed `assert`'s entry (EmitPlan::needs_assert_fail): only
+        // declared, so a second copy in a C++ TU needs no guard.
+        if self._plan->needs_assert_fail {
+            var z = LowerTargets::cxx_size_t()
+            self._cg->out()->unanchored(true)
+            self._cg->out()->spell(
+                self._tu_at(),
+                "extern \"C\" [[noreturn, gnu::cold]] void " + LowerTargets::assert_fail() + "(const unsigned char* at, " + z + " at_len, const unsigned char* msg, " + z + " msg_len) noexcept;",
+            )
+
+            self._cg->out()->brk()
+            self._cg->out()->unanchored(false)
+        }
+
         // The eval float routines (EmitPlan::float_routines), ahead of the
         // lane helpers that build on them, guarded on their own for the
         // same reason.
@@ -1179,6 +1268,36 @@ pub class InterfaceEmitter {
 
             self._cg->out()->unanchored(false)
             self.written.set(HelperBlock::MayAlias)
+        }
+
+        // The read-only view of an unmarked argument (EmitPlan::
+        // needs_read_only), guarded on its own for the same reason.
+        if !self.written.has(HelperBlock::ReadOnly) && self._plan->needs_read_only {
+            self._cg->out()->unanchored(true)
+            if header {
+                self._cg->out()->directive(
+                    self._tu_at(),
+                    "#ifndef " + LowerTargets::read_only_guard(),
+                )
+
+                self._cg->out()->directive(
+                    self._tu_at(),
+                    "#define " + LowerTargets::read_only_guard(),
+                )
+            }
+
+            self._cg->out()->spell(
+                self._tu_at(),
+                "template <class T> [[gnu::always_inline]] constexpr T const& " + LowerTargets::read_only() + "(T const& t) noexcept { return t; }",
+            )
+
+            self._cg->out()->brk()
+            if header {
+                self._cg->out()->directive(self._tu_at(), "#endif")
+            }
+
+            self._cg->out()->unanchored(false)
+            self.written.set(HelperBlock::ReadOnly)
         }
 
         // -fnonnull-safe-pointers (EmitIR::_nonnull_params, _nonnull_wrap), guarded on its own
@@ -1274,6 +1393,15 @@ pub class InterfaceEmitter {
             self._fn_value_helper(header)
             self._cg->out()->unanchored(false)
             self.written.set(HelperBlock::FnValue)
+        }
+
+        // The carriers of a record in a signature C shares (EmitPlan::
+        // needs_c_pass).
+        if !self.written.has(HelperBlock::CPass) && self._plan->needs_c_pass {
+            self._cg->out()->unanchored(true)
+            self._c_pass_helpers(header)
+            self._cg->out()->unanchored(false)
+            self.written.set(HelperBlock::CPass)
         }
 
         // `eval for` and eval generators (Compiler/Spec/Eval.md#eval-for), only where one is:
@@ -1624,11 +1752,8 @@ pub class InterfaceEmitter {
             self._type_id_specs(pe->primary, pe)
         }
 
-        // Each instance's f-string address names (_fmt_name_decls), there
-        // too, a member template's included (EmitPlan::fmt_insts).
-        for var j: usize = 0; j < self._plan->fmt_insts.size(); ++j {
-            var *fe = self._plan->fmt_insts[j]
-            self._fmt_name_decls(fe->primary, fe)
+        if self._plan->needs_c_trait {
+            self._c_trait_specs(header)
         }
 
         // The early items (EmitPlan::early, Compiler/Spec/Eval.md#value-nodes) are defined among
@@ -1697,12 +1822,38 @@ pub class InterfaceEmitter {
         self._run_close()
         self._late_decls(&late, &late_d, todo)
 
+        // What an early body names at run time (string's empty literal, say)
+        // has its tier 2 declaration here: once only, C++ refuses a default
+        // argument given twice.
+        var ahead: llvm::DenseSet<u64>
+        for var j: usize = i; j < n; ++j {
+            var *ae = &self._plan->entries[j]
+            if ae->tier != PlanTier::Functions || (header && !ae->own) {
+                continue
+            }
+
+            for var k: usize = 0; k < self._plan->early_decls.size(); ++k {
+                if self._plan->early_decls[k] == ae->decl {
+                    self._tier2_decl(unwrap!(ae->decl), header)
+                    ahead.insert(unwrap!(ae->decl) as usize as u64)
+                    break
+                }
+            }
+        }
+
+        self._run_close()
+
         // The functions a record's friend line names qualified
         // (EmitPlan::friend_early), declared ahead of every record. A header
         // declares only those of the modules whose records it defines:
         // another's come with the header that defines the record.
         for var j: usize = 0; j < self._plan->friend_early.size(); ++j {
-            var *fe = self._plan->friend_early[j]
+            var *fe        = self._plan->friend_early[j]
+            var fed: *Decl = fe
+            if ahead.contains(fed as usize as u64) {
+                continue
+            }
+
             if header && Speller::fid_of(fe) != self._plan->home() && !self._cycle_tu(fe) {
                 continue
             }
@@ -1783,6 +1934,7 @@ pub class InterfaceEmitter {
                     self._cg->out()->directive(self._tu_at(), "#define " + g)
                 }
 
+                var ahead = header && self.split_cycle && !self.cycle_defs
                 if unwrap!(e->witness)->std_hash {
                     var sns     = Speller::std_ns()
                     var sopened = self._ns_open(e->decl, sns, false)
@@ -1792,7 +1944,7 @@ pub class InterfaceEmitter {
                     self._wrapped(
                         e->decl,
                         fn () {
-                            EmitWitness(self._cg, self._spell).def(unwrap!(e->witness))
+                            EmitWitness(self._cg, self._spell).def(unwrap!(e->witness), ahead)
                         },
                     )
                 }
@@ -1861,6 +2013,9 @@ pub class InterfaceEmitter {
         // before the functions, which may name it.
         self._vp_fwd_decls(t0_end, i, header)
         self._cxx_heap_marks()
+        if !self.split_cycle {
+            self._fmt_names()
+        }
 
         for var j: usize = 0; j < self.pch_static_owners.size(); ++j {
             var *so = self.pch_static_owners[j]
@@ -1875,25 +2030,11 @@ pub class InterfaceEmitter {
                 continue
             }
 
-            if unwrap!(e->decl)->kind == DeclKind::VariableDecl {
-                self._run_wrapped(
-                    e->decl,
-                    !header,
-                    fn () {
-                        self._global_var_decl(cast<Declarations::VariableDecl>(unwrap!(e->decl)))
-                    },
-                )
-
-                continue
+            if !ahead.contains(unwrap!(e->decl) as usize as u64) {
+                self._tier2_decl(unwrap!(e->decl), header)
             }
 
-            self._run_close()
-            self._wrapped(
-                e->decl,
-                fn () {
-                    self._free_fn_decl(cast<Declarations::FunctionDecl>(unwrap!(e->decl)), &null)
-                },
-            )
+            self._c_companion(unwrap!(e->decl))
         }
 
         self._run_close()
@@ -1915,11 +2056,12 @@ pub class InterfaceEmitter {
         }
     }
 
-    /// Tier 3's explicit instantiation declarations, for a header whose
-    /// run() left them out (split_cycle): after its includes, which define
-    /// every template they name.
+    /// Tier 3's explicit instantiation declarations and the address names, for
+    /// a header whose run() left them out (split_cycle): after its includes,
+    /// which define every type and template they name.
     fn emit_extern_instantiations(self) {
         self._cg->require_phase(CodegenPhase::Planned)
+        self._fmt_names()
         for var i: usize = 0; i < self._plan->entries.size(); ++i {
             var *e = &self._plan->entries[i]
             if e->tier != PlanTier::Instantiations || e->is_home {
@@ -2017,6 +2159,29 @@ pub class InterfaceEmitter {
     /// witness or early item.
     priv static fn _record_entry(e: *PlanEntry) -> bool {
         return e->decl != &null && e->scope == &null && e->witness == &null && e->eval_item == &null
+    }
+
+    /// The declaration of a tier 2 entry, a variable's in the open run.
+    priv fn _tier2_decl(self, d: *Decl, header: bool) {
+        if d->kind == DeclKind::VariableDecl {
+            self._run_wrapped(
+                d,
+                !header,
+                fn () {
+                    self._global_var_decl(cast<Declarations::VariableDecl>(d))
+                },
+            )
+
+            return
+        }
+
+        self._run_close()
+        self._wrapped(
+            d,
+            fn () {
+                self._free_fn_decl(cast<Declarations::FunctionDecl>(d), &null)
+            },
+        )
     }
 
     /// This text writes tier-1 entry `e`'s definition. A header leaves
@@ -2344,7 +2509,7 @@ pub class InterfaceEmitter {
     }
 
     /// Ends the run _run_wrapped left open, if any.
-    priv fn _run_close(self) {
+    prot fn _run_close(self) {
         if self._run_open {
             self._ns_close(self._run_braces)
             self._run_open = false
@@ -2385,6 +2550,15 @@ pub class InterfaceEmitter {
         return q + "::" + s->name
     }
 
+    /// True the first time `key` is written into this C++ TU (tid_seen).
+    prot fn _first_in_tu(self, key: u64) -> bool {
+        if key in self.tid_seen {
+            return false
+        }
+
+        self.tid_seen.push(key)
+        return true
+    }
 
     prot fn _at(self, d: *Decl?) -> SourceRange {
         return Speller::at(d)
@@ -2491,6 +2665,22 @@ pub class InterfaceEmitter {
                 "return *static_cast<__e*>(*__g.current());",
             )
         }
+    }
+
+    /// The mark of a library with a crash handler (LowerTargets::
+    /// library_handler_mark), under a guard of its own: the header of a library
+    /// without one may come first in the file and take the helpers' guard.
+    priv fn _library_handler_mark(self) {
+        var guard = LowerTargets::library_handler_guard()
+        self._cg->out()->directive(self._tu_at(), "#ifndef " + guard)
+        self._cg->out()->directive(self._tu_at(), "#define " + guard)
+        self._cg->out()->spell(
+            self._tu_at(),
+            "extern \"C\" [[gnu::used, gnu::visibility(\"hidden\")]] inline void " + LowerTargets::library_handler_mark() + "() noexcept {}",
+        )
+
+        self._cg->out()->brk()
+        self._cg->out()->directive(self._tu_at(), "#endif")
     }
 
     /// _gen_iter_helper's iterator under `head`: `elem` its element's type,

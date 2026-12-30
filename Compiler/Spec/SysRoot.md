@@ -1,25 +1,15 @@
 # Sysroots
 
-Document identifier: KS-BLD-0005
-
-Issue: 1.0-w01
-
-Date: 2026-12-22
-
-Quality state: draft
-
-Visibility: public
-
-Applicability: kairo 0.3.5 to 0.3.5, all targets
-
-Supersedes: none
-
-Author: D. Kartik,
-
-Kind: toolchain
-
-Page code: SYSROOT
-
+Document identifier: KS-BLD-0005  
+Issue: 1.0-w01  
+Date: 2026-12-22  
+Quality state: draft  
+Visibility: public  
+Applicability: kairo 0.3.5 to 0.3.5, all targets  
+Supersedes: none  
+Author: D. Kartik,  
+Kind: toolchain  
+Page code: SYSROOT  
 Status: partly implemented (kairo 0.3.5).
 
 ## 2 Scope
@@ -32,9 +22,9 @@ The software development kit of Apple, and the MSVC and Windows software develop
 
 ## 3 Requirements
 
-### 3.1 The generator `ksys`
+### 3.1 The generator ksys
 
-#### 3.1.1 What `ksys` builds from, and when the compiler runs the generator
+#### 3.1.1 What ksys builds from, and when the compiler runs the generator
 
 SYSROOT-1 The program `ksys` builds a sysroot for a target name from the input tree of the release, `share/kairo/sysroot/`.
 
@@ -254,7 +244,7 @@ b. `lib/` holds `libclang_rt.builtins.a`.
 
 c. The sysroot has no C library, no `compiler-rt/` and no C++ runtimes.
 
-#### 3.5.2 `SYSROOT.toml`
+#### 3.5.2 Manifest of a sysroot
 
 SYSROOT-39 The file `SYSROOT.toml`, at the root of a sysroot, is the manifest of the sysroot. Where a manifest exists, it is the authority for the link.
 
@@ -325,7 +315,7 @@ SYSROOT-52 A generated sysroot also holds `.kairo-sysroot.json`, with these fact
 
 a. The inputs and their hashes.
 
-b. The components whose licence texts were copied.
+b. The components whose license texts were copied.
 
 c. The clang triple.
 
@@ -367,7 +357,7 @@ SYSROOT-59 A test program is run natively, or under an emulator found on `PATH`,
 
 SYSROOT-60 A test program that is not run is printed as skipped, and never as passed.
 
-#### 3.6.2 `assert_compiles` and `post_archive` of a quirk
+#### 3.6.2 Fields assert_compiles and post_archive of a quirk
 
 SYSROOT-61 Each `assert_compiles` entry of every quirk that applies to the target is compiled for the target before the builtins are compiled. It is compiled at `-O0` and at `-O2`.
 
@@ -451,9 +441,9 @@ SYSROOT-79 Nothing is fetched from a network at any point.
 
 A user can redistribute a generated sysroot, for example inside a container image. A generated sysroot therefore carries its own notices.
 
-SYSROOT-80 For every input that a build used, the build copies the licence texts of the component into `LICENSES/` of the sysroot.
+SYSROOT-80 For every input that a build used, the build copies the license texts of the component into `LICENSES/` of the sysroot.
 
-SYSROOT-81 The components with licence texts are these:
+SYSROOT-81 The components with license texts are these:
 
 a. musl.
 
@@ -472,7 +462,7 @@ g. The LLVM runtimes.
 h. The interface headers of EDK2.
 
 
-SYSROOT-82 The build of a sysroot is refused when an input has no licence entry.
+SYSROOT-82 The build of a sysroot is refused when an input has no license entry.
 
 SYSROOT-83 A sysroot staged from a software development kit of Apple or Microsoft gets no copy in `LICENSES/` and is marked in its manifest. The mark is `redistributable = false` for Apple and `local_only = ["msvc"]` for MSVC.
 

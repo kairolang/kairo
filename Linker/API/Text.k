@@ -25,7 +25,8 @@ pub class LinkText {
         return out
     }
 
-    /// `s` over [b, e), clamped. Empty when the range is.
+    /// `s` over [b, e), clamped. Empty when the range is. Bytes, not
+    /// characters: a path or a linker's message need not be UTF-8.
     pub static fn slice(const s: string, b: usize, e: usize) -> string {
         var end = e
         if end > s.size() {
@@ -36,7 +37,10 @@ pub class LinkText {
             return ""
         }
 
-        return s[b..end].copy()
+        return string::from_bytes_unchecked(
+            unsafe ((s.data() + b) as *const u8),
+            end - b,
+        )
     }
 
     pub static fn starts_with(s: string, p: string) -> bool {
@@ -99,6 +103,16 @@ pub class LinkText {
         }
 
         return n
+    }
+
+    /// Where the kind of a -l ends, the colon in `static:foo`; s.size() with
+    /// none. The colon of a drive (`C:/lib/foo.lib`) ends no kind.
+    pub static fn kind_end(const s: string) -> usize {
+        var c = LinkText::find(s, ":", 0)
+        var drive = c == 1
+            && s.size() > 2
+            && (s.data()[2] == ('/' as u8) || s.data()[2] == ('\\' as u8))
+        return if (drive) => (s.size()) else => c
     }
 
     pub static fn contains(const s: string, const p: string) -> bool {
@@ -174,7 +188,7 @@ pub class LinkText {
             v >>= 4
         }
 
-        out.push_str("0x")
+        out.push_string("0x")
         if rev.is_empty() {
             out.push('0')
         }

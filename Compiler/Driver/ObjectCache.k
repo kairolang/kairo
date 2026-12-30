@@ -62,6 +62,7 @@
 ffi "c++" import "llvm/ADT/DenseMap.h"
 ffi "c++" import "llvm/ADT/StringMap.h"
 ffi "c++" import "llvm/ADT/StringSet.h"
+ffi "c++" import "llvm/Support/FileSystem.h"
 ffi "c++" import "llvm/TargetParser/Triple.h"
 ffi "c++" import "Native/Shims.hh"
 ffi "c++" import "Native/Log.hh"
@@ -70,6 +71,11 @@ ffi "c++" import "vector"
 
 import API::EnvNames::EnvNames
 import API::FS::*
+import API::LinkABI::{
+    KAIRO_ABI_NUMBER,
+    cache_record_abi_key,
+    cache_record_magic,
+}
 import Codegen::Backend::SemaAgreeReport::agree_text_whole
 import Driver::CacheFormat::{
     CACHE_SCHEMA,
@@ -111,12 +117,6 @@ import Support::Tuning::{
     CACHE_OBJECTS_MAX_BYTES,
     CACHE_PARTIAL_MAX_AGE_NS,
     CACHE_RECENT_STORE_NS,
-}
-
-/// The first line of every record: what objcache_record finds must start
-/// with it, or the section is not ours.
-fn cache_record_magic() -> string {
-    return "kairo-cache-record"
 }
 
 /// One cache entry (a file, or a directory when `tree`), for the size
@@ -666,6 +666,8 @@ pub class ObjectCache {
     }
 
     /// The record `key`'s object carries (Compiler/Spec/Incremental.md#keys-in-the-object).
+    /// The ABI number comes right after the schema: kld reads it there, and
+    /// takes a record without one for an object older than the number.
     pub fn record(self,
                   const key:      string,
                   const modname:  string,
@@ -673,6 +675,7 @@ pub class ObjectCache {
                   const stream:   string) -> string {
         var r = cache_record_magic() + "\n"
         r += f"schema {CACHE_SCHEMA}\n"
+        r += cache_record_abi_key() + f"{KAIRO_ABI_NUMBER}\n"
         r += "F " + self.f_hash + "\n"
         r += "O " + key + "\n"
         r += "module " + modname + "\n"
@@ -739,6 +742,9 @@ pub class ObjectCache {
     /// False is a miss: compile it.
     ///
     /// ### Parameters
+    /// - `kept`: where `out` will be moved, "" when it is written in
+    ///   place. The object an earlier run left there is linked to `out`
+    ///   first, so one that already holds `key` is not copied.
     /// - `why`: on a miss of an `out` that holds an older record,
     ///   the record lines that differ, for -v.
     /// - `found`: the Sema agreement findings stored with the object
@@ -746,6 +752,7 @@ pub class ObjectCache {
     pub fn fetch(self,
                  const key:    string,
                  const out:    string,
+                 const kept:   string,
                  @inout why:   string,
                  @inout found: string) -> bool {
         found = ""
@@ -758,6 +765,19 @@ pub class ObjectCache {
         // clang reported on is never stored (its diagnostics are not in
         // the record), so trusting `out` would drop them on the next run.
         // `out` matching too only saves the copy.
+        var served = false
+        var borrowed = !kept.is_empty()
+            && llvm::sys::fs::create_hard_link(
+                llvm::Twine(kairo::sref(kept)),
+                llvm::Twine(kairo::sref(out)),
+            ).value() == 0
+        finally {
+            // the compile writes a file of its own, never the kept one's bytes
+            if borrowed && !served {
+                LinkFS::remove(out)
+            }
+        }
+
         var have  = ObjectCache::_record_of(out)
         var entry = self._entry(key)
         var obj   = ""
@@ -796,13 +816,9 @@ pub class ObjectCache {
 
         // used now: gc ages an entry from its last use, not its store
         touch_now(entry)
-        if ObjectCache::_record_key(have) == key {
+        if ObjectCache::_record_key(have) == key || publish_bytes(out, obj) {
             self._used.insert(kairo::sref(entry))
-            return true
-        }
-
-        if publish_bytes(out, obj) {
-            self._used.insert(kairo::sref(entry))
+            served = true
             return true
         }
 

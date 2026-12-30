@@ -35,6 +35,7 @@ import AST::Node::CanonicalNodes::{
     BuiltinType,
     QualifiedType,
     RecordType,
+    canon_has_atomic,
     canon_unqual,
 }
 import AST::Node::Casting::{
@@ -414,7 +415,10 @@ extend EmitPlan {
             return
         }
 
-        if self._inst_seen.insert(e as usize as u64).second {
+        // not live, and named where nothing takes it: its explicit
+        // instantiation could fail
+        var idle = self._in_form && e->depth == 0
+        if !idle && self._inst_seen.insert(e as usize as u64).second {
             self._insts.push(e)
             self._admit_reached(e)
             // The panic results its body names at these arguments (Compiler/Spec/Panic.md,
@@ -556,6 +560,10 @@ extend EmitPlan {
 
         match c->kind {
             case TypeKind::QualifiedType {
+                if canon_has_atomic(c) {
+                    self.needs_atomic = true
+                }
+
                 self._admit_type(cast<QualifiedType>(c)->inner, need)
             } case TypeKind::RecordType {
                 var *r  = cast<RecordType>(c)
@@ -642,8 +650,11 @@ extend EmitPlan {
             // arguments (a tuple's elements are by value, so at `need`).
             case TypeKind::FixedArrayType {
                 // a runtime array's element is a template argument of its
-                // owner, view and helpers
+                // owner, view and helpers, which a file that only calls an
+                // imported function with such a parameter names too
                 if cast<FixedArrayType>(c)->runtime_extent {
+                    self.needs_runtime_array = true
+                    self.needs_index_check   = true
                     self._note_array_record(cast<FixedArrayType>(c)->element)
                 }
 
@@ -738,6 +749,13 @@ extend EmitPlan {
                 var *f = cast<FunctionPointerType>(c)
                 if !f->is_unprototyped {
                     self.needs_fn_value = true
+                }
+
+                if self._spell.c_fn(f).size() > 0 {
+                    self.needs_c_pass = true
+                    if f->is_dependent() || f->is_instantiation_dependent() {
+                        self.needs_c_trait = true
+                    }
                 }
 
                 for var i: usize = 0; i < f->params.size(); ++i {
@@ -887,6 +905,7 @@ extend EmitPlan {
 
         self._admit_type(n->return_type, PlanNeed::Fwd)
         self._admit_type(n->panic_result, PlanNeed::Fwd)
+        self._admit_c_shared(n)
         // the swap hook's target is what the agreement pass is told Kairo
         // chose for n's calls; a repair needs it declared in every TU that
         // writes one, as Kairo's real choice always is
@@ -896,6 +915,49 @@ extend EmitPlan {
                 self._admit_use(sw)
             }
         }
+    }
+
+    /// What the interface writes beside an `ffi "c"` function where C++
+    /// passes some records unlike C (InterfaceEmitter::_c_companion) builds
+    /// or measures them, so each by-value one is Complete.
+    priv fn _admit_c_shared(self, n: *Declarations::FunctionDecl) {
+        var carried = self._spell.c_carried(n)
+        if carried {
+            self.needs_c_pass = true
+        }
+
+        if !carried && self._spell.c_plain_check(n).size() == 0 {
+            return
+        }
+
+        for var i: usize = 0; i < n->params.size(); ++i {
+            var *p = *n->params.get(i)
+            if !is_null_addr(p) && !p->is_self {
+                self._admit_type(p->type_, PlanNeed::Complete)
+            }
+        }
+
+        self._admit_type(n->return_type, PlanNeed::Complete)
+        self._admit_type(n->panic_result, PlanNeed::Complete)
+    }
+
+    /// The by-value records of `t`, the type of an expression, where it is a
+    /// raw pointer C calls by another signature (Speller::c_fn): the
+    /// expression's conversion or call builds them.
+    prot fn _admit_c_pointer(self, t: *Type) {
+        var *f? = dyn_cast_if_present<FunctionPointerType>(
+            canon_unqual(t->canonical),
+        )
+
+        if f == &null || self._spell.c_fn(f).size() == 0 {
+            return
+        }
+
+        for var i: usize = 0; i < f->params.size(); ++i {
+            self._admit_type(*f->params.get(i), PlanNeed::Complete)
+        }
+
+        self._admit_type(f->return_type, PlanNeed::Complete)
     }
 
     /// The whole definition (invariant 11): bases and by-value fields at

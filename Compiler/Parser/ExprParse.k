@@ -112,7 +112,6 @@ import Parser::LexicalScope::{
     LocalBinding,
     ScopeKind,
 }
-import Parser::Shared::ImportGrammar::is_primitive_type_word
 import Support::FlagSet::{
     FlagBit,
     FlagSet,
@@ -124,6 +123,7 @@ import Token::TokenKind::{
     TokenKind,
     is_annotation,
     is_builtin,
+    is_keyword,
     is_literal,
     is_unary_operator,
     opens_labeled_loop,
@@ -592,7 +592,7 @@ pub class <T: type> ExprParse {
             var op_tok = self.dyn()->current()
             self.dyn()->advance(T::SkipNL::After) // consume operator
 
-            var rhs: *Expr? = self._parse_typeof_rhs_type(lhs, op_tok.kind)
+            var rhs: *Expr? = self._parse_compared_type(lhs, op_tok.kind)
             if rhs == &null {
                 rhs = self._parse_cast_expr(stop)
             }
@@ -896,6 +896,13 @@ pub class <T: type> ExprParse {
     /// a newline is a statement dereferencing `bar`, `== bar` is not.
     priv fn _infix_only(self, k: TokenKind) -> bool {
         return !is_unary_operator(k) && self._infix_precedence(k) != Self::Precedence::None
+    }
+
+    /// `==`, `!=` or `not_eq`: the operators that compare types as well.
+    priv fn _is_equality(self, k: TokenKind) -> bool {
+        return k == TokenKind::OpEqualEqual
+            || k == TokenKind::OpExclaimEqual
+            || k == TokenKind::KwNotEq
     }
 
     /// returns true if the token is an assignment operator.
@@ -2226,6 +2233,7 @@ pub class <T: type> ExprParse {
 
         var has_paren        = false
         var closed           = false
+        var suffixed         = false
         var ty:       *Type? = null
         {
             type ASTTentativeGuard = T::TentativeGuard
@@ -2243,6 +2251,8 @@ pub class <T: type> ExprParse {
                     self.dyn()->advance() // consume )
                     closed  = true
                     is_type = !self._at_postfix_step()
+                    // `sizeof (*i32)?`: the parentheses are the type's own.
+                    suffixed = is_type && self.dyn()->check(TokenKind::OpQuestion)
                 } else {
                     // `sizeof(a + b)`; an unclosed `sizeof(T` stays a type
                     is_type = !self.at_value_expr_continuation()
@@ -2251,11 +2261,16 @@ pub class <T: type> ExprParse {
                 is_type = !self._at_postfix_step()
             }
 
-            if is_type {
+            if is_type && !suffixed {
                 probe.commit()
             } else {
                 ty = null
             }
+        }
+
+        if suffixed {
+            has_paren = false
+            ty        = self.dyn()->parse_operand_type()
         }
 
         if ty == &null {
@@ -2388,24 +2403,25 @@ pub class <T: type> ExprParse {
         )
     }
 
-    /// The right side of `typeof A ==` / `!=` written as a type that is no
-    /// name: `i32?`, `[i32]`, `*T`, `(i32, bool)`, `fn(i32) -> i32`. It is held
-    /// as a TypeTraitExpr that stands for the type, as the right side of an
-    /// `as` is read as one. A name (a path, generic arguments and a
+    /// The right side of `A ==` / `!=`, `A` a `typeof` or the name of a type,
+    /// written as a type that is no name: `i32?`, `[i32]`, `*T`, `(i32, bool)`,
+    /// `fn(i32) -> i32`. It is held as a TypeTraitExpr that stands for the
+    /// type, as the right side of an `as` is read as one. A name (a path, generic arguments and a
     /// primitive included) and `typeof B` stay the expression they have
     /// always been, so `typeof A == B` keeps its meaning.
     ///
     /// `lhs` is the left operand and `kind` the operator just consumed; null,
-    /// with nothing consumed, when this is not a typeof comparison or the
-    /// right side is no such type.
-    priv fn _parse_typeof_rhs_type(self, lhs: *Expr, kind: TokenKind) -> *Expr? {
-        if kind != TokenKind::OpEqualEqual
-            && kind != TokenKind::OpExclaimEqual
-            && kind != TokenKind::KwNotEq {
+    /// with nothing consumed, when `lhs` is no type or the right side is no
+    /// such type.
+    priv fn _parse_compared_type(self, lhs: *Expr, kind: TokenKind) -> *Expr? {
+        if !self._is_equality(kind) {
             return &null
         }
 
-        if !isa_and_present<Expressions::TypeOfExpr>(typeof_side(lhs)) {
+        var *side? = typeof_side(lhs)
+        var *id?   = dyn_cast_if_present<NamedIdentExpr>(side)
+        if !isa_and_present<Expressions::TypeOfExpr>(side)
+            && (id == &null || self._type_verdict(id->name) != Self::NameVerdict::Type) {
             return &null
         }
 
@@ -3047,7 +3063,12 @@ pub class <T: type> ExprParse {
 
         // expect identifier (or a keyword that may name a member: `b.test(3)`)
         var kw_name = self.dyn()->is_member_name_keyword(self.dyn()->ig_kind())
-        if (!kw_name)
+        // Any other keyword touching the separator (`std::thread(..)`) was meant
+        // as the name; after a space or a line break it starts what follows.
+        var bare_kw = !kw_name
+            && is_keyword(self.dyn()->ig_kind())
+            && self.dyn()->current_ptr()->range.start == sep_range.end
+        if (!kw_name && !bare_kw)
             && !self.dyn()->check(
                 fn(k: TokenKind) -> bool {
                     return Self::_is_expr_ident_kind(k)
@@ -3066,6 +3087,8 @@ pub class <T: type> ExprParse {
         var id_tok   = *id_ptr
         if kw_name {
             id_tok = self.dyn()->keyword_as_name(id_tok)
+        } else if bare_kw {
+            id_tok = self.dyn()->keyword_needs_escape(id_tok, DiagID::S054E)
         }
 
         self.dyn()->advance() // consume identifier
@@ -3821,14 +3844,6 @@ pub class <T: type> ExprParse {
         } else if self.dyn()->check(TokenKind::KwStatic) {
             mode = Expressions::CastMode::Static
             self.dyn()->advance()
-        } else if self.dyn()->check(TokenKind::LitIdentifier)
-            && (self.dyn()->peek().kind == TokenKind::LitIdentifier
-                || is_primitive_type_word(self.dyn()->peek().kind))
-            && self.dyn()->ctx->get_spelling(self.dyn()->current()) == "view" {
-            // `view` is contextual: a mode only when a type name follows it on
-            // the same line, so a type named `view` still casts (`x as view`).
-            mode = Expressions::CastMode::View
-            self.dyn()->advance()
         }
 
         var target: *Type? = self.dyn()->parse_operand_type()
@@ -4047,15 +4062,14 @@ pub class <T: type> ExprParse {
         /// name. Postfix then sees the `(` or `::` and builds the CallExpr or
         /// the chain, exactly as it does after an identifier.
         /// `typeof u32` and `typeof T == u32` (eval.md "Type-based
-        /// branching") name the type itself: after `typeof`, or as the
-        /// other side of an equality, a bare primitive is the type operand
+        /// branching") name the type itself: after `typeof`, or as
+        /// either side of an equality, a bare primitive is the type operand
         /// OperatorTyping compares (a value comparison still reports it as a
         /// type, not a value, in Sema).
         var pk = self.dyn()->prev().kind
         var type_operand = pk == TokenKind::KwTypeOf
-            || pk == TokenKind::OpEqualEqual
-            || pk == TokenKind::OpExclaimEqual
-            || pk == TokenKind::KwNotEq
+            || self._is_equality(pk)
+            || self._is_equality(self.dyn()->ig_peek_kind())
         if self.dyn()->check(
             fn(k: TokenKind) -> bool {
                 return is_annotation(k)
@@ -6017,11 +6031,13 @@ pub class <T: type> ExprParse {
     /// if the next non-newline token is `k`, consume the newlines in
     /// front of it and return true; otherwise consume nothing.
     ///
-    /// asked for `=>`, `else`, `catch` and, after a try statement,
-    /// `finally`. The first three cannot begin a statement, and the value
-    /// forms require their `else`, so looking past a newline for one can
-    /// never take the start of the next statement. A `finally` directly
-    /// after a try statement belongs to it, on the next line too.
+    /// asked for `=>`, `else`, `catch`, after a try statement `finally`, a
+    /// declaration head's `->`, `requires` and `where`, and the `{` that
+    /// opens the body of a header. None of the words can begin a statement,
+    /// and the value forms require their `else`. A `finally` directly after
+    /// a try statement belongs to it, on the next line too, and so does a
+    /// `{` after a header: a declaration without a body, such as
+    /// `class C`, stays one only when something else comes next.
     pub fn _skip_nl_if_next(self, k: TokenKind) -> bool {
         if self._peek_kind_past_nl() != k {
             return false
@@ -7827,7 +7843,7 @@ pub class <T: type> ExprParse {
         }
 
         // body: block `{ ... }` or expression `= expr`
-        if self.dyn()->check(TokenKind::OpLBrace) {
+        if self.dyn()->_skip_nl_if_next(TokenKind::OpLBrace) {
             var block = self.dyn()->parse_compound()
             ce->body_kind  = FnBodyKind::Block
             ce->body_block = block

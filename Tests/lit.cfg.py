@@ -84,7 +84,10 @@ if sys.platform == "win32":
     # %SystemDrive%\ProgramData literally and litters the test dir with a
     # `%SystemDrive%/` tree of shell caches.
     for _v in ("SystemDrive", "ProgramData", "ALLUSERSPROFILE", "windir",
-               "USERPROFILE", "APPDATA", "LOCALAPPDATA"):
+               "USERPROFILE", "APPDATA", "LOCALAPPDATA",
+               # a python writes its pipes in the ANSI code page without it,
+               # which cannot hold the non-ASCII text some tests print
+               "PYTHONUTF8"):
         if _v in os.environ:
             config.environment[_v] = os.environ[_v]
 
@@ -198,8 +201,11 @@ config.substitutions.append(("%llvm_tree", _sh(os.path.dirname(_llvm_bin))))
 config.kairo_bin = kairo_bin
 # `kairo-static`: the compiler under test is a static ELF program, as a musl
 # build is. A dynamic one names its loader in its first page.
-with open(kairo_bin, "rb") as _f:
-    _head = _f.read(4096)
+try:
+    with open(kairo_bin, "rb") as _f:
+        _head = _f.read(4096)
+except OSError:  # listing tests (--show-tests) needs no compiler, and a CI runner has none
+    _head = b""
 if _head.startswith(b"\x7fELF") and b"/ld-" not in _head:
     config.available_features.add("kairo-static")
 config.tool_dir = _sh(os.path.dirname(kairo_bin))
@@ -530,8 +536,10 @@ config.substitutions.append(
         _sh(os.path.join(config.test_source_root, "overlay_builtins.py")),
         _sh(os.path.normpath(os.path.join(config.test_source_root, "..", "Lib"))))))
 # SC388W (naming conventions) is off suite-wide: tests spell names freely.
-# The tests of the warning turn it back on with `-W SC388`, which lifts -A.
-_kairo_naming = " -A SC388"
+# SC514W (a loop over a type pack not marked `eval`) is off too: the plain form
+# is accepted for one release, and tests that write it assert it still works.
+# The tests of a warning turn it back on with `-W SC388`, which lifts -A.
+_kairo_naming = " -A SC388 -A SC514"
 config.substitutions.append(("%kairo_overlay", _sh(kairo_bin) + " --error-format=basic" + _kairo_naming + _kairo_threads + _kairo_cpu + _clang_roots(with_builtins=False)))
 config.substitutions.append(("%kairo", _sh(kairo_bin) + " --error-format=basic" + _kairo_naming + _kairo_threads + _kairo_cpu + kairo_roots))
 
@@ -578,6 +586,13 @@ _wasmtime, _ = _find_program("wasmtime", [os.path.join(_home, ".cargo", "bin"), 
 if _wasmtime:
     config.available_features.add("wasmtime")
     config.substitutions.append(("%wasmtime", _sh(_wasmtime)))
+# --- strace --------------------------------------------------------------------
+# Makes a system call fail or take less than asked (-e inject=). REQUIRES:
+# strace, where it is installed and may trace.
+_strace = shutil.which("strace")
+if _strace and subprocess.call([_strace, "-qq", "-o", os.devnull, "true"],
+                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) == 0:
+    config.available_features.add("strace")
 # --- long-tests ----------------------------------------------------------------
 # Tests that take more than ~30 s (ksys sysroot builds, kcc/runtime-cache
 # rebuilds, huge codegen cases) say `// REQUIRES: long-tests`, so a normal

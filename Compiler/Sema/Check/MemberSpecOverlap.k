@@ -13,7 +13,7 @@
 ///     The specializations of a method sit in any file that imports its
 ///     class, and those files need not import each other, so no one file's
 ///     Sema sees them all. The driver asks once every file that can write one
-///     is typed (FrontendAction::_check_spec_overlaps).
+///     is typed (FrontendAction::check_spec_overlaps).
 ///
 ///   Part of the Kairo Project, under the Apache License v2.0 with the
 ///   Kairo Runtime Library Exception.

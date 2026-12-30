@@ -1,4 +1,4 @@
-// SIGNAL on Linux has the Linux numbering: SIGUSR1 is 10, SIGCHLD 17 and SIGBUS 7. signal_numbers/linux.k holds
+// SignalNumber on Linux has the Linux numbering: SIGUSR1 is 10, SIGCHLD 17 and SIGBUS 7. signal_numbers/linux.k holds
 // the table.
 
 fn main() -> i32 {

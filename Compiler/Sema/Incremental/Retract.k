@@ -189,7 +189,8 @@ pub fn retract_instances(gs:         *GlobalDisambigTable,
         }
     }
 
-    var drop: [*InstanceEntry]
+    var drop:   [*InstanceEntry]
+    var rewalk: [*InstanceEntry] // MixinObjectCheck walks them from the start
     for var i: usize = 0; i < all.size(); ++i {
         var *e = all[i]
         if e->use_at.is_valid() && e->primary != &null && !decl_is_imported(e->primary) {
@@ -212,6 +213,10 @@ pub fn retract_instances(gs:         *GlobalDisambigTable,
         // A member template's per-receiver walks run again at the next use:
         // what one made live may be re-armed below, or dropped.
         e->on_owners.clear()
+        if e->mixin_walks > 1 {
+            rewalk.push(e)
+        }
+
         var rearm = false
         if e->use_at.is_valid() && in_f.contains((sm->resolve(e->use_at.start).fid as u32) as u64) {
             rearm = true
@@ -277,6 +282,9 @@ pub fn retract_instances(gs:         *GlobalDisambigTable,
             e->layout_swept       = false
             st.rearmed += 1
             st.rearmed_list.push(e)
+            if e->mixin_walks == 1 {
+                rewalk.push(e)
+            }
         }
 
         if e->formed_fid != u32::MAX && in_f.contains(e->formed_fid as u64) {
@@ -289,7 +297,13 @@ pub fn retract_instances(gs:         *GlobalDisambigTable,
 
     st.dropped      = drop.size()
     st.dropped_list = drop.copy()
+    reg->forget_owner_uses()
     reg->drop_entries(&drop)
+    reg->drop_mixin_sites(&rewalk)
+    for var i: usize = 0; i < rewalk.size(); ++i {
+        rewalk[i]->mixin_walks = 0
+    }
+
     var tm1 = cxx::std::chrono::steady_clock::now()
 
     // The foreign registry: a USR that stands for a declaration of the set

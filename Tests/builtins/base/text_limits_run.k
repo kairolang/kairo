@@ -20,7 +20,7 @@ fn ck(ok: bool, id: i32) {
 fn zeros(n: usize) -> string {
     var s = ""
     for var i: usize = 0; i < n; ++i {
-        s.push_str("0")
+        s.push_string("0")
     }
     return s
 }
@@ -37,15 +37,15 @@ fn padded(const text: string, tail: string) -> string {
 }
 
 fn parse64(const s: string) -> f64 {
-    return f64::from_str(s) ?? 0.0
+    return f64::from_string(s) ?? 0.0
 }
 
 fn parse32(const s: string) -> f32 {
-    return f32::from_str(s) ?? 0.0f32
+    return f32::from_string(s) ?? 0.0f32
 }
 
 fn parse256(const s: string) -> u256 {
-    var r? = F256::from_str(s)
+    var r? = F256::from_string(s)
     if r? {
         return r.to_bits()
     }
@@ -66,7 +66,7 @@ fn main() -> i32 {
     // Just below the midpoint: the last digit one lower, nines to the 1001st digit.
     var below = t64.copy()
     below.pop()
-    below.push_str("4")
+    below.push_string("4")
     ck(parse64(padded(below, "")) == 1.0, 5)
 
     // f32: 1 + 2^-24.

@@ -4,7 +4,7 @@
 // one), and lookups in a child forked while another thread held the lock.
 //
 // --- lit wiring -----------------------------------------------------------
-// REQUIRES: run-x86_64-linux-gnu
+// REQUIRES: kcc, run-x86_64-linux-gnu
 // RUN: rm -rf %t.d && mkdir -p %t.d
 // RUN: %kcc --target=x86_64-linux-gnu -O1 %S/inputs/sites_table.c %S/../../../Lib/rt/panic_sites.c -o %t.d/app
 // RUN: %t.d/app > %t.d/out

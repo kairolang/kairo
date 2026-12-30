@@ -1,8 +1,8 @@
-// 'f' is fixed notation, so it is SC036E on anything but a float. f256 and f512 have no fixed notation, and there is
-// no 'F'.
+// 'f' is fixed notation, so it is SC036E on anything but a float, and there is no 'F'. f256 and f512 are floats: their
+// holes in floats() are accepted.
 
 class Shown {
-    fn repr(const self) -> string {
+    pub fn repr(const self) -> string {
         return "R!"
     }
 }
@@ -50,8 +50,6 @@ fn w_is(v: f64) -> f16 {
 // CHECK: .k:21:19: error [SC036E]: {{.*}}'f' is fixed notation and applies to floats
 // CHECK: .k:22:19: error [SC036E]: {{.*}}'f' is fixed notation and applies to floats
 // CHECK: .k:23:19: error [SC036E]: {{.*}}'f' is fixed notation and applies to floats
-// CHECK: .k:27:19: error [SC036E]: {{.*}}'f' does not apply to 'f256' or 'f512', which have no fixed notation; 'e' writes an exponent
-// CHECK: .k:28:19: error [SC036E]: {{.*}}'f' does not apply to 'f256' or 'f512'
 // CHECK: .k:29:19: error [SC036E]: {{.*}}'F' is not a format type
 // CHECK: .k:30:19: error [SC036E]: {{.*}}'#' applies to integers
 // CHECK: .k:31:19: error [SC036E]: {{.*}}'0' pads with zeros after the sign, so an alignment does not apply

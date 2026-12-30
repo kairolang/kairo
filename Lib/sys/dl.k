@@ -22,6 +22,9 @@ eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || d
 
 /// A loaded library. Moves, never copies; dropping it unloads the library
 /// and ignores what the OS says. The program's own image is never unloaded.
+///
+/// Join every thread that has used a Kairo library before you unload it: a
+/// thread that ends while the library is being unloaded can crash the program.
 pub class Library {
     priv var _raw:   usize = 0
     priv var _owned: bool  = false

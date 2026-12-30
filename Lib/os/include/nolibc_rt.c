@@ -19,6 +19,7 @@
  *                        program links the rest of this file and has no
  *                        StaticHeap, no mimalloc and no scheduler.
  *     errno              nolibc/errno.h's, per thread.
+ *     arguments          the table the start code fills (args.h).
  *     environment        getenv (the environment is empty) and strtol.
  *     exit hooks         atexit and __cxa_atexit register nothing: nothing
  *                        runs after the program.
@@ -520,6 +521,20 @@ void kairo_rt_crash_enter(void) {
         os_halt();
     }
 }
+
+/* --- the program's arguments ---------------------------------------------- */
+
+#include "args.h"
+
+struct os_args os_args_table;
+
+/* argument 0 alone, for a start that filled nothing */
+static char  os_args_empty[1];
+static char *os_args_alone[2] = {os_args_empty, 0};
+
+int os_args_count(void) { return os_args_table.count ? os_args_table.count : 1; }
+
+char **os_args_vector(void) { return os_args_table.count ? os_args_table.argv : os_args_alone; }
 
 /* --- function-local statics ---------------------------------------------- */
 

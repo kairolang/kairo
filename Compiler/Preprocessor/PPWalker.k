@@ -868,7 +868,7 @@ pub class PPWalker {
             self._check_undecided_def(hdr.name)
         }
 
-        if self._src->peek(0).kind != TokenKind::OpLBrace {
+        if !self._src->skip_to_brace() {
             if builtin {
                 self._recover_to_terminator()
             }
@@ -1674,7 +1674,8 @@ pub class PPWalker {
             return
         }
 
-        if k == TokenKind::KwEval && self._src->peek(1).kind == TokenKind::OpLBrace {
+        if k == TokenKind::KwEval
+            && self._src->peek(self._src->past_breaks(1)).kind == TokenKind::OpLBrace {
             self._group_next = true
             return
         }
@@ -1745,21 +1746,22 @@ pub class PPWalker {
             return
         }
 
-        // `ffi "c++"` NEWLINE `import "h"` (or a declaration, or `{`): the
-        // language string would stamp C++ linkage on whatever came next, so
-        // `fn main` would lose its C entry, and the `import` line would get S046E.
-        // Every documented form (imports.mdx, c-cpp-calling.mdx)
-        // keeps `ffi "lang"` and what it applies to on one line. Reported
-        // once, then read as the joined line, so nothing cascades.
-        var nl = self._ffi_breaks(0)
-        if nl > 0 {
+        // `ffi "c++"` NEWLINE `import "h"` (or a declaration): the language
+        // string would stamp C++ linkage on whatever came next, so `fn main`
+        // would lose its C entry, and the `import` line would get S046E.
+        // Every documented form (imports.mdx, c-cpp-calling.mdx) keeps
+        // `ffi "lang"` and what it applies to on one line. Reported once,
+        // then read as the joined line, so nothing cascades. A `{` can only
+        // open the block, so it stands on any later line.
+        var nl   = self._ffi_breaks(0)
+        var what = self._src->peek(2 + nl)
+        if nl > 0 && what.kind != TokenKind::OpLBrace {
             var lang = self._src->peek(1)
-            var what = self._src->peek(2 + nl)
             if !self._quiet {
                 var b = self._diag->report(
                     DiagCode(DiagID::S064E),
                     lang.range.start,
-                    "the declaration, block or import an ffi language string applies to must follow it on the same line",
+                    "the declaration or import an ffi language string applies to must follow it on the same line",
                 )
 
                 b.first(lang.range)
@@ -2013,7 +2015,7 @@ pub class PPWalker {
         self._emit_next() // ffi
         self._emit_next() // lang
         for var i: usize = 0; i < nl; ++i {
-            self._src->next() // the line break reported above: joined
+            self._src->next() // reported above, or ahead of a `{`: joined
         }
 
         // walk resumes; `{`/decl tokens copy normally. Macro invocations INSIDE
@@ -2458,7 +2460,7 @@ pub class PPWalker {
             // discard the balanced body so it doesn't leak into the output
             // stream; _recover_to_terminator stops at newlines and would
             // spill multi-line bodies.
-            if self._src->peek(0).kind == TokenKind::OpLBrace {
+            if self._src->skip_to_brace() {
                 self._src->next() // `{`
                 var d: i32 = 1
                 while !self._src->at_eof() && d > 0 {
@@ -2479,7 +2481,7 @@ pub class PPWalker {
         }
 
         self._check_undecided_def(hdr.name)
-        if self._src->peek(0).kind != TokenKind::OpLBrace {
+        if !self._src->skip_to_brace() {
             self._diag->report(
                 DiagCode(DiagID::S038E),
                 hdr.name.range.start,

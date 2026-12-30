@@ -196,7 +196,7 @@ fn main() -> i32 {
         return 13
     }
 
-    if prints([1, 2] as [i32]) {
+    if !prints([1, 2] as [i32]) {
         return 14
     }
 

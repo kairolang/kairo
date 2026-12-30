@@ -63,6 +63,7 @@ import AST::Node::CanonicalNodes::{
     BuiltinType,
     RecordType,
     builtin_info,
+    canon_has_atomic,
     canon_unqual,
 }
 import AST::Node::Casting::{
@@ -286,6 +287,12 @@ pub class PanicTypeIds derives PackSetOrder {
             return ""
         }
 
+        // `*atomic i64` and `*i64` are two C++ types, so each has a key.
+        if canon_has_atomic(t->canonical) {
+            var s = self._spell(c, cxx)
+            return if (s.size() == 0) => (s) else => s + " atomic"
+        }
+
         if c->is_dependent() || c->is_instantiation_dependent() {
             return ""
         }
@@ -369,7 +376,9 @@ pub class PanicTypeIds derives PackSetOrder {
                     s += p
                 }
 
-                return s + ")>"
+                // `@unwind(never) unsafe fn` is another C++ type.
+                s += if (f->is_noexcept) => (") noexcept>") else => ")>"
+                return s
             } case TypeKind::RecordType {
                 var *r  = cast<RecordType>(c)
                 var *d? = r->decl
@@ -702,7 +711,7 @@ pub class PanicSets {
     /// forms a panic result type. Canonical (canonicalize) and checked
     /// (check_collisions, at `at`); null when there is no Panic lang item,
     /// an element is unresolved, or the set collides.
-    fn form(self, at: SourceRange, t: *Type?, elems: *[*Type]) -> *Type? {
+    fn form(self, at: SourceRange, t: *Type?, elems: *[*Type], own: bool = false) -> *Type? {
         if t == &null || self.panic_enum() == &null {
             return &null
         }
@@ -723,13 +732,14 @@ pub class PanicSets {
         }
 
         var *r? = self.sc->lang_record(WellKnownType::Panic, &args)
-        self.note_formed(at, r)
+        self.note_formed(at, r, own)
         return r
     }
 
     /// Record `at` as where `t`'s set was formed, if no TU has yet: the
-    /// register-cliff remark's anchor (InstanceEntry::formed_at).
-    fn note_formed(self, at: SourceRange, t: *Type?) {
+    /// register-cliff remark's anchor (InstanceEntry::formed_at). `own`: the
+    /// set is the result of a function this TU declares.
+    fn note_formed(self, at: SourceRange, t: *Type?, own: bool = false) {
         if t == &null || is_null_addr(self.sc->instances) {
             return
         }
@@ -746,7 +756,12 @@ pub class PanicSets {
 
         // First in import order, not first in time: TUs that do not import
         // each other form sets side by side.
-        self.sc->instances->note_formed(e, self.sc->ctx->fid, at)
+        self.sc->instances->note_formed(
+            e,
+            self.sc->ctx->fid,
+            at,
+            own && !self.sc->in_imported_library(),
+        )
     }
 
     /// # sites

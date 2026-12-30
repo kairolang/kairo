@@ -1,5 +1,5 @@
 // Number text rows (ops.toml, group "num"):
-// `Append::append_to` into one reused string, and `FromStr::from_str` of the
+// `Append::append_to` into one reused string, and `FromString::from_string` of the
 // texts it wrote. The generator is support.k's, inlined so this file builds
 // against either library.
 ffi "c++" import "bench.h"
@@ -68,7 +68,7 @@ fn text_to_u64(digits: u64) {
         bench_tic()
         for var p: u64 = 0; p < PASSES; p += 1 {
             unsafe { bench_sink_ptr(&text[0] as unsafe *const void) }
-            for var i: usize = 0; i < COUNT as usize; i += 1 { acc += u64::from_str(text[i]) ?? 0 }
+            for var i: usize = 0; i < COUNT as usize; i += 1 { acc += u64::from_string(text[i]) ?? 0 }
         }
         bench_toc(acc)
     }
@@ -104,7 +104,7 @@ fn text_to_f64() {
         for var p: u64 = 0; p < PASSES; p += 1 {
             unsafe { bench_sink_ptr(&text[0] as unsafe *const void) }
             for var i: usize = 0; i < COUNT as usize; i += 1 {
-                acc += (f64::from_str(text[i]) ?? 0.0).to_bits()
+                acc += (f64::from_string(text[i]) ?? 0.0).to_bits()
             }
         }
         bench_toc(acc)

@@ -17,7 +17,7 @@
 import std::io
 
 // The reason `t.try_parse<T>()` raises: kind None at 0 when it accepts `t`.
-fn <T impl FromStr> reason_of(const t: string) -> ParseError {
+fn <T impl FromString> reason_of(const t: string) -> ParseError {
     try {
         var v = t.try_parse<T>()
         return ParseError { at: 0, kind: ParseErrorKind::None }
@@ -3620,7 +3620,7 @@ fn main() -> i32 {
                 io::println(f"FAIL case {i}: bits {BITS[i]:#x} printed {got} / {app} / {fs}, want {want}")
             }
         } else {
-            var r?  = f32::from_str(got)
+            var r?  = f32::from_string(got)
             var err = reason_of<f32>(got)
             var nan = (BITS[i] & 0x7FFFFFFFu32) > 0x7F800000u32
             if !(r?) || err.kind != ParseErrorKind::None || (!nan && r.to_bits() != BITS[i]) {

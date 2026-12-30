@@ -261,7 +261,8 @@ pub class IterLowering derives ASTWriter<IterLowering> {
     }
 
     fn transform_ranged_for_stmt(self, n: *RangedForStmt) -> [*Stmt] {
-        if n->is_eval && self._in_eval_fn > 0 {
+        // Over a type pack both spellings are one loop (EmitIR::_pack_for).
+        if n->is_eval && (self._in_eval_fn > 0 || n->iter_kind == IterKind::Pack) {
             n->is_eval = false
         }
 
@@ -1041,6 +1042,10 @@ pub class IterLowering derives ASTWriter<IterLowering> {
 
         // `k < n`, n the extent, holds wherever the element is read: the
         // subscript needs no bounds check (SubscriptExpr::in_bounds).
+        if LowerSynth::atomic_type(fa->element) {
+            elem = fa->element
+        }
+
         var *elem_at = self._subscript(at, base, self._use(k, at), elem)
         cast<SubscriptExpr>(elem_at)->in_bounds = true
         var body = self.list_builder<*Stmt>()
@@ -1590,6 +1595,12 @@ pub class IterLowering derives ASTWriter<IterLowering> {
                       place:  *Expr,
                       stable: bool) {
         if b->is_discard {
+            return
+        }
+
+        // `*x` names the atomic element; any other binder holds its value.
+        if LowerSynth::atomic_place(place) && !b->shorthand.has(BindingShorthand::Pointer) {
+            self._bind_one(b, body, at, self.synth.atomic_load(place), stable)
             return
         }
 

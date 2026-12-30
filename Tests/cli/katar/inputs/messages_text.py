@@ -27,9 +27,9 @@ def main():
         arc = os.path.join(work, label + ".ktar")
         with open(arc, "wb") as f:
             f.write(build_archive(entries))
-        p = subprocess.run([tool, arc, os.path.join(work, "dest")], capture_output=True, text=True)
+        p = subprocess.run([tool, arc, os.path.join(work, "dest")], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
         sys.stdout.write(p.stdout)
-    p = subprocess.run([tool, os.path.join(work, "missing.ktar"), "x"], capture_output=True, text=True)
+    p = subprocess.run([tool, os.path.join(work, "missing.ktar"), "x"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
     sys.stdout.write(p.stdout)
     return 0
 

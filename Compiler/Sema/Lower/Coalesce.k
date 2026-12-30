@@ -381,12 +381,7 @@ pub class CoalesceLowering derives ASTWriter<CoalesceLowering> {
             self.synth.punct(n->range, TokenKind::OpEqualEqual),
         )
 
-        eq->resolved_op    = n->resolved_op
-        eq->op_via_free    = n->op_via_free
-        eq->op_instance    = n->op_instance
-        eq->op_dep_args    = n->op_dep_args
-        eq->op_rewrite     = n->op_rewrite
-        eq->tag_eq         = n->tag_eq
+        eq->adopt_operator(n)
         eq->type_          = n->type_
         eq->value_category = Expr::ValueCategory::RValue
 
@@ -661,12 +656,19 @@ pub class CoalesceLowering derives ASTWriter<CoalesceLowering> {
             orig = unwrap!(bo)
         }
 
+        // An atomic step that a `?` reads is read once: the steps after it are
+        // a chain of their own, whose base is bound like any other.
+        var end = self._atomic_cut(c)
+        if end < c->steps.size() && !self._tests_before(c, end) {
+            return self._safe(self.synth.chain_split(c, end), call, bo)
+        }
+
         var stmts = self.list_builder<*Stmt>()
 
         // The base, readable once per test and once in the then-arm.
         var bvd: *VariableDecl? = null
         var *bx?                = self.tu.strip_parens(c->base)
-        if bx != &null && !isa<NamedIdentExpr>(bx) {
+        if bx != &null && (!isa<NamedIdentExpr>(bx) || LowerSynth::atomic_place(bx)) {
             bvd = self.synth.bind(
                 unwrap!(c->base)->range,
                 "safe",
@@ -680,7 +682,7 @@ pub class CoalesceLowering derives ASTWriter<CoalesceLowering> {
 
         var acc:   [ChainExpr::Step]
         var tests: [*Expr]
-        for var i: usize = 0; i < c->steps.size(); ++i {
+        for var i: usize = 0; i < end; ++i {
             var st = *c->steps.get(i)
             var qd = st.access_kind == ChainExpr::AccessKind::QuestionDot
             var qa = st.access_kind == ChainExpr::AccessKind::QuestionArrow
@@ -726,7 +728,7 @@ pub class CoalesceLowering derives ASTWriter<CoalesceLowering> {
         }
 
         var then_ty: *Type? = null
-        if call == &null {
+        if call == &null || end < c->steps.size() {
             then_ty = acc[last].resolved_type
         }
 
@@ -735,7 +737,12 @@ pub class CoalesceLowering derives ASTWriter<CoalesceLowering> {
         var *path_ = unwrap!(path)
 
         var then: *Expr = path_
-        if call != &null {
+        if end < c->steps.size() {
+            var *rest = self.synth.chain_split(c, end)
+            rest->base = path_
+            then       = self._safe(rest, call, bo)
+            then_ty    = orig->type_
+        } else if call != &null {
             // A method callee has no type; a function-pointer field's is
             // the field's own, the one the call was typed through.
             path_->type_ = c->type_
@@ -750,7 +757,9 @@ pub class CoalesceLowering derives ASTWriter<CoalesceLowering> {
             then_ty               = call->safe_result
         }
 
-        then = self._through_hop(then, call)
+        if end == c->steps.size() {
+            then = self._through_hop(then, call)
+        }
 
         var cond: *Expr? = null
         for var i: usize = 0; i < tests.size(); ++i {
@@ -876,6 +885,32 @@ pub class CoalesceLowering derives ASTWriter<CoalesceLowering> {
         return e
     }
 
+    /// How many steps of `c` run through the first atomic one that a later
+    /// `?.` or `?->` would read again; all of them when there is none.
+    priv fn _atomic_cut(self, c: *ChainExpr) -> usize {
+        for var i: usize = 0; i + 1 < c->steps.size(); ++i {
+            if LowerSynth::atomic_type(c->steps.get(i)->resolved_type)
+                && self._tests_before(c, c->steps.size(), i + 1) {
+                return i + 1
+            }
+        }
+
+        return c->steps.size()
+    }
+
+    /// One of the steps `from` up to `end` of `c` is a `?.` or a `?->`.
+    priv fn _tests_before(self, c: *ChainExpr, end: usize, from: usize = 0) -> bool {
+        for var i = from; i < end; ++i {
+            var ak = c->steps.get(i)->access_kind
+            if ak == ChainExpr::AccessKind::QuestionDot
+                || ak == ChainExpr::AccessKind::QuestionArrow {
+                return true
+            }
+        }
+
+        return false
+    }
+
     /// `c`'s base and its first `k` steps of `acc` (separators already
     /// made plain, earlier reads marked), as a new chain typed `ty`; the
     /// base alone when `k` is 0.
@@ -951,25 +986,57 @@ pub class CoalesceLowering derives ASTWriter<CoalesceLowering> {
     /// `*T?` -> `if p? => <p's value> as unsafe *T else &null`. The cast
     /// node is kept as the then-arm with the value as its operand, so
     /// OperatorLowering and EmitIR lower the `T as U?` they were told about.
+    ///
+    /// A `(unsafe *U)?` target of a raw pointer is the exception
+    /// (CastTyping rung 2b): C++ converts no other pointer to `Null<U*>`, so
+    /// the node casts to `U*`, inside a wrap of its own that makes the `?`,
+    /// lifted or not. A `W?` target reached through a constructor of W is
+    /// written the same way: the constructor makes the W.
     fn transform_type_cast_expr(self, n: *TypeCastExpr) -> *Expr {
         var *out = ASTWriter<CoalesceLowering>::transform_type_cast_expr(
             self,
             n,
         )
 
-        if !n->null_lift || n->is_poisoned() || n->type_ == &null || is_null_addr(n->operand) {
+        if n->is_poisoned() || n->type_ == &null || is_null_addr(n->operand) {
             return out
+        }
+
+        var *ty   = unwrap!(n->type_)
+        var held? = self.tu.nullable_inner(ty)
+        var rewrap = held != &null
+            && (n->reinterpret && self.tu.is_unsafe_ptr(held) || n->resolved_ctor != &null)
+        if !n->null_lift && !rewrap {
+            return out
+        }
+
+        var lift     = n->null_lift
+        var *cast_to = out
+        if rewrap {
+            var *wrap = TypeCastExpr::create(self.ctx, n->range, out, n->target)
+
+            wrap->type_          = ty
+            wrap->value_category = Expr::ValueCategory::RValue
+            wrap->nullable_wrap  = true
+            wrap->expr_flags     = n->expr_flags
+            n->target = unwrap!(held)
+            n->type_ = held
+            cast_to  = wrap
+        }
+
+        if !lift {
+            return cast_to
         }
 
         n->null_lift = false
         var stmts = self.list_builder<*Stmt>()
         var opd   = self._operand(n->operand, &stmts, "cast")
         n->operand = unwrap!(opd.value)
-        var raw   = self.tu.nullable_inner(n->type_) == &null
+        var raw   = self.tu.nullable_inner(ty) == &null
         var *none = NullLiteralExpr::create(self.ctx, n->range, raw)
-        none->type_          = n->type_
+        none->type_          = ty
         none->value_category = Expr::ValueCategory::RValue
-        var *ie = self._select(n->range, unwrap!(opd.#test), out, none, n->type_)
+        var *ie = self._select(n->range, unwrap!(opd.#test), cast_to, none, ty)
         return self._wrap(out, opd, &stmts, ie)
     }
 
@@ -1100,6 +1167,7 @@ pub class CoalesceLowering derives ASTWriter<CoalesceLowering> {
         )
 
         // The local is this expansion's own: its value moves out.
+        vd->handed_on = true
         var *mv = TypeCastExpr::create(
             self.ctx,
             e->range,

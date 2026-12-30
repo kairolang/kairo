@@ -99,7 +99,9 @@ import AST::DeclFacts::{
 import AST::Kind::TypeKind::TypeKind
 import AST::LangItems::{
     AllocFn,
+    FMT_DEBUG,
     LangAttrs,
+    fmt_spec_flags,
 }
 import AST::Mixin::TypeQual::TypeQual
 import AST::Node::Base::{
@@ -110,6 +112,7 @@ import AST::Node::Base::{
 }
 import AST::Node::CanonicalNodes::{
     BuiltinKind,
+    canon_has_atomic,
     canon_unqual,
 }
 import AST::Node::Casting::{
@@ -121,14 +124,18 @@ import AST::Node::Casting::{
 }
 import AST::Node::Declarations
 import AST::Node::Expressions::{
+    AssignOperatorExpr,
     BinaryOperatorExpr,
     CallExpr,
     ClosureExpr,
+    InitField,
     TryCatchExpr,
+    UnaryOperatorExpr,
 }
 import AST::Node::PrimaryExpressions::{
     ChainExpr,
     NamedIdentExpr,
+    StringLiteralExpr,
 }
 import AST::Node::Program::TopLevelKind
 import AST::Node::Statements::{
@@ -174,6 +181,7 @@ import Sema::Check::EffectPropagation::{
     panic_in_duck,
     panic_in_generic,
     panic_overridden_at,
+    panic_result_source,
     panic_set_of_fn,
     panic_set_through,
     panic_yield_step,
@@ -182,12 +190,14 @@ import Sema::Check::EffectPropagation::{
     pset_spelling,
 }
 import Sema::Check::ScriptRules::ScriptRules
+import Sema::Resolve::MemberLookup::MemberLookup
 import Sema::Resolve::NameLookup::NameLookup
 import Sema::SemaContext::{
     SemaContext,
     SemaPhase,
 }
 import Sema::Type::ArgumentDeduction::Deduction
+import Sema::Type::FormatRule::FormatRule
 import Sema::Type::PanicSets::PanicSets
 import Sema::Type::TypeUtil::TypeUtil
 import Support::NullAddr::is_null_addr
@@ -211,6 +221,7 @@ pub class PanicEffectChecking derives RecursiveASTVisitor<PanicEffectChecking> {
     pub var  sc:      *SemaContext
     priv var _tu:     TypeUtil
     priv var _sr:     ScriptRules
+    priv var _ml:     MemberLookup
     priv var _script: bool         = false
     /// Functions already judged: a method in a visibility group is reached
     /// through the group and through the method list.
@@ -249,6 +260,7 @@ pub class PanicEffectChecking derives RecursiveASTVisitor<PanicEffectChecking> {
         self.sc  = sc
         self._tu = TypeUtil(sc)
         self._sr = ScriptRules(sc)
+        self._ml = MemberLookup(sc)
     }
 
     fn run(self) {
@@ -386,7 +398,7 @@ pub class PanicEffectChecking derives RecursiveASTVisitor<PanicEffectChecking> {
     priv fn _structural_rows(self, e: *InstanceEntry) {
         for var r: usize = 0; r < e->rows.size(); ++r {
             var *row = e->rows[r]
-            if is_null_addr(row) || row->declared != &null || !row->ok {
+            if is_null_addr(row) {
                 continue
             }
 
@@ -396,84 +408,140 @@ pub class PanicEffectChecking derives RecursiveASTVisitor<PanicEffectChecking> {
             }
 
             self._rows_done.insert(key)
-            for var i: usize = 0; i < row->witnesses.size() && i < row->reqs.size(); ++i {
-                var *w? = dyn_cast_if_present<Declarations::FunctionDecl>(
-                    row->witnesses[i],
-                )
+            self.hold_row(row, e->use_at, "", e)
+        }
+    }
 
-                var *q? = dyn_cast<Declarations::FunctionDecl>(row->reqs[i])
+    /// §2.2's conformer subset for a structural `row`, reported at `where_`
+    /// (the conformer when that is no place): a bound's in the instance `e`,
+    /// or a place's where the language itself asks for the interface, an
+    /// f-string hole's `Repr`. `asks` says what that place is, and `asks_at`
+    /// is where the generic body of `e` has it.
+    pub fn hold_row(self,
+                    row:        *ConformanceRow,
+                    where_:     SourceRange,
+                    const asks: string,
+                    e:          *InstanceEntry? = null,
+                    asks_at:    SourceRange     = SourceRange()) {
+        if is_null_addr(row) || row->declared != &null || !row->ok {
+            return
+        }
 
-                if w == &null || q == &null || w == q {
-                    continue
+        for var i: usize = 0; i < row->witnesses.size() && i < row->reqs.size(); ++i {
+            var *w? = dyn_cast_if_present<Declarations::FunctionDecl>(
+                row->witnesses[i],
+            )
+
+            var *q? = dyn_cast<Declarations::FunctionDecl>(row->reqs[i])
+
+            if w == &null || q == &null || w == q {
+                continue
+            }
+
+            var at = if (where_.start.is_valid()) => (where_) else => w->range
+            self._handle_met(w, q, at)
+
+            var *through? = if (i < row->sources.size()
+                                && !is_null_addr(row->sources[i])) => (row->sources[i])
+                            else => row->iface
+            var a: [*Type]
+            var b: [*Type]
+            if panic_set_of_fn(&self._tu, w, &a) != PanicKnown::Set {
+                continue
+            }
+
+            var kb = panic_set_through(&self._tu, q, through, &b)
+
+            if kb == PanicKnown::Unknown {
+                continue
+            }
+
+            var out: [*Type]
+            for var k: usize = 0; k < a.size(); ++k {
+                if !pset_has(&b, a[k]) {
+                    out.push(a[k])
                 }
+            }
 
-                self._handle_met(
-                    w,
-                    q,
-                    if (e->use_at.start.is_valid()) => (e->use_at) else => w->range,
-                )
+            if out.size() == 0 {
+                continue
+            }
 
-                var *through? = if (i < row->sources.size()
-                                    && !is_null_addr(row->sources[i])) => (row->sources[i])
-                                else => row->iface
-                var a: [*Type]
-                var b: [*Type]
-                if panic_set_of_fn(&self._tu, w, &a) != PanicKnown::Set {
-                    continue
-                }
+            var names = pset_names(&self._tu, &out)
+            var verb  = if (out.size() == 1) => ("is") else => "are"
+            var xs    = self._tu.str(row->conformer)
+            var is    = self._tu.str(row->iface)
+            var qn    = self._qual_name(q)
+            var bld = self.sc->diag->report(
+                DiagID::SC208E,
+                at.start,
+                f"'{xs}' does not meet '{is}' here: {names} {verb} not in the panic set of '{qn}', which '{self._qual_name(w)}' implements",
+            )
 
-                var kb = panic_set_through(&self._tu, q, through, &b)
-
-                if kb == PanicKnown::Unknown {
-                    continue
-                }
-
-                var out: [*Type]
-                for var k: usize = 0; k < a.size(); ++k {
-                    if !pset_has(&b, a[k]) {
-                        out.push(a[k])
-                    }
-                }
-
-                if out.size() == 0 {
-                    continue
-                }
-
-                var names = pset_names(&self._tu, &out)
-                var verb  = if (out.size() == 1) => ("is") else => "are"
-                var xs    = self._tu.str(row->conformer)
-                var is    = self._tu.str(row->iface)
-                var qn    = self._qual_name(q)
-                var at = if (e->use_at.start.is_valid()) => (e->use_at) else => w->range
-                var bld = self.sc->diag->report(
-                    DiagID::SC208E,
-                    at.start,
-                    f"'{xs}' does not meet '{is}' here: {names} {verb} not in the panic set of '{qn}', which '{self._qual_name(w)}' implements",
-                )
-
+            if e != &null {
                 bld.first(
                     at,
                     f"'{ConformanceChecking(self.sc).inst_name(e)}' needs '{xs}' to implement '{is}'",
                 )
+            } else {
+                bld.first(at, asks)
+            }
 
-                var wat = if (w->panic_range.is_valid()) => (w->panic_range)
-                          else => self._name_range(w)
-                bld.note(
-                    DiagCode(DiagID::SC208N),
-                    w->range.start,
-                    f"'{self._qual_name(w)}' may panic with {names}",
-                )->child_first(wat)
-                var qat = if (q->panic_range.is_valid()) => (q->panic_range)
-                          else => self._name_range(q)
-                bld.note(
-                    DiagCode(DiagID::SC208N),
-                    q->range.start,
-                    named_declared_here(qn),
-                )->child_first(qat)
-                ConformanceChecking(self.sc).chain_notes(&bld, e)
-                bld.emit()
+            if asks != "" && e != &null {
+                bld.note(asks_at.start, asks)->child_first(asks_at)
+            }
+
+            var wat = if (w->panic_range.is_valid()) => (w->panic_range) else => self._name_range(w)
+            bld.note(
+                DiagCode(DiagID::SC208N),
+                w->range.start,
+                f"'{self._qual_name(w)}' may panic with {names}",
+            )->child_first(wat)
+            var qat = if (q->panic_range.is_valid()) => (q->panic_range) else => self._name_range(q)
+            bld.note(
+                DiagCode(DiagID::SC208N),
+                q->range.start,
+                named_declared_here(qn),
+            )->child_first(qat)
+            if e != &null {
+                ConformanceChecking(self.sc).chain_notes(&bld, unwrap!(e))
+            }
+
+            bld.emit()
+        }
+    }
+
+    /// An f-string hole asks its value's type for `Repr` and `ToString`, and
+    /// calls what it finds as a function that does not panic.
+    fn visit_string_literal_expr(self, n: *StringLiteralExpr) -> bool {
+        for var i: usize = 0; i < n->parts.size() && i < n->fmt_holes.size(); ++i {
+            var *h  = n->fmt_holes.get(i)
+            var *v? = self._tu.as_value(n->parts[i]->type_)
+            if h->conv == &null && !h->deferred
+                || v == &null
+                || v->is_dependent()
+                || v->is_instantiation_dependent() {
+                continue
+            }
+
+            var rule                   = FormatRule(self.sc, &self._tu)
+            var miss: *ConformanceRow? = null
+            rule.asks(
+                unwrap!(v),
+                (fmt_spec_flags(h->spec) & (FMT_DEBUG as u64)) != 0,
+                &miss,
+            )
+
+            for var r: usize = 0; r < rule.rows.size(); ++r {
+                self.hold_row(
+                    rule.rows[r],
+                    n->parts[i]->range,
+                    f"this hole prints '{self._tu.str(rule.rows[r]->conformer)}'",
+                )
             }
         }
+
+        return true
     }
 
     priv fn _methods_of(self, d: *Decl?) -> FrozenList<*Declarations::FunctionDecl> {
@@ -780,6 +848,34 @@ pub class PanicEffectChecking derives RecursiveASTVisitor<PanicEffectChecking> {
         }
 
         return true
+    }
+
+    /// A value in another number type of its field may panic with no more than
+    /// the value in the tree: the function's set, and what a `try` around it
+    /// catches, are of that one. In a function of its own (ValueForm::in_class)
+    /// it cannot leave with an error at all.
+    fn traverse_value_forms(self, f: *InitField) {
+        self.sc->diag->push_suppress()
+        for var i: usize = 0; i < f->forms.size(); ++i {
+            var *v  = f->forms.get(i)
+            var of  = PanicWalk(self.sc)
+            var own = PanicWalk(self.sc)
+            of.walk_expr(v->of)
+            own.walk_expr(v->value)
+            v->dropped = v->dropped
+                || own.unbound_at.size() > of.unbound_at.size()
+                || v->in_class && (of.escape.size() > 0 || of.unbound_at.size() > 0)
+            for var k: usize = 0; k < own.escape.size(); ++k {
+                v->dropped = v->dropped || !pset_has(&of.escape, own.escape[k])
+            }
+
+            for var k: usize = 0; !v->dropped && k < own.tries.size(); ++k {
+                self._judge_try(&own.tries[k])
+            }
+        }
+
+        self.walk_value_forms(f)
+        self.sc->diag->pop_suppress()
     }
 
     /// The arm whose binding a `panic e` names, or null.
@@ -1577,6 +1673,64 @@ pub class PanicEffectChecking derives RecursiveASTVisitor<PanicEffectChecking> {
         }
 
         return true
+    }
+
+    fn visit_assign_operator_expr(self, n: *AssignOperatorExpr) -> bool {
+        self._atomic_update(n->lhs, n->op_token.range, n->resolved_op)
+        return true
+    }
+
+    fn visit_unary_operator_expr(self, n: *UnaryOperatorExpr) -> bool {
+        if n->op_token.kind == TokenKind::OpPlusPlus
+            || n->op_token.kind == TokenKind::OpMinusMinus {
+            self._atomic_update(n->operand, n->op_token.range, n->resolved_op)
+        }
+
+        return true
+    }
+
+    /// SC513E for the update of the place `lhs` by the operator at `at`, when
+    /// the place is an atomic and the operator `d` can panic: the panic leaves
+    /// between the read and the write, so the two cannot be one operation. A
+    /// set nobody knows counts as one that can, and an operator that cannot
+    /// panic is called as its base method or its requirement declares it.
+    priv fn _atomic_update(self, lhs: *Expr, at: SourceRange, d: *Decl?) {
+        var *f? = dyn_cast_if_present<Declarations::FunctionDecl>(d)
+        if f == &null || is_null_addr(lhs) || lhs->type_ == &null {
+            return
+        }
+
+        var *t? = unwrap!(lhs->type_)->canonical
+        if !canon_has_atomic(t) {
+            return
+        }
+
+        var *by?         = f
+        var set: [*Type]
+        if panic_set_of_fn(&self._tu, f, &set) == PanicKnown::No {
+            var bt:  *Type?           = null
+            var row: *ConformanceRow? = null
+            by = panic_result_source(&self._tu, &self._ml, f, &bt, &row)
+        }
+
+        if by == &null {
+            return
+        }
+
+        const sym = self.sc->ctx->get_spelling(at)
+        const ty  = self._tu.str(canon_unqual(t))
+        var b = self.sc->diag->report(
+            DiagID::SC513E,
+            at.start,
+            f"'{sym}' of '{ty}' can panic, so the update cannot be one atomic operation; use compare_exchange",
+        )
+
+        b.first(at)
+        b.note(by->range.start, "the operator that can panic is declared here")->child_first(
+            self._name_range(unwrap!(by)),
+        )
+
+        b.emit()
     }
 
     fn visit_named_ident_expr(self, n: *NamedIdentExpr) -> bool {

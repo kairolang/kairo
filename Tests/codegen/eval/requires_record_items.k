@@ -35,11 +35,16 @@ fn main() -> i32 {
 // RUN: %kairo %s -o %t.exe --cache-dir %t.d
 // RUN: %t.exe; test $? -eq 7
 
-// A bad instance is clang's error, at the predicate, with the Kairo use as
-// the instantiation note.
-// RUN: sed -e 's/Ring<8>/Ring<6>/' -e 's/Small<\[u8; 8\]>/Small<[u8; 64]>/' -e 's/Both<i32, 4>/Both<i32, 3>/' %s > %t.bad.k
+// A bad instance is the error at its use where Kairo decides the predicate.
+// RUN: sed -e 's/Small<\[u8; 8\]>/Small<[u8; 64]>/' %s > %t.bad.k
 // RUN: rm -rf %t.e
 // RUN: { %kairo %t.bad.k -o %t.bad --cache-dir %t.e 2>&1 || true; } | %FileCheck %s --check-prefix=BAD
-// BAD-DAG: error [CL001E]: static assertion failed due to requirement '{{.*}}is_pow2(6)': requires clause of 'Ring' not satisfied
-// BAD-DAG: error [CL001E]: static assertion failed due to requirement 'sizeof(unsigned char[64]) <= {{.*}}LIMIT': requires clause of 'Small' not satisfied
-// BAD-DAG: error [CL001E]: static assertion failed due to requirement '{{.*}}is_pow2(3)': requires clause of 'Both' not satisfied
+// BAD: error [SC300E]: 'Small<[u8; 64]>' cannot be used: its 'requires' clause does not hold
+
+// One that names an eval fn is clang's error, at the predicate, with the
+// Kairo use as the instantiation note.
+// RUN: sed -e 's/Ring<8>/Ring<6>/' -e 's/Both<i32, 4>/Both<i32, 3>/' %s > %t.eval.k
+// RUN: rm -rf %t.f
+// RUN: { %kairo %t.eval.k -o %t.eval --cache-dir %t.f 2>&1 || true; } | %FileCheck %s --check-prefix=EVAL
+// EVAL-DAG: error [CL001E]: static assertion failed due to requirement '{{.*}}is_pow2(6)': requires clause of 'Ring' not satisfied
+// EVAL-DAG: error [CL001E]: static assertion failed due to requirement '{{.*}}is_pow2(3)': requires clause of 'Both' not satisfied

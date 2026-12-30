@@ -47,6 +47,7 @@ import AST::Node::CanonicalNodes::{
     QUAL_CONST,
     QualifiedType,
     RecordType,
+    canon_has_atomic,
     canon_has_const,
     canon_quals,
     canon_unqual,
@@ -84,7 +85,10 @@ import Sema::Type::Conversion::{
     ImplicitRank,
 }
 import Sema::Type::Substitution::Substitution
-import Sema::Type::TypeUtil::TypeUtil
+import Sema::Type::TypeUtil::{
+    TypeUtil,
+    holds_atomic,
+}
 import Support::NullAddr::is_null_addr
 
 /// Unification on top of Substitution: what the bindings are deduced
@@ -96,6 +100,9 @@ pub class Deduction derives Substitution {
     /// an argument. OverloadResolution then ranks an argument against its
     /// parameter with them substituted in.
     pub var seeded: bool = false
+    /// How many bindings stood before the first argument was ranked: what
+    /// the call wrote, and what its receiver gave.
+    pub var given: usize = 0
     /// The last dependent `T&&` parameter unify() matched: how its referee
     /// matched the argument, before the category-blind cap unify() returns.
     /// It is the binding's rank for an argument known to be an rvalue, or
@@ -112,6 +119,21 @@ pub class Deduction derives Substitution {
         self.sc   = sc
         self.conv = conv
         self.tu   = TypeUtil(sc)
+    }
+
+    /// `t` is known, and what the call wrote and the receiver gave do not
+    /// say it: an argument bound a parameter it names.
+    fn from_argument(self, t: *Type?) -> bool {
+        var first = Substitution(self.sc)
+        for var i: usize = 0; i < self.given; ++i {
+            first.bind(
+                self.bindings[i].owner,
+                self.bindings[i].index,
+                self.bindings[i].ty,
+            )
+        }
+
+        return self.substitute(t) != &null && first.substitute(t) == &null
     }
 
     /// `extend <T> Vec<T>` reached through a `Vec<i64>`: T := i64, before any
@@ -332,7 +354,10 @@ pub class Deduction derives Substitution {
 
         if isa_and_present<GenericParamType>(param) {
             var *g = cast<GenericParamType>(unwrap!(param))
-            if g->owner == &null {
+            // Generic code reads and writes its T as a plain value, so no T is
+            // ever deduced atomic, nor an array of atomics (`fn <T> f(p: *T)`
+            // against a `*atomic i64`).
+            if g->owner == &null || holds_atomic(arg) {
                 return ImplicitRank::None
             }
 
@@ -576,6 +601,15 @@ pub class Deduction derives Substitution {
                     return ImplicitRank::None
                 }
 
+                // As C++ deduces ([temp.deduct.call]/4): the argument itself
+                // may be `noexcept` where P is not, which ranks as the
+                // conversion it is at a concrete P (Conversion::implicit); a
+                // type inside another is the same type.
+                var sheds = af->is_noexcept && !pf->is_noexcept
+                if pf->is_raw && pf->is_noexcept != af->is_noexcept && (pf->is_noexcept || !top) {
+                    return ImplicitRank::None
+                }
+
                 for var i: usize = 0; i < pf->params.size(); ++i {
                     if self.unify(pf->params[i], af->params[i], false) == ImplicitRank::None {
                         return ImplicitRank::None
@@ -586,13 +620,15 @@ pub class Deduction derives Substitution {
                     return ImplicitRank::None
                 }
 
-                if pf->return_type == &null {
-                    return ImplicitRank::Exact
-                }
+                var r = if (pf->return_type == &null) => (ImplicitRank::Exact)
+                        else => self.unify(
+                            pf->return_type,
+                            af->return_type,
+                            false,
+                        )
 
-                return self._inner(
-                    self.unify(pf->return_type, af->return_type, false),
-                )
+                return if (sheds && r != ImplicitRank::None) => (ImplicitRank::Converted)
+                       else => self._inner(r)
             } case TypeKind::RecordType {
                 var *pr = cast<RecordType>(unwrap!(param))
                 var *ar = cast<RecordType>(unwrap!(arg))
@@ -818,6 +854,10 @@ pub class Deduction derives Substitution {
     /// outermost level of a pointer or a slice only ([temp.deduct.call]/4):
     /// deeper levels must match, or `**const T` would accept a `**T`.
     priv fn _unify_adding_quals(self, pe: *QualifiedType, ae: *Type?) -> ImplicitRank {
+        if canon_has_atomic(pe) != canon_has_atomic(ae) { // never added: quals_fit
+            return ImplicitRank::None
+        }
+
         var pq     = pe->quals
         var aq     = canon_quals(ae)
         var *rest? = self.sc->types->qualified(canon_unqual(ae), (aq & ~pq))

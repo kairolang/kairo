@@ -12,6 +12,6 @@ pub struct Config {
 pub eval SMALL = Config(4, "small")
 
 pub class <eval C: Config> Widget {
-    fn Widget(self) { }
-    fn size(const self) -> i32 { return C.size }
+    pub fn Widget(self) { }
+    pub fn size(const self) -> i32 { return C.size }
 }

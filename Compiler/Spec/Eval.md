@@ -1,25 +1,15 @@
 # Compile-time evaluation
 
-Document identifier: KS-SYN-0002
-
-Issue: 1.0-w01
-
-Date: 2026-12-23
-
-Quality state: draft
-
-Visibility: public
-
-Applicability: kairo 0.3.5 to 0.3.5, all targets
-
-Supersedes: none
-
-Author: D. Kartik,
-
-Kind: language
-
-Page code: EVALCT
-
+Document identifier: KS-SYN-0002  
+Issue: 1.0-w01  
+Date: 2026-12-23  
+Quality state: draft  
+Visibility: public  
+Applicability: kairo 0.3.5 to 0.3.5, all targets  
+Supersedes: none  
+Author: D. Kartik,  
+Kind: language  
+Page code: EVALCT  
 Status: partly implemented (kairo 0.3.5).
 
 ## 2 Scope
@@ -36,7 +26,7 @@ This page specifies how the compiler checks and folds `eval` constructs. The lan
 
 EVALCT-1 The backend evaluates `eval` values (see KS-TLC-0001 1.0-w01 3.1). Sema type-checks every eval construct and checks that it is evaluable (see 3.3).
 
-EVALCT-2 An `eval` constant with no initialiser is `SC185E`.
+EVALCT-2 An `eval` constant with no initializer is `SC185E`.
 
 EVALCT-3 The backend evaluates an `eval assert` as well (see 3.3.7), so a condition that only Kairo could evaluate fails there (`CL001E`).
 
@@ -79,7 +69,7 @@ d. Parentheses.
 
 e. `as` to an integer type.
 
-f. A `const` or `eval` name or an eval field whose initialiser folds.
+f. A `const` or `eval` name or an eval field whose initializer folds.
 
 g. An imported C++ `constexpr` variable of integer type.
 
@@ -107,7 +97,7 @@ EVALCT-12 After substitution, a value whose operands are all values folds.
 
 #### 3.1.3 Evaluable values
 
-EVALCT-13 The literals that table 3 lists in 3.1.3 are compile-time values as the initialiser of an `eval` binding, except those of its last row.
+EVALCT-13 The literals that table 3 lists in 3.1.3 are compile-time values as the initializer of an `eval` binding, except those of its last row.
 
 TABLE 3. Evaluable values
 
@@ -294,7 +284,7 @@ EVALCT-60 The `eval` function of an extent or an argument can have no value at a
 
 EVALCT-61 An `eval` constructor call is a value argument, as in `Grid<Pt(2, 3)>`.
 
-EVALCT-62 An eval binding whose initialiser is a constructor call over literals or such calls stands for that call. `Grid<P>` with `eval P = Pt(2, 3)` and `Grid<Pt(2, 3)>` are one type.
+EVALCT-62 An eval binding whose initializer is a constructor call over literals or such calls stands for that call. `Grid<P>` with `eval P = Pt(2, 3)` and `Grid<Pt(2, 3)>` are one type.
 
 EVALCT-63 A binding that an `eval` function computes, and whose value the compiler cannot compute, is identified by its name.
 
@@ -343,7 +333,7 @@ EVALCT-77 For a class that is not structural, `SC183E` names the first offender,
 
 EVALCT-78 An argument for a parameter of an eval class type is an eval binding or an eval constructor call.
 
-#### 3.1.8 `requires` predicates
+#### 3.1.8 Predicates of a requires clause
 
 EVALCT-79 A `requires` value predicate is an eval context. A `T impl I` or `T derives B` conjunct is not a value predicate.
 
@@ -351,7 +341,7 @@ EVALCT-80 A predicate that reads a run-time value is `SC186E` "requires expressi
 
 EVALCT-81 The backend evaluates the predicates of a function, once for a plain function and once for each instance of a generic one.
 
-### 3.2 `eval if`
+### 3.2 Conditional code with eval if
 
 #### 3.2.1 Folding
 
@@ -390,7 +380,7 @@ a. Literals and parentheses.
 
 b. `!`, `&&`, `||`, comparisons and integer arithmetic.
 
-c. An `eval` name whose initialiser folds.
+c. An `eval` name whose initializer folds.
 
 d. An imported C++ `constexpr` variable of integer, `bool` or unscoped enumeration type.
 
@@ -403,7 +393,7 @@ EVALCT-87 `~`, an `as` cast and a `const` name do not fold in a condition (`SC23
 
 EVALCT-88 A local of a function body is not visible to the fold, so an `eval if` there on a local eval constant does not fold.
 
-##### 3.2.1.3 Macros and `compile_error!` in a branch
+##### 3.2.1.3 Macros and compile_error! in a branch
 
 EVALCT-89 A branch that the preprocessor decides false defines no macro. A macro defined in a branch that it cannot decide is `S109E` (see KS-LEX-0001 1.0-w01 3.6.3).
 
@@ -448,9 +438,9 @@ EVALCT-104 `__builtin_is_declared` in the `eval if` of an interface is `SC342E`,
 
 EVALCT-105 `SC132E` on a condition that reads a fact of a type parameter has the note `SC132N` in a generic extension. In an interface it has no note. The note points to `extend <...> requires <condition>`.
 
-#### 3.2.2 `defined!`
+#### 3.2.2 Macro defined!
 
-##### 3.2.2.1 Value of `defined!`
+##### 3.2.2.1 Value of defined!
 
 EVALCT-106 `defined!(NAME)` answers from the macro table of Kairo and from the macros of the C and C++ headers that the file imports.
 
@@ -460,7 +450,7 @@ EVALCT-108 The result is a `bool`, and `defined!(X) as i32` gives the integer.
 
 EXAMPLE: A platform test is written `defined!(__linux__)`.
 
-##### 3.2.2.2 `ffi` imports under a condition
+##### 3.2.2.2 FFI imports under a condition
 
 EVALCT-109 An `ffi import` inside an `eval if` branch is read only for the targets where the branch is taken, when the condition uses only these:
 
@@ -513,7 +503,7 @@ EVALCT-118 `false && <fact>`, `<fact> && false`, `true || <fact>` and `<fact> ||
 
 EVALCT-119 A condition is deferred when it does not fold at once and one of these holds:
 
-a. It touches a type fact, directly or through the initialiser of an `eval` constant.
+a. It touches a type fact, directly or through the initializer of an `eval` constant.
 
 b. It names a constant that only a deferred branch declares.
 
@@ -530,7 +520,7 @@ EVALCT-124 Two declarations in different branches of one deferred `eval if` neve
 
 EVALCT-125 A type declared in a deferred branch is `SC231E`.
 
-EVALCT-126 A `sizeof`, `alignof` or triviality fact of a type parameter in a condition at declaration scope is `SC132E`. The note `SC132N` names the partial specialisation selected by `requires` to write in its place.
+EVALCT-126 A `sizeof`, `alignof` or triviality fact of a type parameter in a condition at declaration scope is `SC132E`. The note `SC132N` names the partial specialization selected by `requires` to write in its place.
 
 EVALCT-127 A value parameter or a `typeof` of a type parameter in a condition at declaration scope is `SC230E`.
 
@@ -557,7 +547,7 @@ EVALCT-133 A condition in a function body that cannot be answered then, such as 
 
 EVALCT-134 A call of `__builtin_is_nullable` in an `eval if` of a function body over a type parameter is left for the backend, as `__builtin_is_same` is.
 
-#### 3.2.4 `typeof`, `impl` and type queries in a function body
+#### 3.2.4 Type queries, typeof and impl in a function body
 
 EVALCT-135 In a function body, Sema decides `typeof A == B` over two concrete types, and the untaken branch is dropped before it is typed.
 
@@ -573,7 +563,7 @@ EVALCT-140 An eval context is one of these:
 
 a. The body of an `eval` function or of an `eval(maybe) fn`.
 
-b. The initialiser of an `eval` binding or field.
+b. The initializer of an `eval` binding or field.
 
 c. The operand of `eval e`.
 
@@ -592,7 +582,7 @@ EVALCT-142 The rules that table 5 lists in 3.3.1 apply to these:
 
 a. The body of an `eval` function.
 
-b. The initialiser of an `eval` binding or field.
+b. The initializer of an `eval` binding or field.
 
 c. The operand of `eval e`.
 
@@ -641,7 +631,7 @@ d. An `f8e4m3` or `f8e5m2` value.
 
 e. A conversion between `f80` and `f256` or `f512`.
 
-#### 3.3.2 Eval-able expressions and the imported `constexpr` variable
+#### 3.3.2 Eval-able expressions and the imported constexpr variable
 
 EVALCT-152 These expressions are eval-able:
 
@@ -678,7 +668,7 @@ EXAMPLE: `Buf<K>` is `Buf<4>` when the header has `constexpr unsigned K = 4;`.
 
 EVALCT-154 A C++ variable that is not `constexpr` is a run-time value, a `const int` and an in-class `static const` member included.
 
-#### 3.3.3 The body and the calls of an `eval fn`
+#### 3.3.3 The body and the calls of an eval fn
 
 EVALCT-155 The body of an `eval` function is part of its interface, as the body of an `inline` function is.
 
@@ -686,7 +676,7 @@ RATIONALE: An importer needs the body to evaluate a call.
 
 EVALCT-156 A use of an `eval` function that no file of the build defines is an error at the use, with a note at the declaration. The same holds for a member template of a record that is not generic.
 
-EVALCT-157 A free generic function and a member of a generic record are not checked in this way, since a specialisation may serve them.
+EVALCT-157 A free generic function and a member of a generic record are not checked in this way, since a specialization may serve them.
 
 EVALCT-158 A closure inside an `eval` function is accepted, and its body is checked as an eval context.
 
@@ -719,7 +709,7 @@ EXAMPLE: `eval M: i32 = 64 / 0` is reported at the divisor and never reaches the
 
 EVALCT-165 A zero that only evaluation produces is the `CL001E` of the backend. An example is an `eval` function that divides by a parameter and is called with 0.
 
-#### 3.3.6 `eval for`
+#### 3.3.6 Loops with eval for
 
 EVALCT-166 The iterable of an `eval for` is one of these:
 
@@ -755,7 +745,7 @@ EVALCT-173 A failing call inside a copy reaches a `try` around the loop.
 
 EVALCT-174 Inside an `eval` function an `eval for` is an ordinary loop, which can be over a parameter, and none of the rules of this clause applies.
 
-#### 3.3.7 `eval assert`
+#### 3.3.7 Assertions with eval assert
 
 EVALCT-175 `eval assert cond, "message"` is the compile-time assertion, and its condition shall be eval-able.
 

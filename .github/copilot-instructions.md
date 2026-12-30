@@ -119,4 +119,4 @@ A comment states the invariant a line protects, the constraint that forces its s
 - One logical change per commit. Unrelated changes in one pull request are a finding.
 - A pull request targets the release branch in progress (`release/<major>.<minor>.x`), not `main`.
 - A fix names the issue it fixes and adds the test that fails without it. A user-visible change says so in the description, so that it reaches the release notes.
-- Substantial AI assistance is noted in the description (`AI_POLICY.md`).
+- Substantial AI assistance is noted in the description (`.github/AI_POLICY.md`).

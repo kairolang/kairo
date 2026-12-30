@@ -119,7 +119,8 @@ pub class EmitCXXHeader {
         // An empty TU declares nothing, and header includes follow Complete
         // dependencies on declarations, so nothing could include its header.
         // Emptiness is the PREAMBLE plan's fact, the same one the driver
-        // skips codegen on, so the two cannot disagree about a TU.
+        // skips codegen on, but for the file of the atomic methods, which has
+        // a header and no object.
         {
             var pcg = CodegenContext(
                 self._ctx,
@@ -129,6 +130,7 @@ pub class EmitCXXHeader {
             )
 
             var pplan = EmitPlan(&pcg, PlanMode::Preamble)
+            pplan.for_header = true
             pplan.run()
             if pplan.is_empty() {
                 return ""
@@ -144,6 +146,7 @@ pub class EmitCXXHeader {
         }
 
         var cg = CodegenContext(self._ctx, &ts, self._psym, self._instances)
+        cg.for_cxx = true
 
         var plan = EmitPlan(&cg, PlanMode::Header)
         plan.spell()->inline_lanes = true
@@ -218,6 +221,13 @@ pub class EmitCXXHeader {
         // do: they are part of the interface. Out of line, so the class
         // definitions stay byte-identical to every TU's (Pipeline.md invariant 24).
         ir.emit_visible(&plan)
+        // Last, so that no line of the header moves and the names it spells
+        // are guarded with the rest. The bridge's headers are never compiled
+        // to an object.
+        if !self.line_directives {
+            ir.abi_header_number(tu)
+        }
+
         cg.advance_phase(CodegenPhase::Emitted)
         if ts.line_mode {
             ts.brk() // the last line is still buffered

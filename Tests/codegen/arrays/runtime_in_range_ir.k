@@ -49,9 +49,9 @@ fn main() -> i32 {
 // RUN: rm -rf %t && mkdir -p %t && cd %t && %kairo %s -O1 --emit llvm-ir -o %t/out.ll 2>&1
 // RUN: %FileCheck %s --input-file=%t/out.ll
 // CHECK-LABEL: define {{.*}}6provenE{{[my]}}(
-// CHECK-NOT:   __kairo_ix_fail
+// CHECK-NOT:   kairo_rt_index_fail
 // CHECK-LABEL: define {{.*}}7writtenE{{[my]}}(
-// CHECK:       __kairo_ix_fail
+// CHECK:       kairo_rt_index_fail
 // CHECK-LABEL: define {{.*}}5otherE{{[my][my]}}(
-// CHECK:       __kairo_ix_fail
+// CHECK:       kairo_rt_index_fail
 // CHECK-LABEL: define {{.*}} @main(

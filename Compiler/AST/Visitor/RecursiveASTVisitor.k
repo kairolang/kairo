@@ -1274,9 +1274,7 @@ pub class <D: type> RecursiveASTVisitor {
             }
 
             var *f = n->fields.get(i) // *InitField (name token skip)
-            if f->value != &null {
-                self.dyn()->dispatch_expr(f->value) // discard
-            }
+            self.dyn()->traverse_init_field(n, f)
         }
 
         return n
@@ -1294,12 +1292,33 @@ pub class <D: type> RecursiveASTVisitor {
             }
 
             var *f = n->fields.get(i) // *InitField
-            if f->value != &null {
-                self.dyn()->dispatch_expr(f->value) // discard
-            }
+            self.dyn()->traverse_init_field(n, f)
         }
 
         return n
+    }
+
+    /// Field `f` of the braces `n`.
+    fn traverse_init_field(self, n: *Expr, f: *Expressions::InitField) {
+        if f->value != &null {
+            self.dyn()->dispatch_expr(f->value) // discard
+        }
+
+        self.dyn()->traverse_value_forms(f)
+    }
+
+    /// The values of `f` in its other number types (InitField::forms). Each
+    /// repeats what the tree holds in `value`, so a walk enters them only where
+    /// it leaves facts on nodes that the lowerings read: it defines this method
+    /// to call walk_value_forms, and reports nothing there.
+    fn traverse_value_forms(self, f: *Expressions::InitField) { }
+
+    fn walk_value_forms(self, f: *Expressions::InitField) {
+        for var i: usize = 0; i < f->forms.size() && !self.stop; ++i {
+            if !f->forms.get(i)->dropped {
+                self.dyn()->dispatch_expr(f->forms.get(i)->value) // discard
+            }
+        }
     }
 
     fn traverse_chain_expr(self, n: *ChainExpr) -> *ChainExpr {

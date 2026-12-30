@@ -85,6 +85,21 @@ eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || d
     /// A new thread's entry: called once, on the new thread, with `arg`.
     pub type Entry = unsafe fn(unsafe *void)
 
+    // Calls a new thread's entry. No exception may leave it: the caller is the
+    // C library's or the system's. A call that may unwind would make every
+    // program with a thread link the C++ exception runtime. A compiler that
+    // refuses `@unwind(never)` on a type takes the plain call.
+    eval if defined!(__kairo_unwind_fn_types__) {
+        priv inline fn run_entry(entry: Entry, arg: unsafe *void) unsafe {
+            const quiet = entry as @unwind(never) unsafe fn(unsafe *void)
+            quiet(arg)
+        }
+    } else {
+        priv inline fn run_entry(entry: Entry, arg: unsafe *void) unsafe {
+            entry(arg)
+        }
+    }
+
     pub struct Options {
         /// 0: `mem::STACK_SIZE` on a hosted OS (8 MiB), so every thread has
         /// the stack the main thread has whatever the C library's default is;
@@ -180,7 +195,9 @@ eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || d
         }
     }
 
-    /// Gives the CPU to another thread that is ready to run, if any.
+    /// Gives the CPU to another thread that is ready to run, if any. With no
+    /// OS a thread that is alone stays on its core: it does not move to an
+    /// idle one.
     pub fn yield_now() {
         eval if defined!(__linux__) {
             unsafe linux_sys::sched_yield()
@@ -323,7 +340,7 @@ eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || d
             }
 
             @destroy s
-            unsafe entry(arg)
+            unsafe run_entry(entry, arg)
             return &null
         }
 
@@ -453,7 +470,7 @@ eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || d
             const        entry = s->entry
             const unsafe *arg  = s->arg
             @destroy s
-            unsafe entry(arg)
+            unsafe run_entry(entry, arg)
             return 0
         }
 

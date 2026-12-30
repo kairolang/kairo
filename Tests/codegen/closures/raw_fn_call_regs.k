@@ -10,10 +10,10 @@
 // written.
 
 struct RawFrame {
-    var alloc:   unsafe fn(usize, usize) -> unsafe *u8
-    var free:    unsafe fn(unsafe *u8, usize, usize)
-    var resize:  unsafe fn(unsafe *u8, usize, usize, usize) -> bool
-    var realloc: unsafe fn(unsafe *u8, usize, usize, usize) -> unsafe *u8
+    var alloc:   @unwind(never) unsafe fn(usize, usize) -> unsafe *u8
+    var free:    @unwind(never) unsafe fn(unsafe *u8, usize, usize)
+    var resize:  @unwind(never) unsafe fn(unsafe *u8, usize, usize, usize) -> bool
+    var realloc: @unwind(never) unsafe fn(unsafe *u8, usize, usize, usize) -> unsafe *u8
 }
 
 fn through_frame(f: unsafe *RawFrame, size: usize, align: usize) -> unsafe *u8 {

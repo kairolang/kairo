@@ -12,7 +12,7 @@ class Cell {
         self.v = v
     }
 
-    fn op as (const self) -> string {
+    pub fn op as (const self) -> string {
         return f"C{self.v}"
     }
 }

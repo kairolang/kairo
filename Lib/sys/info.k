@@ -158,7 +158,7 @@ eval if defined!(__linux__) {
     priv fn cpu_count_linux() -> usize {
         var words: usize = 16
         while words <= 16384 {
-            var mask = [u64]::with_len(words)
+            var mask = [u64]::with_size(words)
             const r = unsafe linux_sys::sched_getaffinity(
                 0,
                 words * 8,
@@ -295,7 +295,7 @@ eval if defined!(_WIN32) {
     priv fn hostname_windows() panic(FsError!) -> OsString {
         var cap: u32 = 260
         loop {
-            var buf     = [u16]::with_len(cap as usize)
+            var buf     = [u16]::with_size(cap as usize)
             var n:  u32 = cap
             if unsafe win::GetComputerNameExW(
                 unsafe (DNS_HOSTNAME as win_types::COMPUTER_NAME_FORMAT),
@@ -337,7 +337,7 @@ eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || d
     priv fn passwd_entry(dir: bool) -> OsString? {
         var size: usize = 1024
         while size <= 1048576 {
-            var buf                                = [u8]::with_len(size)
+            var buf                                = [u8]::with_size(size)
             var pw:    posix_types::Passwd
             var found: unsafe *posix_types::Passwd = &null
             const r = unsafe posix_libc::getpwuid_r(
@@ -386,7 +386,7 @@ eval if defined!(_WIN32) {
     priv fn sized_wide(kind: u8, token: win_types::HANDLE, fn_ptr: unsafe *void) -> OsString? {
         var cap: u32 = 260
         loop {
-            var          buf     = [u16]::with_len(cap as usize)
+            var          buf     = [u16]::with_size(cap as usize)
             var          n:  u32 = cap
             const unsafe *at     = unsafe (&buf[0] as unsafe *void as unsafe *c_wchar)
             var          ok: i32 = 0
@@ -472,7 +472,7 @@ eval if defined!(_WIN32) {
 
         var cap: u32 = 261
         loop {
-            var          buf     = [u16]::with_len(cap as usize)
+            var          buf     = [u16]::with_size(cap as usize)
             const unsafe *at     = unsafe (&buf[0] as unsafe *void as unsafe *c_wchar)
             var          n:  u32 = 0
             if two != &null {

@@ -45,8 +45,14 @@ __declspec(dllimport) int KAIRO_STD_WINAPI WideCharToMultiByte(unsigned int Code
 #undef KAIRO_STD_WINAPI
 #elif defined(__APPLE__)
 #include <limits.h>
-#include <mach-o/dyld.h>
 #include <stdint.h>
+/* <mach-o/dyld.h>'s signature; the header itself defines Mach-O's constants
+ * (MH_MAGIC, SECTION_TYPE, ...) as macros in every module that imports this one,
+ * and LLVM's headers, which declare the same names, do not parse after it */
+#ifdef __cplusplus
+extern "C"
+#endif
+int _NSGetExecutablePath(char *buf, uint32_t *bufsize);
 #elif defined(__linux__)
 #include <unistd.h>
 #elif defined(__FreeBSD__) || defined(__NetBSD__)

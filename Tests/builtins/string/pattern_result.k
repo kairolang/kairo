@@ -109,7 +109,7 @@ fn main() -> i32 {
 
     var parts = ""
     for p in s.split(d) {
-        parts.push_str(p)
+        parts.push_string(p)
         parts.push('|')
     }
 
@@ -117,7 +117,7 @@ fn main() -> i32 {
 
     var back = ""
     for p in s.rsplit(d3) {
-        back.push_str(p)
+        back.push_string(p)
         back.push('|')
     }
 

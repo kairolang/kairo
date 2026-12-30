@@ -9,7 +9,7 @@
 // --- lit wiring -----------------------------------------------------------
 // REQUIRES: clang, kcc
 // RUN: rm -rf %t.d && mkdir -p %t.d
-// RUN: cd %S/inputs/access_unmarked_include && %kairo gauge.k --type-check-only --emit-headers %t.d/h
+// RUN: cd %S/inputs/access_unmarked_include && %kairo gauge.k -finfer-purity --type-check-only --emit-headers %t.d/h
 // RUN: cat %t.d/h/*.hh | tr -d '[:space:]' | %FileCheck %s --check-prefix=HDR
 // HDR: private:__attribute{{(__)?}}((const))signedintpeek()constnoexcept;public:__attribute{{(__)?}}((pure))signedintopen()constnoexcept;friendsignedintread(::gauge::Gauge*g)noexcept;};
 // RUN: cd %S/inputs/access_unmarked_include && %kcc host.cpp -o %t.d/host

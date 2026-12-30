@@ -159,7 +159,7 @@ fn main() -> i32 {
 // RUN: { %kairo %s --type-check-only 2>&1 || true; } | %FileCheck %s --check-prefix=DIAG --allow-empty
 // DIAG-NOT: error
 
-// RUN: { %kairo %s --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=YES
+// RUN: { %kairo %s -finfer-purity --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=YES
 // YES-DAG: ((const)) signed int half(
 // YES-DAG: ((const)) signed int mod_seven(
 // YES-DAG: ((const)) signed int by_name(
@@ -176,7 +176,7 @@ fn main() -> i32 {
 // YES-DAG: ((const)) signed int calls_half(
 // YES-DAG: ((const)) signed int w_half(
 
-// RUN: { %kairo %s --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=NO
+// RUN: { %kairo %s -finfer-purity --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=NO
 // NO-NOT: (({{const|pure}})) {{.*}}{{[: ]}}no_
 // NO: main(
 // NO-NOT: (({{const|pure}})) {{.*}}{{[: ]}}no_

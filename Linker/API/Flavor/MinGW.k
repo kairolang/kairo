@@ -112,7 +112,7 @@ pub class MinGWArgs {
         }
 
         var shared    = o->shared
-        var want_stat = o->static_link || tc.static_only
+        var want_stat = tc.links_static(o)
         var no_crt    = o->no_crt || o->no_entry
         var no_libs   = o->no_libs()
 
@@ -195,19 +195,7 @@ pub class MinGWArgs {
         }
 
         /// # search path, user's first
-        for const *d in o->lib_dirs {
-            argv.push(f"-L{*d}")
-        }
-
-        if !tc.toolchain_lib.is_empty() {
-            argv.push(f"-L{tc.toolchain_lib}")
-        }
-
-        if !tc.gcc_dir.is_empty() {
-            argv.push(f"-L{tc.gcc_dir}")
-        }
-
-        for *d in tc.lib_dirs {
+        for const *d in tc.search_dirs(o) {
             argv.push(f"-L{*d}")
         }
 
@@ -292,7 +280,7 @@ pub class MinGWArgs {
         }
 
         for const *spec in o->link_libs {
-            MinGWArgs::_user_lib(*spec, want_stat, &argv, &msgs)
+            MinGWArgs::user_lib(*spec, want_stat, &argv, &msgs)
         }
 
         if !no_libs {
@@ -481,10 +469,10 @@ pub class MinGWArgs {
     /// import library, object, DLL or .def, which goes in as an input.
     /// Unlike ELF, `dynamic:` survives a static link: -Bstatic only changes
     /// which file a -l prefers, and system DLLs load either way.
-    priv static fn _user_lib(const spec:  string,
-                             want_stat:   bool,
-                             @inout argv: [string],
-                             @inout msgs: [LinkMessage]) {
+    pub static fn user_lib(const spec:  string,
+                           want_stat:   bool,
+                           @inout argv: [string],
+                           @inout msgs: [LinkMessage]) {
         var name = spec.copy()
         var mode = ""
         if LinkText::starts_with(spec.copy(), "static:") {
@@ -503,6 +491,12 @@ pub class MinGWArgs {
                 ),
             )
 
+            return
+        }
+
+        // `-l :file`: lld looks for a file of that name in the -L directories
+        if LinkText::starts_with(name.copy(), ":") {
+            argv.push(f"-l{name}")
             return
         }
 

@@ -24,7 +24,7 @@ def main():
     with open(arc, "wb") as f:
         f.seek(64 << 20)
         f.write(b"\n60000000\n0\n")
-    p = subprocess.run([tool, arc, os.path.join(work, "dest")], capture_output=True, text=True, preexec_fn=limit)
+    p = subprocess.run([tool, arc, os.path.join(work, "dest")], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, preexec_fn=limit)
     print("exit %d" % p.returncode)
     sys.stdout.write(p.stdout)
     os.remove(arc)

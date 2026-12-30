@@ -102,9 +102,7 @@ fn main() -> i32 {
 
 // --- lit wiring ---
 // RUN: { %kairo %s --type-check-only 2>&1 || true; } | %FileCheck %s --implicit-check-not="error ["
-// CHECK-DAG: attr_undefined_args.k:9:1: error [SC144E]: '@unwind' takes no arguments
-// CHECK-DAG: fix-it:"{{.*}}attr_undefined_args.k":{9:8-9:15}:""
-// CHECK-DAG: attr_undefined_args.k:14:1: error [SC144E]: '@unwind' takes no arguments
+// CHECK-DAG: attr_undefined_args.k:14:1: error [SC144E]: '@unwind' takes no argument or one of: never
 // CHECK-DAG: fix-it:"{{.*}}attr_undefined_args.k":{14:8-14:16}:""
 // CHECK-DAG: attr_undefined_args.k:19:1: error [SC144E]: '@no_unwind' takes no arguments
 // CHECK-DAG: fix-it:"{{.*}}attr_undefined_args.k":{19:11-19:14}:""

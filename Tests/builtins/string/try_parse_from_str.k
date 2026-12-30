@@ -1,6 +1,6 @@
-// The two forms of every fallible parse. `parse<T>()` and `T::from_str`
+// The two forms of every fallible parse. `parse<T>()` and `T::from_string`
 // return null for text that spells no T and say nothing else;
-// `try_parse<T>()` and `T::try_from_str` return the T, or raise a
+// `try_parse<T>()` and `T::try_from_string` return the T, or raise a
 // ParseError naming the reason and the byte. Both forms accept the same
 // texts: for primitives, for a user conformer, and through a bound.
 
@@ -20,16 +20,16 @@ struct Small {
     var v: u32
 }
 
-extend Small impl FromStr {
-    static fn from_str(const s: string) -> Small? {
+extend Small impl FromString {
+    static fn from_string(const s: string) -> Small? {
         try {
-            return Small::try_from_str(s)
+            return Small::try_from_string(s)
         } catch {
             return null
         }
     }
 
-    static fn try_from_str(const s: string) panic(ParseError) -> Small {
+    static fn try_from_string(const s: string) panic(ParseError) -> Small {
         if s.is_empty() {
             panic ParseError { at: 0, kind: ParseErrorKind::Empty }
         }
@@ -55,9 +55,9 @@ extend Small impl FromStr {
 }
 
 // The raising form through a bound, and the null form through one.
-fn <T impl FromStr> strict(const s: string) panic(ParseError) -> T = T::try_from_str(s)
+fn <T impl FromString> strict(const s: string) panic(ParseError) -> T = T::try_from_string(s)
 
-fn <T impl FromStr> lenient(const s: string) -> T? = T::from_str(s)
+fn <T impl FromString> lenient(const s: string) -> T? = T::from_string(s)
 
 // The reason `t.try_parse<i32>()` raises, as "kind@at"; "ok" when it accepts.
 fn why_i32(const t: string) -> string {
@@ -79,7 +79,7 @@ fn why_small(const t: string) -> string {
 }
 
 fn main() -> i32 {
-    // parse / from_str: the value, or null.
+    // parse / from_string: the value, or null.
     var a? = "42".parse<i32>()
     ck(a? && a == 42, "parse<i32> accepts 42")
     var b? = "4x2".parse<i32>()
@@ -88,8 +88,8 @@ fn main() -> i32 {
     ck(!c?, "parse<u8> rejects the empty text")
     var d? = "256".parse<u8>()
     ck(!d?, "parse<u8> rejects 256")
-    var e? = i64::from_str("-9000000000")
-    ck(e? && e == -9000000000, "i64::from_str")
+    var e? = i64::from_string("-9000000000")
+    ck(e? && e == -9000000000, "i64::from_string")
     var f? = "2.5".parse<f64>()
     ck(f? && f == 2.5, "parse<f64>")
     var g? = "true".parse<bool>()
@@ -97,19 +97,19 @@ fn main() -> i32 {
     var h? = "x".parse<char>()
     ck(h? && h == 'x', "parse<char>")
 
-    // try_parse / try_from_str: the value, or the reason.
+    // try_parse / try_from_string: the value, or the reason.
     var p = try "123".try_parse<i32>() catch e: ParseError => -1
     ck(p == 123, "try_parse<i32> accepts 123")
-    var q = try i32::try_from_str("-7") catch e: ParseError => 0
-    ck(q == -7, "i32::try_from_str")
-    var q8 = try u8::try_from_str("300") catch e: ParseError => (e.kind as u8) + 100
-    ck(q8 == (ParseErrorKind::Overflow as u8) + 100, f"u8::try_from_str raises Overflow: {q8}")
-    var qf = try f64::try_from_str("1e3") catch e: ParseError => -1.0
-    ck(qf == 1000.0, "f64::try_from_str")
-    var qb = try bool::try_from_str("yes") catch e: ParseError => true
-    ck(qb, "bool::try_from_str raises for yes")
-    var qc = try char::try_from_str("ab") catch e: ParseError => '?'
-    ck(qc == '?', "char::try_from_str raises for two chars")
+    var q = try i32::try_from_string("-7") catch e: ParseError => 0
+    ck(q == -7, "i32::try_from_string")
+    var q8 = try u8::try_from_string("300") catch e: ParseError => (e.kind as u8) + 100
+    ck(q8 == (ParseErrorKind::Overflow as u8) + 100, f"u8::try_from_string raises Overflow: {q8}")
+    var qf = try f64::try_from_string("1e3") catch e: ParseError => -1.0
+    ck(qf == 1000.0, "f64::try_from_string")
+    var qb = try bool::try_from_string("yes") catch e: ParseError => true
+    ck(qb, "bool::try_from_string raises for yes")
+    var qc = try char::try_from_string("ab") catch e: ParseError => '?'
+    ck(qc == '?', "char::try_from_string raises for two chars")
     var r = try "1.25".try_parse<f32>() catch e: ParseError => 0.0f32
     ck(r == 1.25f32, "try_parse<f32>")
     ck(why_i32("12x") == f"{ParseErrorKind::Trailing as u8}@2", f"12x: {why_i32("12x")}")

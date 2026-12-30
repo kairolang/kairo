@@ -38,16 +38,16 @@ fn main() -> i32 {
 }
 
 // --- lit wiring -----------------------------------------------------------
-// RUN: { %kairo %s --target=x86_64-linux-musl --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=PRECISE
+// RUN: { %kairo %s -finfer-purity --target=x86_64-linux-musl --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=PRECISE
 // PRECISE: ((const)) double quotient(
-// RUN: { %kairo %s --target=x86_64-linux-musl --fp-model=strict --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=STRICT --implicit-check-not="((const))" --implicit-check-not="((pure))"
+// RUN: { %kairo %s -finfer-purity --target=x86_64-linux-musl --fp-model=strict --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=STRICT --implicit-check-not="((const))" --implicit-check-not="((pure))"
 // STRICT: double quotient(
 
 // REQUIRES: clang, host-linux, host-x86_64
 // RUN: rm -rf %t.d %t.o0.exe %t.o2.exe
-// RUN: %kairo %s --fp-model=strict -O0 -o %t.o0.exe --cache-dir %t.d/o0
+// RUN: %kairo %s -finfer-purity --fp-model=strict -O0 -o %t.o0.exe --cache-dir %t.d/o0
 // RUN: %t.o0.exe | %FileCheck %s --check-prefix=OUT
-// RUN: %kairo %s --fp-model=strict -O2 -o %t.o2.exe --cache-dir %t.d/o2
+// RUN: %kairo %s -finfer-purity --fp-model=strict -O2 -o %t.o2.exe --cache-dir %t.d/o2
 // RUN: %t.o2.exe | %FileCheck %s --check-prefix=OUT
 // OUT:      rounded apart: true
 // OUT-NEXT: divide by zero: true

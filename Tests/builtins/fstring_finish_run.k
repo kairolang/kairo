@@ -21,19 +21,19 @@ fn main() -> i32 {
 
     var small = f"{word}-{n}"
     bad += check(small, 13, 13, "inline")
-    small.push_str("!")
+    small.push_string("!")
     bad += check(small, 14, 14, "inline then push")
 
     var empty = f"{""}"
     bad += check(empty, 0, 0, "empty")
-    empty.push_str(word)
+    empty.push_string(word)
     bad += check(empty, 10, 10, "empty then push")
 
     // 15 holes of 10 bytes: past the 128 inline bytes.
     var big = f"{word}{word}{word}{word}{word}{word}{word}{word}{word}{word}{word}{word}{word}{word}{word}"
     bad += check(big, 150, 150, "spilled")
     for var i = 0; i < 100; i++ {
-        big.push_str(word)
+        big.push_string(word)
     }
     bad += check(big, 1150, 1150, "spilled then grown")
     if !big.ends_with(word) || !big.starts_with("abcdefghijabc") {

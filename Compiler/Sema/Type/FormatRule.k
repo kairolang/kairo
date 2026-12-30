@@ -11,9 +11,13 @@
 ///     hole follows its instance's rule (Compiler/Spec/FormatStrings.md), so
 ///     both ask this class and only the reporting differs.
 ///
-///     No diagnostics here: a refusal comes back as SC081E's text, and the
-///     const receiver test goes through OverloadResolution, which reports
-///     at the place it is given unless the caller suppresses it.
+///     A record's conversion is the function of the builtin interface it
+///     conforms to: `Repr`, then `ToString`. Whether it conforms is
+///     ConformanceChecking's answer, so a hole takes what a bound takes.
+///
+///     No diagnostics here: a refusal comes back as SC081E's text, and a
+///     method that has the interface's name and does not fit it as the row
+///     ConformanceChecking::report_miss reports.
 ///
 ///   Part of the Kairo Project, under the Apache License v2.0 with the
 ///   Kairo Runtime Library Exception.
@@ -26,11 +30,17 @@
 
 ffi "c++" import "vector"
 
+import AST::Context::InstantiationRegistry::ConformanceRow
 import AST::Context::SymbolTable::DeclName
+import AST::DeclFacts::{
+    decl_extension_of,
+    decl_is_imported,
+}
 import AST::EnumNiche::enum_niche_kind
 import AST::LangItems::{
     FormatKind,
     LangMembers,
+    WellKnownType,
     format_kind_of,
 }
 import AST::Node::Base::{
@@ -39,7 +49,6 @@ import AST::Node::Base::{
 }
 import AST::Node::CanonicalNodes::{
     BuiltinKind,
-    QUAL_CONST,
     canon_unqual,
     is_c_character,
 }
@@ -56,66 +65,44 @@ import AST::Node::Declarations::{
 import AST::Node::PrimaryExpressions::FormatHole
 import AST::Node::Types::FixedArrayType
 import AST::OperatorFacts::OperatorFacts
-import Location::SourceRange::SourceRange
+import Sema::Check::Conformance::ConformanceChecking
 import Sema::Resolve::MemberLookup::MemberLookup
 import Sema::Resolve::NameLookup::NameLookup
 import Sema::SemaContext::SemaContext
 import Sema::Type::LaneRules::as_lane
-import Sema::Type::OverloadResolution::{
-    ArgInfo,
-    OverloadResolution,
-    OvlCallScope,
-    OvlOutcome,
-    OvlResult,
-}
 import Sema::Type::Substitution::Substitution
 import Sema::Type::TypeUtil::TypeUtil
 import Support::NullAddr::is_null_addr
 import Token::TokenKind::TokenKind
 
-/// The caller's typing state, borrowed: `ml` must have its extension
-/// index built (MemberLookup::index_extensions), or an extension's `repr`
-/// is not found.
+/// The caller's typing state, borrowed.
 pub class FormatRule {
-    priv var sc:  *SemaContext
-    priv var tu:  *TypeUtil
-    priv var ml:  *MemberLookup
-    priv var ovl: *OverloadResolution
+    priv var sc:     *SemaContext
+    priv var tu:     *TypeUtil
+    priv var _boxes: [*Type]      // the containers prints_elements asked, none with a miss
+    /// The conformances the text of `asks`'s last value rests on. Their panic
+    /// sets are held once they are solved (PanicEffectChecking::hold_row).
+    pub var rows: [*ConformanceRow]
 
-    fn FormatRule(self,
-                  sc:  *SemaContext,
-                  tu:  *TypeUtil,
-                  ml:  *MemberLookup,
-                  ovl: *OverloadResolution) {
-        self.sc  = sc
-        self.tu  = tu
-        self.ml  = ml
-        self.ovl = ovl
+    fn FormatRule(self, sc: *SemaContext, tu: *TypeUtil) {
+        self.sc = sc
+        self.tu = tu
     }
 
     /// The put row for a hole's value type `v` (a value type: no
-    /// reference). A record leaves `kind` as None with its candidates in
-    /// `repr` / `conv`; the caller ranks them (ranked). A value whose type is
-    /// a generic body's comes back `deferred`. False when `v` has no
-    /// formatter: `why` is SC081E's text, or empty when the type was refused
-    /// already (a plain enum over a type with no put).
-    fn classify(self,
-                v:    *Type,
-                h:    *FormatHole,
-                repr: *(*Decl?),
-                conv: *(*Decl?),
-                why:  *string) -> bool {
+    /// reference). A record leaves `kind` as None: `conversion` says what it
+    /// prints with. A value whose type is a generic body's comes back
+    /// `deferred`. False when `v` has no formatter: `why` is SC081E's text, or
+    /// empty when the type was refused already (a plain enum over a type with
+    /// no put).
+    fn classify(self, v: *Type, h: *FormatHole, why: *string) -> bool {
         // A bounds-checked parameter formats through what its bounds grant
-        // (Compiler/Spec/Generics.md#decisions): a `repr` or `op as` requirement returning string,
-        // called through the witness like any other requirement.
-        var *cg? = self.tu->checked_head(v)
-        if cg != &null {
-            self.string_conv(v, repr, conv)
+        // (Compiler/Spec/Generics.md#decisions), called through the witness
+        // like any other requirement.
+        if self.tu->checked_head(v) != &null {
+            var miss: *ConformanceRow? = null
             // No bound grants a string: the instance's own type decides.
-            if *repr == &null && *conv == &null {
-                h->deferred = true
-            }
-
+            h->deferred = self.conversion(v, false, &miss) == &null
             return true
         }
 
@@ -190,6 +177,10 @@ pub class FormatRule {
         var *d? = self.tu->record_decl(v)
         if d == &null {
             *why = f"a value of type '{self.tu->str(v)}' has no formatter"
+            if isa_and_present<FixedArrayType>(canon_unqual(v)) {
+                why->push_string("; format its elements")
+            }
+
             return false
         }
 
@@ -198,7 +189,8 @@ pub class FormatRule {
         )
 
         if en != &null && !unwrap!(en)->is_adt {
-            // A plain enum prints its discriminant until the synthesized repr exists.
+            // Its number: what a plain enum prints where no name does
+            // (prints_name), and under a spec only a number takes.
             var under: *Type? = null
             var en_u:  *Type? = en->underlying
             if en_u != &null && unwrap!(en_u)->canonical != &null {
@@ -214,73 +206,162 @@ pub class FormatRule {
             return h->kind != FormatKind::COUNT
         }
 
-        self.string_conv(v, repr, conv)
-        return true // kind stays None; the caller ranks.
+        return true // kind stays None: a record.
     }
 
-    /// A record hole's conversion, of classify's `repr` / `conv`: `repr`,
-    /// then `op as`; `?` (`debug`) skips `op as`, since it asks for the repr
-    /// form or nothing. Null: the hole prints the value's address.
-    static fn ranked(repr: *Decl?, conv: *Decl?, debug: bool) -> *Decl? {
-        if repr != &null {
-            return repr
+    /// Whether `v` is an enum whose hole prints the name of its variant
+    /// (LowerTargets::fmt_enum): `Color::Green`, and `Shape::Round @ 0x...`
+    /// for one with payloads. An imported C++ enum, and one with no
+    /// variants, prints its number.
+    fn prints_name(self, v: *Type) -> bool {
+        var *en? = dyn_cast_if_present<EnumDecl>(
+            NameLookup::representative(
+                self.tu->pattern_of(self.tu->record_decl(v)), // an instance lists no variants
+            ),
+        )
+
+        return en != &null && en->variants.size() > 0 && !decl_is_imported(en)
+    }
+
+    /// Everything a hole on `v` asks, in its order: the conversion, a
+    /// container's elements, a struct's fields. Fills `rows`; `debug` and
+    /// `miss` as in `conversion`.
+    fn asks(self, v: *Type, debug: bool, miss: *(*ConformanceRow?)) {
+        self.rows.clear()
+        self._boxes.clear()
+        if self.conversion(v, debug, miss) == &null
+            && *miss == &null
+            && !self.prints_elements(v, miss) {
+            self.prints_fields(v, miss) // discard
+        }
+    }
+
+    /// The function that gives the text of a record or an enum `v`: the one its
+    /// conformance to `Repr` rests on, else to `ToString`, own members and
+    /// extensions alike. `?` (`debug`) asks for the repr form, so only for
+    /// `Repr`. Null when `v` conforms to neither, or only by the library's
+    /// conversion of a container (_is_container_text).
+    ///
+    /// `miss` is set, and null returned, when an interface asked for is
+    /// missed by a method of `v` that has its name: the hole is an error,
+    /// never the next choice.
+    fn conversion(self, v: *Type, debug: bool, miss: *(*ConformanceRow?)) -> *Decl? {
+        var *d? = self._asked(v, WellKnownType::Repr, miss)
+        if d != &null || *miss != &null || debug {
+            return d
         }
 
-        if conv != &null && !debug {
-            return conv
+        return self._asked(v, WellKnownType::ToString, miss)
+    }
+
+    priv fn _asked(self, v: *Type, k: WellKnownType, miss: *(*ConformanceRow?)) -> *Decl? {
+        var none:   [*Type]
+        var *iface?         = self.tu->lang_record(k, &none)
+        if iface == &null {
+            return &null
+        }
+
+        var cc = ConformanceChecking(self.sc)
+        if self.tu->checked_head(v) != &null {
+            return cc.granted(v, unwrap!(iface))
+        }
+
+        var *row? = cc.asked(v, unwrap!(iface), miss)
+        if row == &null || row->witnesses.size() == 0 {
+            return &null
+        }
+
+        var *w? = row->witnesses[0]
+        if self._is_container_text(v, w) {
+            return &null
+        }
+
+        if !(unwrap!(row) in self.rows) {
+            self.rows.push(unwrap!(row))
+        }
+
+        return w
+    }
+
+    /// `w` is the conversion the builtin library's own file gives container
+    /// `v`. It prints the elements, so a hole goes on to prints_elements,
+    /// where an element that does not fit is the hole's error.
+    priv fn _is_container_text(self, v: *Type, w: *Decl?) -> bool {
+        if decl_extension_of(w) == &null {
+            return false
+        }
+
+        var *text? = self._elements_text(v)
+        return text != &null && self.tu->fid_of(text) == self.tu->fid_of(w)
+    }
+
+    /// The function that gives the text of container `v`'s elements
+    /// (OperatorFacts::is_elements_text), its own or a base's, or null.
+    priv fn _elements_text(self, v: *Type) -> *Decl? {
+        var name = self.sc->imm_table()->intern_ident_copy(
+            LangMembers::elements_text(),
+        )
+
+        // each base by itself too: a class may declare the name and hide it
+        var recs: [*Type] = [v]
+        Substitution(self.sc).base_records(v, &recs)
+        for var k: usize = 0; k < recs.size(); ++k {
+            var cands: [*Decl]
+            MemberLookup(self.sc).lookup(recs[k], DeclName::ident(name), &cands) // discard
+            for var i: usize = 0; i < cands.size(); ++i {
+                if OperatorFacts::is_elements_text(
+                    dyn_cast<FunctionDecl>(cands[i]),
+                ) {
+                    return cands[i]
+                }
+            }
         }
 
         return &null
     }
 
-    /// `fn repr(self) -> string` and `fn op as(self) -> string` on `v`, own
-    /// members and extensions alike, in that order of preference
-    /// (OperatorFacts::fmt_conv, which a generic hole's instance shares).
-    fn string_conv(self, v: *Type, repr: *(*Decl?), conv: *(*Decl?)) {
-        var s: *Type? = self.tu->string_type()
-        // A bounds-checked parameter's members are its bounds' requirements.
-        var scopes: [*Type]
-        if self.tu->checked_head(v) != &null {
-            scopes = Substitution(self.sc).bound_ifaces(v)
-        } else {
-            scopes.push(v)
+    /// `v` is a container of the builtin library or derives one
+    /// (OperatorFacts::is_elements_text): a hole on it with no conversion
+    /// prints its elements, picked by C++ as for a hole whose type only an
+    /// instance knows (LowerTargets::fmt_dyn). `miss` as in `conversion`,
+    /// for the type of an element, a key or a value: an element is an error
+    /// where its own hole is. One that has no text prints its address.
+    fn prints_elements(self, v: *Type, miss: *(*ConformanceRow?)) -> bool {
+        var *text? = self._elements_text(v)
+        if text == &null || text->semantic_dc == &null {
+            return false
         }
 
-        var imm = self.sc->imm_table()->intern_ident_copy(LangMembers::repr())
+        var *box? = Substitution(self.sc).base_instance(
+            v,
+            NameLookup::representative(unwrap!(text->semantic_dc)->owner_decl()),
+        )
 
-        var cands: [*Decl]
-        for var k: usize = 0; k < scopes.size(); ++k {
-            self.ml->lookup(scopes[k], DeclName::ident(imm), &cands)
+        // once: a type may hold a container of itself
+        if box == &null || unwrap!(box) in self._boxes {
+            return true
         }
 
-        for var i: usize = 0; i < cands.size(); ++i {
-            var f: *FunctionDecl? = dyn_cast<FunctionDecl>(cands[i])
-            if OperatorFacts::fmt_conv(f) != 1 || !self._returns(unwrap!(f), s) {
-                continue
+        self._boxes.push(unwrap!(box))
+        var args = self.tu->record_args(box)
+        for var i: usize = 0; i < args.size() && *miss == &null; ++i {
+            var *x?     = self.tu->as_value(args[i])
+            var *inner? = self.tu->nullable_inner(x)
+            if inner != &null {
+                x = self.tu->as_value(inner)
             }
 
-            *repr = cands[i]
-            break
-        }
-
-        cands.clear()
-        for var k: usize = 0; k < scopes.size(); ++k {
-            self.ml->lookup(
-                scopes[k],
-                DeclName::op_name(TokenKind::KwAs, TokenKind::TkUnknown),
-                &cands,
-            )
-        }
-
-        for var i: usize = 0; i < cands.size(); ++i {
-            var f: *FunctionDecl? = dyn_cast<FunctionDecl>(cands[i])
-            if OperatorFacts::fmt_conv(f) != 2 || !self._returns(unwrap!(f), s) {
-                continue
+            // a fixed array prints its address, whatever its elements are
+            if x != &null && !isa_and_present<FixedArrayType>(x) {
+                self._field_prints(unwrap!(x), miss) // discard
             }
-
-            *conv = cands[i]
-            break
         }
+
+        if *miss != &null {
+            self._boxes.clear() // the next hole asks again
+        }
+
+        return true
     }
 
     /// A record hole with no `repr()` and no `op as` string on a struct `v`
@@ -289,9 +370,12 @@ pub class FormatRule {
     /// when every stored field prints (_field_prints). Otherwise, and for a
     /// class, a union, an ADT payload or a tuple, the address prints. A field whose
     /// type is a generic body's is the instance's, as a deferred hole is.
-    fn prints_fields(self, v: *Type) -> bool {
+    /// `miss` as in `conversion`, for a field's type.
+    fn prints_fields(self, v: *Type, miss: *(*ConformanceRow?)) -> bool {
         var *sd? = dyn_cast_if_present<StructDecl>(
-            NameLookup::representative(self.tu->record_decl(v)),
+            NameLookup::representative(
+                self.tu->pattern_of(self.tu->record_decl(v)), // an instance lists no fields
+            ),
         )
 
         if sd == &null
@@ -302,6 +386,7 @@ pub class FormatRule {
             return false
         }
 
+        var kept = self.rows.size()
         for var i: usize = 0; i < sd->fields.size(); ++i {
             var *f = sd->fields[i]
             if is_null_addr(f) || f->is_static() {
@@ -312,8 +397,20 @@ pub class FormatRule {
                 return false
             }
 
-            var *ft? = self.tu->as_value(canon_unqual(unwrap!(f->type_)->canonical))
-            if ft == &null || !self._field_prints(unwrap!(ft)) {
+            // An instance's field of a parameter's type is of its argument's.
+            var *at? = self.tu->type_at(sd, self.tu->record_args(v), f->type_)
+            if at == &null {
+                at = f->type_
+            }
+
+            var *ft? = self.tu->as_value(canon_unqual(unwrap!(at)->canonical))
+
+            if ft == &null || !self._field_prints(unwrap!(ft), miss) {
+                // the address prints: no field's text is asked for
+                while self.rows.size() > kept {
+                    self.rows.pop() // discard
+                }
+
                 return false
             }
         }
@@ -325,17 +422,17 @@ pub class FormatRule {
     /// would, a struct with no conversion as its fields in turn, a `T?` as
     /// its value or `null` and a fixed array as its elements in brackets
     /// (LowerTargets::fmt_dyn's rows), when the value or element prints.
-    priv fn _field_prints(self, ft: *Type) -> bool {
+    priv fn _field_prints(self, ft: *Type, miss: *(*ConformanceRow?)) -> bool {
         var *inner? = self.tu->nullable_inner(ft)
         if inner != &null {
             var *iv? = self.tu->as_value(inner)
-            return iv != &null && self._field_prints(unwrap!(iv))
+            return iv != &null && self._field_prints(unwrap!(iv), miss)
         }
 
         var *fa? = dyn_cast_if_present<FixedArrayType>(canon_unqual(ft))
         if fa != &null {
             var *ev? = self.tu->as_value(fa->element)
-            return ev != &null && self._field_prints(unwrap!(ev))
+            return ev != &null && self._field_prints(unwrap!(ev), miss)
         }
 
         var h = FormatHole{}
@@ -346,70 +443,29 @@ pub class FormatRule {
         h.cast_to  = &null
         h.by_addr  = false
         h.deferred = false
-        var repr: *Decl? = null
-        var conv: *Decl? = null
-        var why          = ""
-        if !self.classify(ft, &h, &repr, &conv, &why) {
+        var why = ""
+        if !self.classify(ft, &h, &why) {
             return false
         }
 
-        return h.kind != FormatKind::None
-            || h.deferred
-            || repr != &null
-            || conv != &null
-            || !isa_and_present<StructDecl>(
-                NameLookup::representative(self.tu->record_decl(ft)),
-            )
-            || self.prints_fields(ft)
-    }
-
-    /// Whether the conversion `f` a hole picked takes the value of type `t`
-    /// (qualifiers kept): the hole calls it as `x.repr()` would, so on a
-    /// const value a method whose `self` is not const is SC063E at `at`,
-    /// noted at `f`, and the hole never falls back to the address form. A
-    /// bound's requirement is the witness's to call.
-    fn conv_takes(self, at: SourceRange, t: *Type, f: *Decl) -> bool {
-        var v: *Type? = self.tu->as_value(t)
-        if !self.tu->const_object(t) || v == &null || self.tu->checked_head(v) != &null {
+        // a named enum has a number's kind and may convert, as a record does
+        if h.deferred
+            || h.kind != FormatKind::None && !self.prints_name(ft)
+            || self.conversion(ft, false, miss) != &null {
             return true
         }
 
-        var one: [*Decl]
-        one.push(f)
-        var none: [ArgInfo]
-        var name            = FormatRule::conv_name(f)
-        var r               = OvlResult()
-        {
-            var _ctx = OvlCallScope(self.ovl)
-            _ctx.own_call()
-            r = self.ovl->resolve(
-                unsafe &one,
-                unsafe &none,
-                true,
-                at,
-                name.copy(),
-                self.sc->types->qualified(v, QUAL_CONST),
-            )
-        }
-
-        return r.outcome != OvlOutcome::NoViable
-    }
-
-    /// How a hole's call of the conversion `f` is named: `repr` or `op as`.
-    static fn conv_name(f: *Decl) -> string {
-        var *fd? = dyn_cast<FunctionDecl>(f)
-        if fd != &null && fd->is_operator {
-            return "op as"
-        }
-
-        return LangMembers::repr()
-    }
-
-    priv fn _returns(self, f: *FunctionDecl, t: *Type?) -> bool {
-        if f->return_type == &null || unwrap!(f->return_type)->canonical == &null {
+        if *miss != &null {
             return false
         }
 
-        return canon_unqual(unwrap!(f->return_type)->canonical) == canon_unqual(t)
+        if self.prints_elements(ft, miss) {
+            return *miss == &null
+        }
+
+        return (!isa_and_present<StructDecl>(
+            NameLookup::representative(self.tu->record_decl(ft)),
+        )
+            || self.prints_fields(ft, miss))
     }
 }

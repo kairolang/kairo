@@ -9,16 +9,16 @@ struct Small {
     var v: u32
 }
 
-extend Small impl FromStr {
-    static fn from_str(const s: string) -> Small? {
+extend Small impl FromString {
+    static fn from_string(const s: string) -> Small? {
         try {
-            return Small::try_from_str(s)
+            return Small::try_from_string(s)
         } catch {
             return null
         }
     }
 
-    static fn try_from_str(const s: string) panic(ParseError) -> Small {
+    static fn try_from_string(const s: string) panic(ParseError) -> Small {
         if s.is_empty() {
             panic ParseError { at: 0, kind: ParseErrorKind::Empty }
         }
@@ -36,7 +36,7 @@ fn app_lit(@inout s: string) {
 }
 
 fn app_str(@inout s: string, const o: string) {
-    s.push_str(o)
+    s.push_string(o)
 }
 
 fn push_c(@inout s: string, c: char) {
@@ -65,7 +65,7 @@ fn fill(n: u64) -> string {
     return s
 }
 
-fn cstr(const s: string) -> CStr {
+fn cstr(const s: string) -> CString {
     return s.c_str()
 }
 
@@ -105,7 +105,7 @@ fn main() -> i32 {
 // CHECK-NOT:   {{ call }}
 // CHECK:       ret void
 
-// push_str of any string: one memcpy on the fast path, one cold call.
+// push_string of any string: one memcpy on the fast path, one cold call.
 // CHECK-LABEL: define {{.*}}7app_strE
 // CHECK-NOT:   {{ call }}
 // CHECK:       call void @llvm.memcpy

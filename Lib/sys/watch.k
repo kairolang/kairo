@@ -1034,10 +1034,10 @@ eval if defined!(KAIRO_SYS_TEST) {
         var at? = t.first(key)
         while at != null {
             if out.size() != 0 {
-                out.push_str(",")
+                out.push_string(",")
             }
 
-            out.push_str(f"{t.val(at)}")
+            out.push_string(f"{t.val(at)}")
             at = t.next(key, at)
         }
 
@@ -1057,7 +1057,7 @@ eval if defined!(KAIRO_SYS_TEST) {
             var slot = p.free() ?? PAIR_SLOTS
             if slot == PAIR_SLOTS {
                 slot = p.oldest() ?? 0
-                out.push_str(f"evict {p.key(slot)};")
+                out.push_string(f"evict {p.key(slot)};")
                 p.release(slot)
             }
 
@@ -1073,9 +1073,9 @@ eval if defined!(KAIRO_SYS_TEST) {
             }
 
             if s == null {
-                out.push_str("0;")
+                out.push_string("0;")
             } else {
-                out.push_str(f"{p.key(s)};")
+                out.push_string(f"{p.key(s)};")
                 p.release(s)
             }
         }
@@ -1096,25 +1096,25 @@ eval if defined!(KAIRO_SYS_TEST) {
         for var i: usize = 0; i < d.size(); ++i {
             match d[i].kind {
                 case D_ADDED {
-                    out.push_str("+")
-                    out.push_str(string::from_utf8(b[d[i].cur].name) ?? "?")
+                    out.push_string("+")
+                    out.push_string(string::from_utf8(b[d[i].cur].name) ?? "?")
                 } case D_REMOVED {
-                    out.push_str("-")
-                    out.push_str(string::from_utf8(a[d[i].old].name) ?? "?")
+                    out.push_string("-")
+                    out.push_string(string::from_utf8(a[d[i].old].name) ?? "?")
                 } case D_RENAMED {
-                    out.push_str(string::from_utf8(a[d[i].old].name) ?? "?")
-                    out.push_str(">")
-                    out.push_str(string::from_utf8(b[d[i].cur].name) ?? "?")
+                    out.push_string(string::from_utf8(a[d[i].old].name) ?? "?")
+                    out.push_string(">")
+                    out.push_string(string::from_utf8(b[d[i].cur].name) ?? "?")
                 } case D_DROPPED {
-                    out.push_str("!")
-                    out.push_str(string::from_utf8(a[d[i].old].name) ?? "?")
+                    out.push_string("!")
+                    out.push_string(string::from_utf8(a[d[i].old].name) ?? "?")
                 } default {
-                    out.push_str("~")
-                    out.push_str(string::from_utf8(b[d[i].cur].name) ?? "?")
+                    out.push_string("~")
+                    out.push_string(string::from_utf8(b[d[i].cur].name) ?? "?")
                 }
             }
 
-            out.push_str(" ")
+            out.push_string(" ")
         }
 
         return out
@@ -1177,21 +1177,21 @@ eval if defined!(KAIRO_SYS_TEST) {
             const c = k[i]
             match c {
                 case S_CREATED {
-                    out.push_str("C")
+                    out.push_string("C")
                 } case S_REMOVED {
-                    out.push_str("D")
+                    out.push_string("D")
                 } case S_RENAME_TO {
-                    out.push_str("T")
+                    out.push_string("T")
                 } case S_RENAME_FROM {
-                    out.push_str("F")
+                    out.push_string("F")
                 } case S_RESCAN {
-                    out.push_str("S")
+                    out.push_string("S")
                 } case S_STOPPED {
-                    out.push_str("X")
+                    out.push_string("X")
                 } case S_MODIFIED {
-                    out.push_str("m")
+                    out.push_string("m")
                 } case S_METADATA {
-                    out.push_str("a")
+                    out.push_string("a")
                 }
                 default { }
             }

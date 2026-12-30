@@ -1,6 +1,6 @@
-// string.c_str() gives a CStr: a literal's and a heap string's bytes are
-// borrowed, a view's are copied and freed with the CStr, and the string
-// keeps its state. A const string has c_str. The CStr passes straight to a
+// string.c_str() gives a CString: a literal's and a heap string's bytes are
+// borrowed, a view's are copied and freed with the CString, and the string
+// keeps its state. A const string has c_str. The CString passes straight to a
 // C `const char*` parameter and to a Kairo `unsafe *const c_char` one.
 
 ffi "c" import "string.h"
@@ -17,7 +17,7 @@ fn ck(ok: bool, id: i32) {
     }
 }
 
-fn bytes_of(const c: CStr) -> unsafe *const u8 {
+fn bytes_of(const c: CString) -> unsafe *const u8 {
     unsafe {
         return c.c_ptr() as unsafe *const c_char as unsafe *const u8
     }
@@ -38,7 +38,7 @@ fn takes(p: unsafe *const c_char) -> usize {
 }
 
 fn main() -> i32 {
-    ck(sizeof CStr == 2 * sizeof usize, 1)
+    ck(sizeof CString == 2 * sizeof usize, 1)
 
     var   lit = "hello"
     const lc  = lit.c_str()
@@ -66,8 +66,8 @@ fn main() -> i32 {
     ck(length(v) == 5 && length(heap) == 12, 7)
     ck(takes(v.c_str()) == 5 && takes(vc) == 5, 8)
 
-    // A moved CStr keeps pointing at the same bytes, copy or borrow.
-    var keep: [CStr]
+    // A moved CString keeps pointing at the same bytes, copy or borrow.
+    var keep: [CString]
     var ptrs: [unsafe *const u8]
     var words                    = ["alpha beta", "gamma"]
     for var i: usize = 0; i < 40; i += 1 {

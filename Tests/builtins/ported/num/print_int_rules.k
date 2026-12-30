@@ -14,7 +14,7 @@
 import std::io
 
 // The reason `t.try_parse<T>()` raises: kind None at 0 when it accepts `t`.
-fn <T impl FromStr> reason_of(const t: string) -> ParseError {
+fn <T impl FromString> reason_of(const t: string) -> ParseError {
     try {
         var v = t.try_parse<T>()
         return ParseError { at: 0, kind: ParseErrorKind::None }
@@ -74,7 +74,7 @@ fn do_i8(v: i8) {
     var app  = string()
     v.append_to(&app)
     chk(v as string, app, f"{v}", want, "i8")
-    var r?  = i8::from_str(want)
+    var r?  = i8::from_string(want)
     var err = reason_of<i8>(want)
     NO += 1
     if !(r?) || r != v || err.kind != ParseErrorKind::None {
@@ -87,7 +87,7 @@ fn do_u8(v: u8) {
     var app  = string()
     v.append_to(&app)
     chk(v as string, app, f"{v}", want, "u8")
-    var r?  = u8::from_str(want)
+    var r?  = u8::from_string(want)
     var err = reason_of<u8>(want)
     NO += 1
     if !(r?) || r != v || err.kind != ParseErrorKind::None {
@@ -100,7 +100,7 @@ fn do_i16(v: i16) {
     var app  = string()
     v.append_to(&app)
     chk(v as string, app, f"{v}", want, "i16")
-    var r?  = i16::from_str(want)
+    var r?  = i16::from_string(want)
     var err = reason_of<i16>(want)
     NO += 1
     if !(r?) || r != v || err.kind != ParseErrorKind::None {
@@ -113,7 +113,7 @@ fn do_u16(v: u16) {
     var app  = string()
     v.append_to(&app)
     chk(v as string, app, f"{v}", want, "u16")
-    var r?  = u16::from_str(want)
+    var r?  = u16::from_string(want)
     var err = reason_of<u16>(want)
     NO += 1
     if !(r?) || r != v || err.kind != ParseErrorKind::None {
@@ -126,7 +126,7 @@ fn do_i32(v: i32) {
     var app  = string()
     v.append_to(&app)
     chk(v as string, app, f"{v}", want, "i32")
-    var r?  = i32::from_str(want)
+    var r?  = i32::from_string(want)
     var err = reason_of<i32>(want)
     NO += 1
     if !(r?) || r != v || err.kind != ParseErrorKind::None {
@@ -139,7 +139,7 @@ fn do_u32(v: u32) {
     var app  = string()
     v.append_to(&app)
     chk(v as string, app, f"{v}", want, "u32")
-    var r?  = u32::from_str(want)
+    var r?  = u32::from_string(want)
     var err = reason_of<u32>(want)
     NO += 1
     if !(r?) || r != v || err.kind != ParseErrorKind::None {
@@ -152,7 +152,7 @@ fn do_i64(v: i64) {
     var app  = string()
     v.append_to(&app)
     chk(v as string, app, f"{v}", want, "i64")
-    var r?  = i64::from_str(want)
+    var r?  = i64::from_string(want)
     var err = reason_of<i64>(want)
     NO += 1
     if !(r?) || r != v || err.kind != ParseErrorKind::None {
@@ -163,7 +163,7 @@ fn do_i64(v: i64) {
     var app2 = string()
     w.append_to(&app2)
     chk(w as string, app2, f"{w}", want, "isize")
-    var r2? = isize::from_str(want)
+    var r2? = isize::from_string(want)
     NO += 1
     if !(r2?) || r2 != w {
         fail(f"isize '{want}' did not read back")
@@ -175,7 +175,7 @@ fn do_u64(v: u64) {
     var app  = string()
     v.append_to(&app)
     chk(v as string, app, f"{v}", want, "u64")
-    var r?  = u64::from_str(want)
+    var r?  = u64::from_string(want)
     var err = reason_of<u64>(want)
     NO += 1
     if !(r?) || r != v || err.kind != ParseErrorKind::None {
@@ -186,7 +186,7 @@ fn do_u64(v: u64) {
     var app2 = string()
     w.append_to(&app2)
     chk(w as string, app2, f"{w}", want, "usize")
-    var r2? = usize::from_str(want)
+    var r2? = usize::from_string(want)
     NO += 1
     if !(r2?) || r2 != w {
         fail(f"usize '{want}' did not read back")

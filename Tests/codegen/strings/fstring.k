@@ -14,7 +14,7 @@ fn starts_with(const s: string, const p: string) -> bool {
 struct Vec2 {
     var x: f64
     var y: f64
-    fn op as(self) -> string { return f"({self.x}, {self.y})" }     // nested f-string
+    fn op as(const self) -> string { return f"({self.x}, {self.y})" }     // nested f-string
 }
 
 struct Id {
@@ -22,7 +22,7 @@ struct Id {
 }
 
 extend Id {
-    fn repr(self) -> string { return f"Id#{self.n}" }
+    pub fn repr(const self) -> string { return f"Id#{self.n}" }
 }
 
 class Bare { pub var v: i32 }

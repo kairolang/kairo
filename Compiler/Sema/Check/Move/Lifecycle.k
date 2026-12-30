@@ -28,7 +28,11 @@ ffi "c++" import "Native/Types.hh"
 ffi "c++" import "vector"
 
 import AST::Context::DeclContext::DeclContextKind
-import AST::DeclFacts::holds_unset_fields
+import AST::Context::InstantiationRegistry::SpecUnsetRead
+import AST::DeclFacts::{
+    holds_unset_fields,
+    representative,
+}
 import AST::ExprFacts::callee_expr_decl
 import AST::Node::Base::{
     Decl,
@@ -45,6 +49,7 @@ import AST::Node::Casting::{
 }
 import AST::Node::Declarations::{
     ClassDecl,
+    FieldDecl,
     ParamDecl,
     StructDecl,
     VariableDecl,
@@ -54,6 +59,7 @@ import AST::Node::PrimaryExpressions::{
     ChainExpr,
     NamedIdentExpr,
 }
+import Codegen::Spell::Spell::Speller
 import Diagnostic::Code::DiagCode
 import Diagnostic::Registry::DiagID
 import Location::SourceRange::SourceRange
@@ -622,6 +628,83 @@ extend MoveCheck {
             && self._unset_record(e->type_) != &null
     }
 
+    /// What the braces `e` leave unset of the fields of `rd`, a declaration
+    /// that can serve their record type, appended to `s.unset` under
+    /// `prefix`. Nothing for a null `rd`.
+    priv fn _omitted_parts(self,
+                           e:            *Expr,
+                           rd:           *Decl?,
+                           const prefix: string,
+                           @inout s:     Substitution) {
+        if rd == &null {
+            return
+        }
+
+        var fs = s.omitted_fields(e, unwrap!(rd))
+        for var i: usize = 0; i < fs.size(); ++i {
+            s.collect_unset_field(
+                e->type_,
+                fs[i],
+                prefix.copy() + self.sc->ctx->get_spelling(fs[i]->name),
+            )
+        }
+    }
+
+    /// _omitted_parts of each specialization that may serve an instance of
+    /// the braces `e` in place of the declaration they were checked against.
+    /// One that declares a constructor needs a default for every field left
+    /// out, which the instance checks at the braces (ExtentInstanceCheck). A
+    /// field whose type the instance decides is a part whatever it is there.
+    priv fn _omitted_by_specs(self, e: *Expr, const prefix: string, @inout s: Substitution) {
+        var *checked? = representative(self._tu.default_record(e->type_))
+        var ds        = Speller::serving(e->type_, self.sc->instances)
+        for var i: usize = 0; i < ds.size(); ++i {
+            if ds[i] == checked || self._tu.declares_ctor(ds[i]) {
+                continue
+            }
+
+            var n0 = s.unset.size()
+            self._omitted_parts(e, ds[i], prefix, &s)
+            var fs = s.omitted_fields(e, ds[i])
+            for var k: usize = 0; k < fs.size(); ++k {
+                var *ft? = fs[k]->type_
+                if ft != &null && ft->canonical != &null && unwrap!(ft->canonical)->is_dependent() {
+                    s.unset.add(
+                        prefix.copy() + self.sc->ctx->get_spelling(fs[k]->name),
+                        fs[k],
+                        "",
+                    )
+                }
+            }
+
+            for var k: usize = n0; k < s.unset.size(); ++k {
+                s.unset.by_spec[k] = e
+            }
+        }
+    }
+
+    /// `read` uses the value of `braces` before anything sets `field`, a
+    /// field of a specialization they leave out. Kept for the instances that
+    /// specialization serves (SemaContext::spec_unset_reads).
+    prot fn _keep_spec_read(self, braces: *Expr?, field: *Decl?, read: *Expr) {
+        var *f? = dyn_cast_if_present<FieldDecl>(field)
+        if braces == &null || f == &null {
+            return
+        }
+
+        var *kept = &self.sc->spec_unset_reads
+        for var i: usize = 0; i < kept->size(); ++i {
+            var *k = &(*kept)[i]
+            if k->braces == braces && k->field == f && k->read == read {
+                return
+            }
+        }
+
+        kept->push(
+            SpecUnsetRead{ braces: unwrap!(braces), field: unwrap!(f), read: read },
+        )
+    }
+
     /// What the value `e0` leaves unset, appended to `s.unset` under
     /// `prefix` ("" or "f."): the fields braces leave out, what `R()`
     /// builds from nothing, and the same in braces or `R()` given as a
@@ -637,18 +720,11 @@ extend MoveCheck {
             || isa<Expressions::AnonInitializerExpr>(e)
         if braces {
             var *rd? = self._unset_record(e->type_)
+            self._omitted_parts(unwrap!(e), rd, prefix, &s)
+            self._omitted_by_specs(unwrap!(e), prefix, &s)
+            self._unset_seen.insert(e as usize as u64)
             if rd == &null {
                 return
-            }
-
-            self._unset_seen.insert(e as usize as u64)
-            var fs = s.omitted_fields(unwrap!(e), unwrap!(rd))
-            for var i: usize = 0; i < fs.size(); ++i {
-                s.collect_unset_field(
-                    e->type_,
-                    fs[i],
-                    prefix.copy() + self.sc->ctx->get_spelling(fs[i]->name),
-                )
             }
 
             var given = if (isa<Expressions::NamedInitializerExpr>(
@@ -733,6 +809,12 @@ extend MoveCheck {
             mp.how   = unset.whys[i].copy()
             mp.kind  = MoveKind::Unset
             mp.field = unset.fields[i]
+            mp.site  = unset.by_spec[i]
+            if mp.site != &null {
+                self._st.mark_spec_unset(mp)
+                continue
+            }
+
             self._st.mark(mp)
         }
     }
@@ -749,18 +831,14 @@ extend MoveCheck {
 
         var s = Substitution(self.sc)
         if isa<Expressions::NamedInitializerExpr>(e) || isa<Expressions::AnonInitializerExpr>(e) {
-            var *rd? = self._unset_record(e->type_)
-            if rd == &null {
-                return
-            }
+            self._omitted_parts(e, self._unset_record(e->type_), "", &s)
+            if s.unset.size() == 0 {
+                self._omitted_by_specs(e, "", &s)
+                for var i: usize = 0; i < s.unset.size(); ++i {
+                    self._keep_spec_read(e, s.unset.fields[i], e)
+                }
 
-            var fs = s.omitted_fields(e, unwrap!(rd))
-            for var i: usize = 0; i < fs.size(); ++i {
-                s.collect_unset_field(
-                    e->type_,
-                    fs[i],
-                    self.sc->ctx->get_spelling(fs[i]->name),
-                )
+                return
             }
         } else if self._implicit_default_call(e) {
             s.collect_unset(e->type_, "")

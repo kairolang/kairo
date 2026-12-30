@@ -154,6 +154,8 @@ pub class TokenSink derives EmitSink {
 
     priv var _tokens:  ArenaList<clang::Token>
     priv var _pending: ArenaList<PendingArenaTok>
+    /// Where both lists live. Nothing else allocates from it (release_tokens).
+    priv var _donor: *ArenaAllocator
     /// tok_index -> first _pending slot naming it, covers _pending[0, _slot_upto).
     /// Filled lazily by pending_slot, so only a printer pays for it. Extending
     /// keeps it exact: _pending is append-only (never cleared, never popped) and
@@ -265,6 +267,7 @@ pub class TokenSink derives EmitSink {
         self._kfid   = kfid
         self._kbase  = locmap->kairo_base(kfid)
         self._ksize  = ksize
+        self._donor  = arena
 
         self._tokens.set_allocator(arena, 512)
         self._pending.set_allocator(arena, 64)
@@ -1317,7 +1320,7 @@ pub class TokenSink derives EmitSink {
         var        alen = (strlen(a) as u32)
         var        blen = (strlen(b) as u32)
         var        ns   = string(a)
-        ns.push_str(string(b))
+        ns.push_string(string(b))
 
         var off = self._intern(&ns)
 
@@ -1407,7 +1410,7 @@ pub class TokenSink derives EmitSink {
         }
 
         var off = (self._arena_text.size() as u32)
-        self._arena_text.push_str(s)
+        self._arena_text.push_string(s)
         // A separator no pp-number can continue through. NumericLiteralParser
         // reads ONE byte past the token (Sema::ActOnNumericConstant: "wants to
         // overread by one character") and trusts it to end the number; packed
@@ -1580,6 +1583,28 @@ pub class TokenSink derives EmitSink {
         }
 
         self._pp->EnterTokenStream(std::move(arr), n as u32, true, true)
+        self.release_tokens()
+    }
+
+    /// Frees the token and pending lists and the donor arena's blocks: a
+    /// build has one stream per file, and lists kept to the end of the
+    /// process add up to gigabytes. Only after the last reader, which is
+    /// whoever copies the tokens for clang; get_token() is an ICE from here
+    /// on. The literals and the agreement records stay. A second call does
+    /// nothing.
+    ///
+    /// The donor goes whole, so no other stream may be live in it: a
+    /// companion fills its line object's arena only after the line object's
+    /// stream was drained.
+    fn release_tokens(self) {
+        self._tokens.destroy()
+        self._pending.destroy()
+        eval if !defined!(NDEBUG) {
+            // A pointer kept past the last reader reads 0xDD, not old tokens.
+            self._donor->poison(0xDD as u8)
+        }
+
+        self._donor->destroy()
     }
 
     /// # Introspection (TokenStreamPrinter)

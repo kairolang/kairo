@@ -52,7 +52,10 @@ ffi "c++" import "llvm/ADT/SmallVector.h"
 
 import AST::ASTSupport::FrozenList
 import AST::Context::ASTContext::ASTContext
-import AST::Context::DeclContext::DeclContext
+import AST::Context::DeclContext::{
+    DC_DECLS_SLAB,
+    DeclContext,
+}
 import AST::Context::TranslationUnit::TranslationUnit
 import AST::Kind::DeclKind::DeclKind
 import AST::Kind::ExprKind::ExprKind
@@ -112,17 +115,14 @@ import Support::NullAddr::unset_ptr
 /// from scratch (e.g. lowering a tuple expr's N elements into N type nodes).
 /// Owns the arena plumbing so the pass never sees ArenaList directly.
 pub class <T> ListBuilder {
-    priv var _buf:   ArenaList<T>
-    priv var _arena: *ArenaAllocator
+    /// Scratch, in the list's own arena and freed with the builder: only
+    /// freeze_into's copy may land in _arena, where a slab would stay for
+    /// good. Slabs of 16: a lowering's list is a handful of elements.
+    priv var _buf:   ArenaList<T>    = ArenaList<T>(16)
+    priv var _arena: *ArenaAllocator ///< the context's, which freeze_into copies into
 
     pub fn ListBuilder(self, ctx: *ASTContext) {
         self._arena = &ctx->ast_alloc
-        // Slabs of 16, not ArenaList's 256: the buffer is copied out by
-        // freeze_into and its slabs stay in the context's arena for good,
-        // and a lowering's list is a handful of elements. 256 slots
-        // per builder would leave ~2 KB of dead arena per lowered f-string or
-        // operator.
-        self._buf.set_allocator(self._arena, 16)
     }
 
     pub fn push(self, item: T) {
@@ -540,7 +540,7 @@ pub class <D: type> ASTWriter {
                     }
 
                     changed = true
-                    buf.set_allocator(&self.ctx->ast_alloc)
+                    buf.set_allocator(&self.ctx->ast_alloc, DC_DECLS_SLAB)
                     for var k: usize = 0; k < i; k++ {
                         buf.push(*dc->dc_decls.get(k))
                     }
@@ -553,7 +553,7 @@ pub class <D: type> ASTWriter {
                 }
 
                 changed = true
-                buf.set_allocator(&self.ctx->ast_alloc)
+                buf.set_allocator(&self.ctx->ast_alloc, DC_DECLS_SLAB)
                 for var k: usize = 0; k < i; k++ {
                     buf.push(*dc->dc_decls.get(k))
                 }
@@ -768,7 +768,8 @@ pub class <D: type> ASTWriter {
                 return t
             } case TypeKind::TypeKindCount {
                 kairo::std::ice_fail("TypeKindCount reached ASTWriter - bug")
-            } default { } // a C++ switch without the record / builtin cases falls out to `return t`.
+            }
+            default { } // a C++ switch without the record / builtin cases falls out to `return t`.
         }
 
         return t
@@ -2768,7 +2769,7 @@ pub class <D: type> ASTWriter {
     prot fn _resync_tu_decls(self, tu: *TranslationUnit) {
         var *dc = unsafe (tu as *DeclContext)
         var buf = ArenaList<*Decl>()
-        buf.set_allocator(&self.ctx->ast_alloc)
+        buf.set_allocator(&self.ctx->ast_alloc, DC_DECLS_SLAB)
         var *items = &unwrap!(tu->program)->items
         for var i: usize = 0; i < items->size(); i++ {
             var item = *items->get(i)

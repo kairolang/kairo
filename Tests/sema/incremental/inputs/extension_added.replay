@@ -1,0 +1,9 @@
+# Tests/sema/incremental/replay_extension_added.k, over inputs/extension_added in
+# s/: lib.k declares G and does not import ext.k, whose first extension of G
+# step 1 adds.
+step extension_added
+replace s/ext.k:::pub fn helper(x: i32) -> i32 {\n    return x\n}:::pub fn helper(x: i32) -> i32 {\n    return x\n}\n\nextend G {\n    pub fn half(self) -> i32 { return self.a }\n}
+step body_after
+replace s/ext.k:::return self.a:::return self.a + 0
+step extension_removed
+replace s/ext.k:::\n\nextend G {\n    pub fn half(self) -> i32 { return self.a + 0 }\n}:::\n

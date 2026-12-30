@@ -90,7 +90,7 @@ fn <eval N: usize> tokens(stop: bool) -> i32 {
 
 fn <eval N: usize> text() -> string {
     var a: [string; N] = ["ab".copy(); N]
-    a[0].push_str("c")
+    a[0].push_string("c")
     return f"{a[0]}{a[N - 1]}"
 }
 

@@ -63,9 +63,9 @@
 ///     \par Type facts (Compiler/Spec/Eval.md#deferred-conditions)
 ///       `sizeof`, `alignof`, `is_trivially_copyable!`,
 ///       `is_trivially_destructible!` and, at declaration scope, a
-///       `typeof A == B` comparison, directly or in the initializer of
-///       an `eval` constant the condition reads, need resolved types, which
-///       phase E does not have. At declaration scope such an `eval if` is
+///       comparison of types (`typeof A == B`, `A == B`), directly or in the
+///       initializer of an `eval` constant the condition reads, need resolved
+///       types, which phase E does not have. At declaration scope such an `eval if` is
 ///       DEFERRED: it stays where it is with every branch indexed, marked
 ///       eval_deferred and filed in sc->eval_branches. Its branches are
 ///       walked now (a nested `eval if` that folds does, and every
@@ -117,6 +117,7 @@ ffi "c++" import "vector"
 import AST::ASTSupport::FrozenList
 import AST::Context::ASTContext::ASTContext
 import AST::Context::DeclContext::{
+    DC_DECLS_SLAB,
     DeclContext,
     DeclContextKind,
 }
@@ -133,7 +134,6 @@ import AST::DeclFacts::{
     decl_name_tok,
 }
 import AST::ExprFacts::{
-    compares_typeof,
     lane_query_of,
     lane_query_value,
 }
@@ -228,7 +228,10 @@ import Sema::Type::TargetFeatures::this_file_line_adds
 import Sema::Type::TypeUtil::TypeUtil
 import Support::NullAddr::is_null_addr
 import Token::Token::Token
-import Token::TokenKind::TokenKind
+import Token::TokenKind::{
+    TokenKind,
+    is_annotation,
+}
 
 /// What folding a condition came to.
 pub enum FoldKind derives u8 {
@@ -1595,6 +1598,27 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
         return &null
     }
 
+    /// `tok` is a type parameter of a declaration this scope stands in.
+    priv fn _names_type_param(self, tok: Token) -> bool {
+        var imm = self.ctx->get_ident_imm(tok)
+        for var i: usize = 0; i < self._dcs.size(); ++i {
+            var *dc = self._dcs[i]
+            if is_null_addr(dc) || dc->owner_decl() == &null {
+                continue
+            }
+
+            var gps = decl_generic_params(dc->owner_decl())
+            for var j: usize = 0; j < gps.size(); ++j {
+                if !gps[j]->is_const_param
+                    && self.ctx->get_ident_imm(decl_name_tok(gps[j])) == imm {
+                    return true
+                }
+            }
+        }
+
+        return false
+    }
+
     /// `T, U`: `d`'s generic parameters as written.
     priv fn _param_list(self, d: *Decl) -> string {
         var gps = decl_generic_params(d)
@@ -2025,7 +2049,20 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
         }
 
         if isa_and_present<NamedIdentExpr>(e) {
-            var *d? = self._lookup(cast<NamedIdentExpr>(unwrap!(e))->name, e)
+            var *id = cast<NamedIdentExpr>(unwrap!(e))
+            // `T == i32`: names bind after this fold, so a comparison of
+            // types is known for one, and answered, in the late fold only.
+            if !self._late()
+                && self._body_depth == 0
+                && (is_annotation(id->name.kind) || self._names_type_param(id->name)) {
+                return self._defer(e, "")
+            }
+
+            var *d? = self._lookup(id->name, e)
+            if !self._late() && self._body_depth == 0 && self._tu.is_type_decl(d) {
+                return self._defer(e, "")
+            }
+
             if d == &null {
                 return self._no_or_wait(e)
             }
@@ -2143,7 +2180,7 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
     }
 
     priv fn _binary(self, b: *BinaryOperatorExpr, depth: u32) -> FoldVal {
-        if compares_typeof(b) {
+        if self._tu.compares_types(b) {
             return self._typeof_fact(b)
         }
 
@@ -2257,6 +2294,23 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
             || k == TokenKind::OpCaret
             || k == TokenKind::KwXor {
             var *t? = if (l.ty == &null && !shift) => (r.ty) else => l.ty
+            // A count past the width of a typed operand is the constant
+            // evaluator's SC262E; folding on keeps one mistake to one error.
+            if shift && l.ty != &null {
+                var *named? = dyn_cast_if_present<NamedIdentExpr>(
+                    self._tu.strip_parens(b->rhs),
+                )
+
+                self._ce.shift_count_in_range(
+                    e,
+                    b->rhs,
+                    unwrap!(l.ty),
+                    self._tu.int_bits(unwrap!(l.ty)),
+                    r.i,
+                    if (named != &null) => (self._lookup(named->name, named)) else => &null,
+                )
+            }
+
             return self._int(self._ce.fold_binary(k, l.i, r.i, t), t)
         }
 
@@ -2479,7 +2533,7 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
         return self._bool(yes)
     }
 
-    /// `typeof A == B` / `!=`, at declaration scope. In a function body the
+    /// `typeof A == B`, `A == B` / `!=`, at declaration scope. In a function body the
     /// typer decides it, or each instance does (StmtTyping::
     /// _type_cmp_truth), and the statement stays. A side no name spells
     /// (`typeof f()`) has no type until expressions are typed.
@@ -3023,7 +3077,7 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
         }
 
         var buf = ArenaList<*Decl>()
-        buf.set_allocator(&self.ctx->ast_alloc)
+        buf.set_allocator(&self.ctx->ast_alloc, DC_DECLS_SLAB)
         for var i: usize = 0; i < dc->dc_decls.size(); ++i {
             var *d = *dc->dc_decls.get(i)
             if is_null_addr(d) || self._is_dropped(d) {
@@ -3120,7 +3174,7 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
         }
 
         var rest = ArenaList<*Decl>()
-        rest.set_allocator(&self.ctx->ast_alloc)
+        rest.set_allocator(&self.ctx->ast_alloc, DC_DECLS_SLAB)
 
         for var i: usize = 0; i < dc->dc_decls.size(); ++i {
             var *d = *dc->dc_decls.get(i)
@@ -3201,7 +3255,7 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
         }
 
         var rest = ArenaList<*Decl>()
-        rest.set_allocator(&self.ctx->ast_alloc)
+        rest.set_allocator(&self.ctx->ast_alloc, DC_DECLS_SLAB)
         for var i: usize = 0; i < dc->dc_decls.size(); ++i {
             var *d = *dc->dc_decls.get(i)
             if is_null_addr(d) {

@@ -47,7 +47,7 @@ fn main() -> i32 {
     var s: {string} = make<{string}>()
     io::println(f"made {v.size()} {h.size()} {s.size()}")
 
-    var grid = [[i32]]::with_len(3)
+    var grid = [[i32]]::with_size(3)
     grid[1].push(4)
     io::println(f"grid {grid.size()} {grid[0].size()} {grid[1].size()}")
     grid.resize(5)

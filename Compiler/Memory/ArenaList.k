@@ -63,8 +63,7 @@ const ARENA_LIST_DESCRIPTOR_INIT: usize = 8
 /// API:
 ///   push(val)   copy val to end of list
 ///   slot()      return pointer to uninitialized memory at end, caller
-///                 constructs. avoids wasted default-construct of emplace.
-///   emplace()   slot() + default construct, returns pointer
+///                 constructs
 ///   pop()       remove and return last element
 ///   get(idx)    O(1) random access by slab division, null if OOB
 ///   at          bounds-checked get, crashes on OOB
@@ -77,7 +76,7 @@ const ARENA_LIST_DESCRIPTOR_INIT: usize = 8
 ///   the only cross-thread touchpoint, and that's lock-free.
 ///
 /// Complexity:
-///   push/slot/emplace O(1) amortized (slab alloc on exhaustion)
+///   push/slot         O(1) amortized (slab alloc on exhaustion)
 ///   pop               O(1)
 ///   get/at            O(1)
 ///   front/back/size   O(1)
@@ -216,16 +215,6 @@ pub class <T> ArenaList {
         chunk->count += 1
         self._total += 1
         return unsafe (ptr as *T)
-    }
-
-    fn emplace(self) -> *T {
-        self.ensure_space()
-        var unsafe *chunk = unsafe &self._chunks[self._chunk_count - 1]
-        var        slot   = unsafe &chunk->base[chunk->count]
-        kairo::construct_at<T>(unsafe (slot as unsafe *void))
-        chunk->count += 1
-        self._total += 1
-        return unsafe (slot as *T)
     }
 
     pub fn pop(self) -> T {
@@ -379,7 +368,7 @@ pub class <T> ArenaList {
         self.alloc_slab()
     }
 
-    fn destroy(self) {
+    pub fn destroy(self) {
         eval if !is_trivially_destructible!(T) {
             for var c: usize = 0; c < self._chunk_count; ++c {
                 for var i: usize = 0; i < self._chunks[c].count; ++i {

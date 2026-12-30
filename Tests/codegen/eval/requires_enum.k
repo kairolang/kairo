@@ -37,9 +37,9 @@ fn main() -> i32 {
 // RUN: %kairo %s -o %t.exe --cache-dir %t.d
 // RUN: %t.exe; test $? -eq 7
 
-// A bad instance is clang's error, at the predicate.
+// A bad instance is the error at its use.
 // RUN: sed -e 's/Compact<i64>/Compact<[u8; 64]>/' -e 's/Bounded<\[u8; 8\]>/Bounded<[u8; 64]>/' %s > %t.bad.k
 // RUN: rm -rf %t.e
 // RUN: { %kairo %t.bad.k -o %t.bad --cache-dir %t.e 2>&1 || true; } | %FileCheck %s --check-prefix=BAD
-// BAD-DAG: error [CL001E]: constraints not satisfied for class template 'Compact'
-// BAD-DAG: error [CL001E]: static assertion failed due to requirement 'sizeof(unsigned char[64]) <= {{.*}}LIMIT': requires clause of 'Bounded' not satisfied
+// BAD-DAG: error [SC300E]: 'Compact<[u8; 64]>' cannot be used: its 'requires' clause does not hold
+// BAD-DAG: error [SC300E]: 'Bounded<[u8; 64]>' cannot be used: its 'requires' clause does not hold

@@ -35,6 +35,8 @@ pub enum LinkSeverity { Fatal, Error, Warning, Note, Remark, Info, Verbose, Debu
 pub struct LinkMessage {
     pub var severity: LinkSeverity = LinkSeverity::Note
     pub var text:     string ///< may span lines: lld's ">>>" block stays attached
+    /// LinkABI found it, not lld: two inputs were built for different ABIs
+    pub var abi: bool = false
 }
 
 pub class LinkDiag {
@@ -45,9 +47,16 @@ pub class LinkDiag {
         return m
     }
 
+    /// An error of LinkABI::check.
+    static fn abi(const text: string) -> LinkMessage {
+        var m = LinkDiag::make(LinkSeverity::Error, text)
+        m.abi = true
+        return m
+    }
+
     /// Fatal + Error. Every "did this step fail" check compares this before
     /// and after, so a step never has to track its own failure flag.
-    static fn error_count(const msgs: [LinkMessage]) -> usize {
+    pub static fn error_count(const msgs: [LinkMessage]) -> usize {
         var n: usize = 0
         for const *m in msgs {
             if m->severity == LinkSeverity::Fatal || m->severity == LinkSeverity::Error {
@@ -130,6 +139,15 @@ pub class LinkDiag {
         }
 
         return out
+    }
+
+    /// Whether `line` is one of those lld-link writes to stderr under -verbose: its
+    /// name ahead, as an error has, and no severity.
+    static fn is_log(const line: string) -> bool {
+        return ": " in line
+            && !line.starts_with(">>>")
+            && !line.starts_with(" ")
+            && LinkDiag::_classify(line).text == line
     }
 
     /// The earliest marker wins, so a warning whose text quotes ": error: "

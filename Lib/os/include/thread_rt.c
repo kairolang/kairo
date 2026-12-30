@@ -296,7 +296,7 @@ void os_tls_run_dtors(void) {
  *     no OS, and UEFI after ExitBootServices
  *               every core the ACPI MADT (or the MP table) lists, started
  *               by INIT-SIPI-SIPI through a trampoline page below 1 MiB
- *               that is borrowed for the bring-up and put back after;
+ *               that is borrowed until the last core is through it;
  *     UEFI before ExitBootServices
  *               the boot core, and each core MP Services lends
  *               (StartupThisAP, event mode); the boot core keeps the
@@ -430,6 +430,12 @@ uintptr_t os_uefi_reserved_page(void);
 #endif
 
 enum { OS_READY, OS_RUNNING, OS_BLOCKED, OS_DEAD };
+/* A core that was asked to start is STARTING until it arrives, however late:
+ * the start waits a while for it and goes on. It leaves STARTING once, by
+ * os_core_claim: ONLINE when it arrives, FAILED when the core cannot run
+ * threads, the SBI or PSCI firmware refuses the start, or a stop comes first
+ * (os_stop_cores), FIRMWARE when MP Services refuses to lend it or it is
+ * asked back before it came. */
 enum { OS_CORE_OFFLINE, OS_CORE_STARTING, OS_CORE_ONLINE, OS_CORE_STOPPED, OS_CORE_FIRMWARE, OS_CORE_FAILED };
 
 #if defined(OS_UEFI)
@@ -1027,6 +1033,7 @@ struct os_core {
     uint16_t       gdt_limit, tss_sel;
     void          *fw_vec;    /* the firmware context's vector state */
     void          *event;     /* UEFI: StartupThisAP's */
+    uint32_t       entered;   /* UEFI: the lent core is in the image (os_core_loop) */
     uintptr_t      mp_number; /* UEFI: its processor number */
     struct os_thr *handoff;   /* UEFI: a crash's owner, for the boot core to run on */
     struct os_fw_state fw;
@@ -1917,6 +1924,40 @@ static struct os_core *os_core_new(uint64_t hwid) {
     __atomic_store_n(&os_ncores, os_ncores + 1, __ATOMIC_RELEASE);
     return c;
 }
+
+#if defined(OS_X86) || defined(OS_UEFI_LA) || defined(OS_ARMRV)
+/* Core `c` out of STARTING, by whoever is first: the core that arrives, or
+ * the one that refuses it; 0 for the other. Whoever then reads ONLINE sees
+ * all the core set up before. */
+static int os_core_claim(struct os_core *c, uint32_t to) {
+    uint32_t want = OS_CORE_STARTING;
+    return __atomic_compare_exchange_n(&c->state, &want, to, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE);
+}
+
+/* Up to 100 ms, for all together, for the cores from `first` on to arrive.
+ * One that is late (a busy host runs a virtual core when it can) stays
+ * STARTING and joins when it comes: a program may wait for it. */
+static void os_cores_await(uint32_t first) {
+    uint64_t t0 = os_counter();
+    for (uint32_t i = first; i < os_ncores; ++i) {
+        while (__atomic_load_n(&os_cores[i].state, __ATOMIC_ACQUIRE) == OS_CORE_STARTING && os_counter() - t0 < os_hz / 10) {
+            os_pause();
+        }
+    }
+}
+
+/* Called by a core once it is in the image's C code and before it leaves
+ * STARTING. OS_LATE_CORES_MS, for tests, keeps it here that long, so every
+ * core is late with no load on the host. */
+static void os_core_hold(void) {
+#if defined(OS_LATE_CORES_MS)
+    uint64_t t0 = os_counter();
+    while (os_counter() - t0 < os_hz / 1000 * OS_LATE_CORES_MS) {
+        os_pause();
+    }
+#endif
+}
+#endif
 
 /* --- the tick -------------------------------------------------------------- */
 
@@ -2849,7 +2890,9 @@ static void os_core_load_tables(struct os_core *c) {
     __asm__ volatile("lgdt %0" ::"m"(g) : "memory");
 #if defined(__x86_64__)
     uintptr_t cs = os_bsp_cs, scratch;
-    __asm__ volatile("pushq %1\n  leaq 1f(%%rip), %0\n  pushq %0\n  lretq\n1:" : "=&r"(scratch) : "r"(cs) : "memory");
+    /* the pushes must not land in a leaf caller's red zone, where `i` may be */
+    __asm__ volatile("leaq -128(%%rsp), %%rsp\n  pushq %1\n  leaq 1f(%%rip), %0\n  pushq %0\n  lretq\n1:\n  leaq 128(%%rsp), %%rsp"
+                     : "=&r"(scratch) : "r"(cs) : "memory");
 #else
     uintptr_t cs = os_bsp_cs;
     __asm__ volatile("pushl %0\n  pushl $1f\n  lret\n1:" ::"r"(cs) : "memory");
@@ -2966,7 +3009,11 @@ void os_ap_long(void);
 /* 16-bit code's trampoline: the core stays in real mode. It takes a slot
  * and that slot's stack (below 64 KiB), sets DS = ES = SS = 0 and jumps far
  * into the image's code segment, where os_ap16_entry sets unreal mode on
- * this core (its segment caches are its own) and calls os_ap_main(slot). */
+ * this core (its segment caches are its own) and calls os_ap_main(slot). It
+ * does so itself and not by __kairo_unreal, which selects a CMOS register to
+ * mask NMIs: the boot core may be between its own accesses to ports 70h and
+ * 71h. A core fresh from INIT has its NMI pin masked, and the scheduler sends
+ * an NMI only to one that is ONLINE. */
 __asm__(".section .text.os_ap16,\"ax\",@progbits\n.p2align 4\n"
         "os_ap16_blob:\n"
         "  cli\n  cld\n"
@@ -2980,7 +3027,11 @@ __asm__(".section .text.os_ap16,\"ax\",@progbits\n.p2align 4\n"
         "os_ap16_next:\n  .long 0\n"
         "os_ap16_stacks:\n"
         "os_ap16_entry:\n"
-        "  callw __kairo_unreal\n"
+        "  lgdt __kairo_gdtr\n"
+        "  movl %cr0, %eax\n  orb $1, %al\n  movl %eax, %cr0\n  jmp 1f\n1:\n"
+        "  movw $8, %ax\n  movw %ax, %ds\n  movw %ax, %es\n  movw %ax, %fs\n  movw %ax, %gs\n  movw %ax, %ss\n"
+        "  movl %cr0, %eax\n  andb $0xFE, %al\n  movl %eax, %cr0\n  jmp 1f\n1:\n"
+        "  xorw %ax, %ax\n  movw %ax, %ds\n  movw %ax, %es\n  movw %ax, %fs\n  movw %ax, %gs\n  movw %ax, %ss\n"
         "  andl $-16, %esp\n  subl $12, %esp\n  pushl %ebx\n  calll os_ap_main\n"
         "1:\n  cli\n  hlt\n  jmp 1b\n");
 extern unsigned char os_ap16_blob[], os_ap16_far[], os_ap16_next[], os_ap16_stacks[];
@@ -3135,15 +3186,36 @@ static int os_cores_listed(uint32_t *ids, int max, uint32_t self) {
 
 /* Starts every listed core in state OFFLINE or FIRMWARE by INIT, 10 ms,
  * SIPI, 200 us, SIPI, 200 us, all at once, through the trampoline
- * at page `a`. With no firmware its 4096 bytes are copied aside first and
- * put back once every core is ONLINE or, after 100 ms more, FAILED; a
- * FAILED core gets INIT first, so one that answers late waits for a SIPI
- * instead of running whatever the page holds then. Under UEFI the page is
- * the scheduler's own (EfiLoaderData) and stays as it is: a late core
- * finds no record to start and halts. An x86_64 core needs
+ * at page `a`, then waits for them (os_cores_await). A late core still has to
+ * run the page, so it stays the trampoline until the last core is through:
+ * under UEFI it is the scheduler's own (EfiLoaderData), in 16-bit code kept
+ * out of the heap; elsewhere with no firmware its 4096 bytes are copied aside
+ * first and the last core puts them back (os_ap_through). An x86_64 core needs
  * the boot core's page table below 4 GiB and the image there too (32-bit
  * code loads CR3 and jumps to the stage), which a machine without an OS
  * and UEFI's one-to-one map give; elsewhere no core is started. */
+#if defined(OS_BARE_X86) && !defined(OS_CODE16)
+static unsigned char  os_ap_saved[4096];
+static unsigned char *os_ap_at;   /* the borrowed page */
+static uint32_t       os_ap_left; /* cores that still have to run it */
+
+/* A core is past the page; the last one puts it back, before it goes ONLINE:
+ * once every core is, the page is as it was found. */
+static void os_ap_through(void) {
+    if (__atomic_sub_fetch(&os_ap_left, 1, __ATOMIC_ACQ_REL) == 0) {
+        memcpy(os_ap_at, os_ap_saved, 4096);
+    }
+}
+#else
+static void os_ap_through(void) {}
+#endif
+
+#if defined(OS_CODE16)
+/* The idle thread each slot's stack belongs to. Cores take the slots in the
+ * order they arrive, and the boot stack is the idle thread's own. */
+static struct os_thr *os_ap_idle[OS_MAX_CORES];
+#endif
+
 static void os_start_aps(uintptr_t a) {
     if (!os_have_lapic || a < 0x1000 || a > 0x9E000 || (a & 0xFFF)) {
         return;
@@ -3174,8 +3246,9 @@ static void os_start_aps(uintptr_t a) {
     *(uint32_t *)(p + OS_AP16_OFF(os_ap16_next))    = 0;
 #else
 #if defined(OS_BARE_X86)
-    static unsigned char saved[4096];
-    memcpy(saved, p, 4096);
+    memcpy(os_ap_saved, p, 4096);
+    os_ap_at   = p;
+    os_ap_left = m;
 #endif
     memcpy(p, os_ap_blob, OS_AP_OFF(os_apd_stacks));
     *(uint32_t *)(p + OS_AP_OFF(os_apd_gdtr) + 2) = (uint32_t)(a + OS_AP_OFF(os_apd_gdt));
@@ -3198,6 +3271,9 @@ static void os_start_aps(uintptr_t a) {
     for (uint32_t i = 1; i < os_ncores; ++i) {
         struct os_core *c = &os_cores[i];
         if ((c->state == OS_CORE_OFFLINE || c->state == OS_CORE_FIRMWARE) && (uint64_t)(uintptr_t)c->boot_top <= 0xFFFFFFFFu) {
+#if defined(OS_CODE16)
+            os_ap_idle[k] = c->idle;
+#endif
             stacks[k++] = (uint32_t)(uintptr_t)c->boot_top;
             __atomic_store_n(&c->state, OS_CORE_STARTING, __ATOMIC_RELEASE);
         }
@@ -3216,30 +3292,15 @@ static void os_start_aps(uintptr_t a) {
         }
         os_delay_us(200);
     }
-    uint64_t t0 = os_counter(), span = os_hz / 10;
-    for (uint32_t i = 1; i < os_ncores; ++i) {
-        struct os_core *c = &os_cores[i];
-        while (__atomic_load_n(&c->state, __ATOMIC_ACQUIRE) == OS_CORE_STARTING && os_counter() - t0 < span) {
-            os_pause();
-        }
-        uint32_t want = OS_CORE_STARTING;
-        if (__atomic_compare_exchange_n(&c->state, &want, OS_CORE_FAILED, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) {
-#if defined(OS_BARE_X86)
-            os_ipi(c->hwid, 0x4500); /* INIT: back to waiting for a SIPI */
-#endif
-        }
-    }
-#if defined(OS_BARE_X86) && !defined(OS_CODE16)
-    memcpy(p, saved, 4096);
-#endif
+    os_cores_await(1);
 }
 
 /* A core's first code after the trampoline, on its boot stack: find its
  * record by APIC id, set it up, go online and run its idle thread. A core
- * that finds no record in state STARTING (late, or not asked for) halts
+ * that finds no record in state STARTING (not asked for, or refused) halts
  * for good on that stack, which is never freed. */
 __attribute__((used, noreturn)) void os_ap_main(uintptr_t slot) {
-    (void)slot;
+    (void)slot; /* read in 16-bit code */
     if (os_x2apic) {
         /* xAPIC first: disabled to x2APIC in one write faults */
         uint64_t b = os_rdmsr(0x1B);
@@ -3255,15 +3316,18 @@ __attribute__((used, noreturn)) void os_ap_main(uintptr_t slot) {
             c = &os_cores[i];
         }
     }
-    if (!c || __atomic_load_n(&c->state, __ATOMIC_ACQUIRE) != OS_CORE_STARTING || !os_core_install(c, 1)) {
-        if (c) {
-            uint32_t want = OS_CORE_STARTING;
-            __atomic_compare_exchange_n(&c->state, &want, OS_CORE_FAILED, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE);
-        }
+    if (!c || __atomic_load_n(&c->state, __ATOMIC_ACQUIRE) != OS_CORE_STARTING) {
         os_halt();
     }
-    uint32_t want = OS_CORE_STARTING;
-    if (!__atomic_compare_exchange_n(&c->state, &want, OS_CORE_ONLINE, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) {
+    os_core_hold();
+#if defined(OS_CODE16)
+    /* the idle thread of the stack this core is on, not of the record */
+    c->idle       = os_ap_idle[slot];
+    c->idle->core = c;
+#endif
+    int fits = os_core_install(c, 1);
+    os_ap_through();
+    if (!os_core_claim(c, fits ? OS_CORE_ONLINE : OS_CORE_FAILED) || !fits) {
         os_halt();
     }
     void *dropped;
@@ -3342,8 +3406,13 @@ static void os_timer_stop(void) {
 #if defined(OS_BARE_X86)
 /* Bring-up on a machine with no firmware left: the cores the tables list,
  * the boot core's own tables and timer, then the others by INIT-SIPI. The
- * trampoline page is 0x8000, or 0x70000 where the image covers 0x8000. */
+ * trampoline page is 0x8000, or for an image below 1 MiB, which may cover it,
+ * the page after the image; legacy_start.cc keeps that one out of the heap.
+ * Where a SIPI cannot name the page after the image (it is above 0x9E000) it
+ * is 0x8000 again if the image starts past it, else no other core starts. */
 extern char _end[] __attribute__((weak));
+extern char __kairo_start[] __attribute__((weak));
+extern char __executable_start[] __attribute__((weak));
 static void os_smp_bare_start(void) {
     os_bsp_snapshot();
     int lapic = os_lapic_mode();
@@ -3366,11 +3435,9 @@ static void os_smp_bare_start(void) {
         /* the page legacy_start.cc keeps out of the heap */
         os_start_aps(os_ap16_page);
 #else
-        uintptr_t img = (uintptr_t)os_ap_blob, a = 0x8000;
-        if (img < 0x9000 && (uintptr_t)_end > 0x8000) {
-            a = 0x70000;
-        }
-        os_start_aps(a);
+        uintptr_t end = (uintptr_t)_end, lo = (uintptr_t)(__kairo_start ? __kairo_start : __executable_start);
+        uintptr_t a   = end && end < 0x100000 ? os_round(end, 4096) : 0x8000;
+        os_start_aps(a > 0x9E000 && lo >= 0x9000 ? 0x8000 : a);
 #endif
     }
 }
@@ -3441,15 +3508,20 @@ static void os_fw_restore(struct os_core *c) {
 static void os_core_loop(void *arg) {
     struct os_core *c = (struct os_core *)arg;
     uintptr_t       f = os_irq_save();
+    __atomic_store_n(&c->entered, 1, __ATOMIC_RELEASE);
+    os_core_hold();
     os_fw_save(c);
-    if (!os_core_install(c, 0)) {
+    int fits = os_core_install(c, 0);
+    if (fits) {
+        os_vec_save(c->fw_vec);
+    }
+    if (!fits || !os_core_claim(c, OS_CORE_ONLINE)) {
         os_fw_restore(c);
-        __atomic_store_n(&c->state, OS_CORE_FAILED, __ATOMIC_RELEASE);
+        os_core_claim(c, OS_CORE_FAILED);
+        __atomic_store_n(&c->entered, 0, __ATOMIC_RELEASE);
         os_irq_restore(f);
         return;
     }
-    os_vec_save(c->fw_vec);
-    __atomic_store_n(&c->state, OS_CORE_ONLINE, __ATOMIC_RELEASE);
     os_ctx_switch(&c->fw_sp, c->idle->sp);
     /* asked back, stopped (os_core_stop, or an NMI through os_nmi_leave),
      * or a crash's owner handed on: its context is saved, so the boot core
@@ -3463,7 +3535,15 @@ static void os_core_loop(void *arg) {
     os_vec_restore(c->fw_vec);
     os_fw_restore(c);
     __atomic_store_n(&c->state, OS_CORE_FIRMWARE, __ATOMIC_RELEASE);
+    __atomic_store_n(&c->entered, 0, __ATOMIC_RELEASE);
     os_irq_restore(f);
+}
+
+/* Whether core `c` is in os_core_loop itself, on its way in or out and
+ * whatever its state: it always gets through. Once its firmware context is
+ * saved it runs threads, and one may keep it. */
+static int os_fw_passing(struct os_core *c) {
+    return __atomic_load_n(&c->entered, __ATOMIC_ACQUIRE) && !__atomic_load_n(&c->fw_sp, __ATOMIC_ACQUIRE);
 }
 
 /* Lends core `c` to the scheduler; on failure it stays the firmware's
@@ -3472,28 +3552,38 @@ static void os_fw_lend(struct os_core *c) {
     __atomic_store_n(&c->state, OS_CORE_STARTING, __ATOMIC_RELEASE);
     if (!os_uefi_mp_start(c->mp_number, os_core_loop, c, &c->event)) {
         c->event = 0;
-        __atomic_store_n(&c->state, OS_CORE_FIRMWARE, __ATOMIC_RELEASE);
+        os_core_claim(c, OS_CORE_FIRMWARE);
     }
 }
 
 /* Every lent core back to the firmware, then the firmware's view of each
- * procedure as ended (its 100 ms poll signals the event), at most 1 s. */
+ * procedure as ended (its 100 ms poll signals the event), at most 1 s. The
+ * image may be unloaded after this, so a core on its way in os_core_loop is
+ * waited for however long it takes. One that has not entered it may never
+ * come and gets 1 s, as does one that keeps its thread; if it enters once
+ * the event's second is over too, the image may be gone. */
 static void os_fw_take_back(void) {
     uintptr_t f = os_irq_save(); /* an xAPIC's ICR is two writes */
     for (uint32_t i = 1; i < os_ncores; ++i) {
         struct os_core *c = &os_cores[i];
-        if (c->fw_sp || c->state == OS_CORE_STARTING) {
-            c->recall = 1;
-            os_send_resched(c);
-        }
+        c->recall         = 1; /* one that comes later sees it too */
+        os_send_resched(c);
     }
     uint64_t t0 = os_counter();
     for (uint32_t i = 1; i < os_ncores; ++i) {
         struct os_core *c = &os_cores[i];
-        while (c->event && os_counter() - t0 < os_hz) {
+        for (;;) {
             uint32_t s = __atomic_load_n(&c->state, __ATOMIC_ACQUIRE);
-            if (s == OS_CORE_FIRMWARE || s == OS_CORE_FAILED) {
+            if (s != OS_CORE_STARTING && s != OS_CORE_ONLINE) {
                 break;
+            }
+            if (os_fw_passing(c)) {
+                t0 = os_counter();
+            } else if (os_counter() - t0 >= os_hz) {
+                if (s == OS_CORE_ONLINE || os_core_claim(c, OS_CORE_FIRMWARE)) {
+                    break;
+                }
+                t0 = os_counter(); /* it came at the last moment */
             }
             if (s == OS_CORE_ONLINE) {
                 os_send_resched(c);
@@ -3506,6 +3596,9 @@ static void os_fw_take_back(void) {
         struct os_core *c = &os_cores[i];
         if (c->event) {
             for (int ms = 0; ms < 1000 && !os_uefi_event_done(c->event); ++ms) {
+                if (os_fw_passing(c)) {
+                    ms = 0; /* it came after its second, refused, or is on its way out */
+                }
             }
             os_uefi_event_close(c->event);
             c->event = 0;
@@ -4312,17 +4405,13 @@ static int os_cores_listed(uint64_t *ids, int max) {
 /* --- starting the cores --- */
 
 /* A started core's first C, on its boot stack with its thread register set:
- * its vectors and interrupts, ONLINE, then its idle thread. One that finds
- * itself no longer STARTING (late) halts for good on that stack, which is
- * never freed. */
+ * its vectors and interrupts, ONLINE, then its idle thread. One that a stop
+ * refused meanwhile halts for good on that stack, which is never freed. */
 __attribute__((used, noreturn)) void os_core_main(struct os_core *c) {
     os_trap_install();
-    uint32_t want = OS_CORE_STARTING;
-    if (__atomic_load_n(&c->state, __ATOMIC_ACQUIRE) != OS_CORE_STARTING) {
-        os_halt();
-    }
+    os_core_hold();
     os_core_irqs(c);
-    if (!__atomic_compare_exchange_n(&c->state, &want, OS_CORE_ONLINE, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) {
+    if (!os_core_claim(c, OS_CORE_ONLINE)) {
         os_core_quiet();
         os_halt();
     }
@@ -4357,8 +4446,8 @@ static int os_core_start(struct os_core *c) {
 }
 
 /* The boot core takes the machine: its vectors, the interrupt controller,
- * its timer; then every other listed core is started, each given 100 ms to
- * come online (else FAILED). Interrupts off; the caller turns them on. */
+ * its timer; then every other listed core is started and waited for
+ * (os_cores_await). Interrupts off; the caller turns them on. */
 static void os_own_machine(void) {
     static uint64_t ids[OS_MAX_CORES];
     os_trap_install();
@@ -4393,18 +4482,10 @@ static void os_own_machine(void) {
     }
     for (uint32_t i = 1; i < os_ncores; ++i) {
         if (!os_core_start(&os_cores[i])) {
-            __atomic_store_n(&os_cores[i].state, OS_CORE_FAILED, __ATOMIC_RELEASE);
+            os_core_claim(&os_cores[i], OS_CORE_FAILED);
         }
     }
-    uint64_t t0 = os_counter(), span = os_hz / 10;
-    for (uint32_t i = 1; i < os_ncores; ++i) {
-        struct os_core *c = &os_cores[i];
-        while (__atomic_load_n(&c->state, __ATOMIC_ACQUIRE) == OS_CORE_STARTING && os_counter() - t0 < span) {
-            os_pause();
-        }
-        uint32_t want = OS_CORE_STARTING;
-        __atomic_compare_exchange_n(&c->state, &want, OS_CORE_FAILED, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE);
-    }
+    os_cores_await(1);
 }
 
 #elif !defined(OS_UEFI_LA) /* one core */
@@ -4673,19 +4754,19 @@ __attribute__((noreturn)) static void os_la_park_core(struct os_core *c) {
 }
 
 /* The first C of a started core, on its boot stack, interrupts off: what
- * the firmware had, then ONLINE, claimed against the starter's deadline
- * before anything else changes. A core that lost (late, marked FAILED)
- * goes back to the firmware's wait untouched, or halts after
- * ExitBootServices. Then the boot core's translation, the thread register,
- * its own entry and interrupts, and the idle thread. */
+ * the firmware had, then ONLINE, claimed against a stop before anything
+ * else changes. A core that lost goes back to the firmware's wait
+ * untouched, or halts after ExitBootServices. Then the boot core's
+ * translation, the thread register, its own entry and interrupts, and the
+ * idle thread. */
 __attribute__((used, noreturn)) void os_la_ap_main(struct os_core *c, uint64_t crmd, uint64_t euen) {
     c->la_crmd   = crmd;
     c->la_euen   = euen;
     c->la_eentry = OS_LA_CSRRD(0xC);
     c->la_ecfg   = OS_LA_CSRRD(0x4);
     c->la_ipi_en = os_iocsr_r32(0x1004);
-    uint32_t starting = OS_CORE_STARTING;
-    if (!__atomic_compare_exchange_n(&c->state, &starting, OS_CORE_ONLINE, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) {
+    os_core_hold();
+    if (!os_core_claim(c, OS_CORE_ONLINE)) {
         if (!os_uefi_exited && os_la_park) {
             os_la_park_core(c);
         }
@@ -4702,7 +4783,7 @@ __attribute__((used, noreturn)) void os_la_ap_main(struct os_core *c, uint64_t c
 
 /* The cores the MADT lists besides this one (core PIC entries, type 17:
  * flags at 11, bit 0 enabled; the core id at 7), each started through its
- * mailbox and given 100 ms to arrive. Interrupts on. */
+ * mailbox and waited for (os_cores_await). Interrupts on. */
 static void os_la_smp_start(void) {
     if (!os_uefi_exited) {
         uint32_t  id;
@@ -4737,7 +4818,7 @@ static void os_la_smp_start(void) {
             }
             __atomic_store_n(&c->state, OS_CORE_STARTING, __ATOMIC_RELEASE);
             if (id >= 512) {
-                __atomic_store_n(&c->state, OS_CORE_FAILED, __ATOMIC_RELEASE);
+                os_core_claim(c, OS_CORE_FAILED);
                 continue;
             }
             os_la_slot[id][0] = (uintptr_t)c->boot_top;
@@ -4745,12 +4826,7 @@ static void os_la_smp_start(void) {
             os_la_mail(id, 3, 0);
             os_la_mail(id, 0, (uintptr_t)os_la_ap_entry);
             os_la_ipi(id, 0);
-            uint64_t t0 = os_counter();
-            while (__atomic_load_n(&c->state, __ATOMIC_ACQUIRE) == OS_CORE_STARTING && os_counter() - t0 < os_hz / 10) {
-                os_pause();
-            }
-            uint32_t starting = OS_CORE_STARTING;
-            __atomic_compare_exchange_n(&c->state, &starting, OS_CORE_FAILED, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE);
+            os_cores_await(c->index);
         }
     }
 }
@@ -4911,6 +4987,12 @@ __attribute__((noreturn)) static void os_core_stop(struct os_core *c) {
 /* The stop sent to every other online core (the boot core under UEFI's
  * boot services gets none), then a wait for each to leave ONLINE: 10 ms
  * and then an NMI on x86; elsewhere, with no NMI, up to 1 s (spec 6.3.3).
+ * A core still on its way is refused, so none joins once the cores stop: it
+ * halts, or parks, when it arrives, and on x86 INIT holds it until a SIPI
+ * (16-bit code gives its memory back to the BIOS). One the firmware is
+ * lending is left alone, it sees the stop and goes back. On loongarch64
+ * under boot services nothing waits for a refused core: until it parks it
+ * runs the image, which the firmware may have unloaded.
  * Returns how many are still ONLINE. Interrupts off. */
 static uint32_t os_stop_cores(struct os_core *me) {
     uint32_t first = 0;
@@ -4924,6 +5006,13 @@ static uint32_t os_stop_cores(struct os_core *me) {
 #endif
     for (uint32_t i = first; i < os_ncores; ++i) {
         struct os_core *c = &os_cores[i];
+#if defined(OS_X86)
+        if (!first && os_core_claim(c, OS_CORE_FAILED)) {
+            os_ipi((uint32_t)c->hwid, 0x4500);
+        }
+#elif defined(OS_UEFI_LA) || defined(OS_ARMRV)
+        os_core_claim(c, OS_CORE_FAILED);
+#endif
         if (c != me && __atomic_load_n(&c->state, __ATOMIC_ACQUIRE) == OS_CORE_ONLINE) {
             os_send_stop(c);
         }
@@ -5094,6 +5183,7 @@ static void os_idle_main_fn(void *unused) {
 
 void os_thread_start(void);
 void os_tls_run_dtors(void);
+void kairo_rt_scope_thread_end(void);
 
 
 /* One block for a thread: guard page (x86_64, see above), canary, stack,
@@ -5281,6 +5371,22 @@ static int os_sched_start(void) {
     return 1;
 }
 
+#if defined(__kairo_env_code16__)
+/* 16-bit code links no rt/heap.c: the scope stack's record is kept here, as
+ * heap.c keeps it elsewhere. release is the record's first member */
+static _Thread_local void *os_scope_record;
+
+void kairo_rt_scope_at_thread_exit(void *record) { os_scope_record = record; }
+
+void kairo_rt_scope_thread_end(void) {
+    void *record = os_scope_record;
+    if (record) {
+        os_scope_record = 0;
+        (void)(*(_Bool (**)(void *, _Bool))record)(record, 1);
+    }
+}
+#endif
+
 /* A new thread's first C: the rest of the switch, interrupts on, entry,
  * then the end. */
 __attribute__((used, noreturn)) void os_thread_start(void) {
@@ -5293,6 +5399,7 @@ __attribute__((used, noreturn)) void os_thread_start(void) {
     self->entry(self->arg);
     os_canary_check(self);
     os_tls_run_dtors();
+    kairo_rt_scope_thread_end(); /* frees the thread's scope stack */
     mi_thread_done();
     __atomic_add_fetch(&os_dying, 1, __ATOMIC_RELEASE);
     __atomic_store_n(&self->done, 1, __ATOMIC_RELEASE);

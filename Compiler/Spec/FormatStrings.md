@@ -1,25 +1,15 @@
 # Format strings
 
-Document identifier: KS-TLC-0017
-
-Issue: 1.0-w01
-
-Date: 2026-12-23
-
-Quality state: draft
-
-Visibility: public
-
-Applicability: kairo 0.3.5 to 0.3.5, all targets
-
-Supersedes: none
-
-Author: D. Kartik,
-
-Kind: toolchain
-
-Page code: FSTR
-
+Document identifier: KS-TLC-0017  
+Issue: 1.0-w01  
+Date: 2026-12-23  
+Quality state: draft  
+Visibility: public  
+Applicability: kairo 0.3.5 to 0.3.5, all targets  
+Supersedes: none  
+Author: D. Kartik,  
+Kind: toolchain  
+Page code: FSTR  
 Status: partly implemented (kairo 0.3.5).
 
 ## 2 Scope
@@ -182,7 +172,7 @@ FSTR-41 An operand that is a parameter passed by reference names the object of t
 
 A `const` record parameter, an `@inout` parameter and an `@move` parameter are passed by reference. The rule of FSTR-41 is the same for any other place, and KS-TLC-0007 1.0-w01 specifies the order of effects.
 
-FSTR-42 A temporary that a hole creates lives to the end of the f-string, and the program destroys it after it reads every hole.
+FSTR-42 A temporary that a hole creates lives to the end of the statement that contains the f-string. The program reads every hole before it destroys the temporary.
 
 FSTR-43 The program formats a string that it reads through a pointer into such a temporary from the live object.
 

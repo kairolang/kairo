@@ -8,7 +8,8 @@
 ///
 ///   \par Boundary
 ///     Called by Stmts.k (_declare_local), Marks.k, Pending.k, Returns.k,
-///     Flow.k and Closures.k. Writes `_ends`, MoveState::disarmed and parts.
+///     Flow.k, Closures.k, Assign.k and Calls.k. Writes `_ends`,
+///     MoveState::disarmed and parts.
 ///
 ///   Part of the Kairo Project, under the Apache License v2.0 with the
 ///   Kairo Runtime Library Exception.
@@ -209,6 +210,17 @@ extend MoveCheck {
         }
 
         self._ends.part_exit(d, may, must)
+    }
+
+    /// A value may be stored into `d` here. After a move of the whole local
+    /// it goes into the moved-from object, and only that object's destructor
+    /// can release it.
+    prot fn _stored_after_move(self, d: *Decl?) {
+        if !self._st.dead
+            && self._ends.is_cand(d)
+            && (self._st.is_disarmed(d) || self._st.index_of(d, "") != usize::MAX) {
+            self._ends.spoil(d)
+        }
     }
 
     /// A disarm site of `d` that can disarm (`ok`) is reached here: on a

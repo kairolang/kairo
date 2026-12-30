@@ -100,6 +100,12 @@ fn worker_us() -> i64 {
     return d.count() as i64
 }
 
+/// A declaration table the live worker keeps, and the step that walked it.
+pub struct KeptTable {
+    var block: string = ""
+    var seq:   u64    = 0
+}
+
 /// runs the indexer over each wanted TU as Sema finishes checking it.
 pub class IndexObserver derives SemaObserver {
     /// Files to index: an absolute path prefix, and paths named outright (the
@@ -128,6 +134,10 @@ pub class IndexObserver derives SemaObserver {
     /// in rendering its rows, summed over TUs (threads add up).
     pub var walk_us:  i64 = 0
     pub var write_us: i64 = 0
+    /// The part of `walk_us` spent on files that get a table alone, and the
+    /// time in the layout lines.
+    pub var table_us:  i64 = 0
+    pub var layout_us: i64 = 0
 
     /// Files Sema left unchecked for a syntax error (theirs or an
     /// import's): no rows, so the server knows the index does not cover them.
@@ -139,30 +149,36 @@ pub class IndexObserver derives SemaObserver {
     /// KEPT, by path, and replaced when the file is walked again, instead
     /// of joined into `out` / `rest`. The process outlives a check, and a
     /// re-check walks only the files it re-checked.
-    pub var keep:        bool     = false
-    pub var kept_paths:  [string]
-    pub var kept_blocks: [string]
+    pub var keep: bool             = false
+    pub var kept: {string: string}
 
     /// The declaration tables (Tables.k), one per Kairo file of the graph,
     /// the library's too: comma-joined for a run; for the live worker kept
     /// by path, each with the step that walked it (`seq`, which the worker
     /// sets before a step), so a snapshot carries the ones its reader has
     /// not got (LiveWorker.k).
-    pub var tables:      string   = ""
-    pub var table_count: usize    = 0
-    pub var seq:         u64      = 0
-    pub var t_paths:     [string]
-    pub var t_blocks:    [string]
-    pub var t_seq:       [u64]
+    pub var tables:      string              = ""
+    pub var table_count: usize               = 0
+    pub var seq:         u64                 = 0
+    pub var t_kept:      {string: KeptTable}
 
-    /// What the walks of one check share (Snapshot.k, ScopeFacts).
+    /// What the walks share, over the steps of a live worker too (Snapshot.k,
+    /// ScopeFacts).
     pub var facts: ScopeFacts
 
-    /// A check or a re-check starts: its tables are step `seq`'s, and no
-    /// fact of the one before it is kept (a replaced tree's addresses).
+    /// A check or a re-check starts: its tables are step `seq`'s, and the
+    /// timers count it alone.
     pub fn begin_step(self, seq: u64) {
-        self.seq = seq
-        self.facts.clear()
+        self.seq       = seq
+        self.walk_us   = 0
+        self.write_us  = 0
+        self.table_us  = 0
+        self.layout_us = 0
+    }
+
+    /* OVERRIDE */
+    pub fn on_freed(self) {
+        self.facts.clear() // kept by address (ScopeFacts)
     }
 
     priv var mu_: kairo::std::Mutex
@@ -205,6 +221,12 @@ pub class IndexObserver derives SemaObserver {
         if (!named) && (self.root.is_empty() || (!path.starts_with(self.root))) {
             // Outside what is indexed (the library): no rows, but its
             // declarations are what the indexed files name and complete.
+            // Rows kept from when it was open are of its last text.
+            if self.keep {
+                var lock = kairo::std::LockGuard(self.mu_)
+                self.kept.swap_remove(path)
+            }
+
             if (!sc->ctx->syntax_skipped) && (!unwrap!(sc->tu)->is_foreign) {
                 var tw0 = worker_us()
                 var *tw = @create IndexWalker(sc)
@@ -212,7 +234,9 @@ pub class IndexObserver derives SemaObserver {
                 var table: string = tw->table.copy()
                 @destroy tw
                 var lock = kairo::std::LockGuard(self.mu_)
-                self.walk_us += worker_us() - tw0
+                var dt   = worker_us() - tw0
+                self.walk_us += dt
+                self.table_us += dt
                 self.keep_table_(path, table)
             }
 
@@ -271,7 +295,13 @@ pub class IndexObserver derives SemaObserver {
         }
 
         var held: *IndexWalker = walker
+        var t0                 = worker_us()
         held->fill_layouts_()
+        {
+            var lock = kairo::std::LockGuard(self.mu_)
+            self.layout_us += worker_us() - t0
+        }
+
         self.finish_(held)
     }
 
@@ -302,17 +332,7 @@ pub class IndexObserver derives SemaObserver {
             return
         }
 
-        for var i: usize = 0; i < self.t_paths.size(); ++i {
-            if self.t_paths[i] == path {
-                self.t_blocks[i] = table.copy()
-                self.t_seq[i]    = self.seq
-                return
-            }
-        }
-
-        self.t_paths.push(path.copy())
-        self.t_blocks.push(table.copy())
-        self.t_seq.push(self.seq)
+        self.t_kept[path] = KeptTable { block: table.copy(), seq: self.seq }
     }
 
     priv fn finish_(self, walker: *IndexWalker) {
@@ -330,15 +350,7 @@ pub class IndexObserver derives SemaObserver {
         self.write_us += t2 - t1
         self.keep_table_(wpath, table)
         if self.keep {
-            for var i: usize = 0; i < self.kept_paths.size(); ++i {
-                if self.kept_paths[i] == wpath {
-                    self.kept_blocks[i] = w.out.copy()
-                    return
-                }
-            }
-
-            self.kept_paths.push(wpath.copy())
-            self.kept_blocks.push(w.out.copy())
+            self.kept[wpath] = w.out.copy()
             return
         }
 
@@ -699,10 +711,11 @@ fn worker_fail(const out_path: string, const why: string) -> i32 {
 }
 
 /// `kals --worker <out> --syntax-only <file> ...`: `file` parsed on its own,
-/// with its buffer overlaid. No import is resolved and nothing is checked,
-/// so this costs one file's lex, preprocess and parse; its answer is the
-/// parser's diagnostics, whether the text parses, and the lexical tokens
-/// (keywords, literals, comments) for an editor to draw while it does not.
+/// with its buffer overlaid. An import is looked for by its place alone, the
+/// file it names is not parsed and nothing is checked, so this costs one file's
+/// lex, preprocess and parse; its answer is the parser's diagnostics, whether
+/// the text parses, and the lexical tokens (keywords, literals, comments) for
+/// an editor to draw while it does not.
 ///
 ///   { "ok": true, "parsed": bool, "diagnostics": [ as above ], "tokens": [ ... ] }
 fn syntax_main(const out_path: string,
@@ -765,6 +778,7 @@ fn syntax_answer(const file:   string,
     }
 
     ci->initialize(Path::cwd())
+    unwrap!(ci->imp())->ignore_pins() // the pass runs at every edit
     var saved = ci->diag()->take_consumers()
     ci->diag()->add_consumer(collector)
     // No limit on errors, set here because the syntax server builds its
@@ -1113,7 +1127,9 @@ pub fn worker_main(const args: [string]) -> i32 {
     w.begin_object()
     w.field_bool(SK_OK, true)
     var files = observer->out.copy()
-    var wide  = unit.fids.size() <= WIDE_INDEX_LIMIT
+    // Without a root only the open buffers were walked, however few files
+    // the graph has.
+    var wide = (unit.fids.size() <= WIDE_INDEX_LIMIT) && (!observer->root.is_empty())
     if wide && (observer->rest_count > 0) {
         if observer->count > 0 {
             files += ","
@@ -1186,8 +1202,8 @@ pub fn worker_main(const args: [string]) -> i32 {
         w.str(ci->sm()->get_filename(unit.fids[k]))
     }
 
-    // The module.k files read for a library's name: inputs of the result
-    // that no file of the graph is.
+    // A module.k read for a library's name, and a file passed over for its
+    // pin: inputs of the result that are not files of the graph.
     for *f in unwrap!(ci->imp())->pin_files() {
         var held = false
         for var k: usize = 0; k < unit.fids.size(); ++k {

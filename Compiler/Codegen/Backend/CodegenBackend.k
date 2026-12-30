@@ -147,6 +147,7 @@ import Native::Progress::ProgressMeter
 import Optimize::AltivecFloat::altivec_float
 import Optimize::ContractSplit::contract_split
 import Optimize::DebugContext::DebugPassContext
+import Optimize::EagerBind::eager_bind
 import Optimize::KairoPass::PassPoint
 import Optimize::PassRegistry::{
     kairo_pass_runs,
@@ -803,6 +804,14 @@ pub class CodegenBackend derives TokenFiller {
                 &null,
             )
         }
+
+        // Outside the registry: which registers a call keeps is semantics.
+        kairo_register_pass(
+            &*cgo,
+            PassPoint::PipelineStart as u8,
+            eager_bind,
+            &null,
+        )
 
         // Outside the registry: the init order is a guarantee, so no
         // --disable-kairo-pass or -O level turns it off.

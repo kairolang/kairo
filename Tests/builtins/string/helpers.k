@@ -1,5 +1,5 @@
 // The allocating helpers (concat, replace, repeat, case conversion,
-// padding), comparison, parse with a user FromStr and the text of a
+// padding), comparison, parse with a user FromString and the text of a
 // ParseError. Each result owns its bytes and is counted.
 
 import std::io
@@ -27,16 +27,16 @@ struct Small {
     var v: u32
 }
 
-extend Small impl FromStr {
-    static fn from_str(const s: string) -> Small? {
+extend Small impl FromString {
+    static fn from_string(const s: string) -> Small? {
         try {
-            return Small::try_from_str(s)
+            return Small::try_from_string(s)
         } catch {
             return null
         }
     }
 
-    static fn try_from_str(const s: string) panic(ParseError) -> Small {
+    static fn try_from_string(const s: string) panic(ParseError) -> Small {
         if s.is_empty() {
             panic ParseError { at: 0, kind: ParseErrorKind::Empty }
         }

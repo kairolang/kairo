@@ -83,7 +83,7 @@ pub class LinkerOptions {
     pub var rpath_link:     [string] ///< --rpath-link (repeatable)
     pub var ld_flags:       [string] ///< --ld-flags (repeatable)
     pub var export_dynamic: bool     = false
-    pub var now:            bool     = false ///< -z now (full RELRO)
+    pub var now:            bool     = false ///< --now: -z now where the link would not say it
     pub var z_noexecstack:  bool     = false
 
     /// # ELF/Linux feature toggles
@@ -227,6 +227,14 @@ pub class LinkerOptions {
     /// --print-ir-no-deps and --print-ir-imports-only emit this way too.
     pub fn inputs_only(self) -> bool {
         return self.emit_scope == "inputs" || self.print_scope != 0
+    }
+
+    /// The link writes an object for a later link and no program. Only the
+    /// linker's own word asks for one (--ld-flags, kcc's -Wl,).
+    pub fn relocatable(self) -> bool {
+        return "-r" in self.ld_flags
+            || "-relocatable" in self.ld_flags
+            || "--relocatable" in self.ld_flags
     }
 
     /// clang's -nodefaultlibs: the link takes no libc, C++ library, unwinder

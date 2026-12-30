@@ -212,7 +212,7 @@ fn test_string_iteration() {
         j += 1
     }
     ck(bad == 0 && j == 200, "string pairs: order and contents")
-    for v in t.values_mut() { v->push_str("!") }
+    for v in t.values_mut() { v->push_string("!") }
     ck(t["k0"] == "v0!" && t["k199"] == "v199!", "string values: values_mut appends")
 }
 

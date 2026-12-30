@@ -68,7 +68,7 @@ fn <E impl Keyed> collect_mapped(n: i64) -> [E] {
 fn keys(const v: [Num]) -> string {
     var s = ""
     for var i: usize = 0; i < v.size(); i += 1 {
-        s.push_str(f"{v[i].key()} ")
+        s.push_string(f"{v[i].key()} ")
     }
 
     return s

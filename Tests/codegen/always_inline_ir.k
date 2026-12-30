@@ -25,7 +25,7 @@ fn main() -> i32 {
 
 // REQUIRES: clang
 // RUN: rm -rf %t.d && rm -f %t.exe
-// RUN: %kairo %s --emit=llvm-ir -O0 --target=x86_64-linux-gnu --cache-dir %t.d/ir
+// RUN: %kairo %s -finfer-purity --emit=llvm-ir -O0 --target=x86_64-linux-gnu --cache-dir %t.d/ir
 // RUN: %FileCheck %s --check-prefix=IR < %t.d/ir/always_inline_ir.ll
 // IR-DAG: define {{.*}}@_ZN16always_inline_ir3mixEii({{.*}}) {{.*}}#[[AI:[0-9]+]]
 // IR-DAG: define {{.*}}@_ZN16always_inline_ir3Acc3addEi({{.*}}) {{.*}}#[[AM:[0-9]+]]

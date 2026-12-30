@@ -29,6 +29,7 @@ import AST::Context::DeclContext::{
     DeclContext,
     DeclContextKind,
 }
+import AST::Context::InstantiationRegistry::InstanceEntry
 import AST::Context::TranslationUnit::TranslationUnit
 import AST::DeclFacts
 import AST::ExprFacts::runtime_array_of
@@ -48,6 +49,7 @@ import AST::Node::CanonicalNodes::{
     QualifiedType,
     RecordType,
     builtin_info,
+    canon_has_atomic,
     canon_unqual,
 }
 import AST::Node::Casting::{
@@ -76,10 +78,15 @@ import AST::Node::Types::{
     CXXLValueRefType,
     CXXRValueRefType,
     FixedArrayType,
+    FunctionPointerType,
+    NullableType,
+    OpaqueFFIType,
     PointerType,
+    TupleType,
 }
 import AST::OperatorFacts::OperatorFacts
 import AST::VisibilityFacts::{
+    decl_in_library,
     default_visibility_of,
     pin_stem,
     tu_module_dir,
@@ -93,6 +100,7 @@ import Codegen::CodegenContext::{
     LINE_KEYED,
     line_own_marker,
 }
+import Codegen::Spell::CPass
 import Codegen::Spell::Records
 import Codegen::Spell::Scopes
 import Codegen::Spell::Spell::{
@@ -212,6 +220,13 @@ extend Speller {
             return vis_pub()
         }
 
+        // The builtin string is a class-type template argument's field, which
+        // C++ takes only with every member public.
+        var *oc? = dyn_cast<Declarations::ClassDecl>(owner)
+        if fd != &null && !fd->is_static() && oc != &null && oc->cxx_structural {
+            return vis_pub()
+        }
+
         return v
     }
 
@@ -283,6 +298,219 @@ extend Speller {
         }
 
         return false
+    }
+
+    /// `t` names a record nested in another type: a name only a complete
+    /// outer type declares. With `hidden`, only one that the body of `from`
+    /// cannot spell: a private or protected one, or one inside such a type,
+    /// whose record does not befriend `from` (befriends; null: nothing does),
+    /// or a C++ class no name reaches (OpaqueFFIType::nameless).
+    pub static fn names_nested(t:      *Type?,
+                               hidden: bool = false,
+                               from:   *Declarations::FunctionDecl? = null,
+                               depth:  u32 = 0) -> bool {
+        if t == &null || depth > 32 {
+            return false
+        }
+
+        var *c? = if (t->canonical != &null) => (t->canonical) else => t
+        match unwrap!(c)->kind {
+            case TypeKind::QualifiedType {
+                return Speller::names_nested(
+                    cast<QualifiedType>(unwrap!(c))->inner,
+                    hidden,
+                    from,
+                    depth + 1,
+                )
+            } case TypeKind::PointerType {
+                return Speller::names_nested(
+                    cast<PointerType>(unwrap!(c))->pointee,
+                    hidden,
+                    from,
+                    depth + 1,
+                )
+            } case TypeKind::CXXLValueRefType {
+                return Speller::names_nested(
+                    cast<CXXLValueRefType>(unwrap!(c))->referee,
+                    hidden,
+                    from,
+                    depth + 1,
+                )
+            } case TypeKind::CXXRValueRefType {
+                return Speller::names_nested(
+                    cast<CXXRValueRefType>(unwrap!(c))->referee,
+                    hidden,
+                    from,
+                    depth + 1,
+                )
+            } case TypeKind::FixedArrayType {
+                return Speller::names_nested(
+                    cast<FixedArrayType>(unwrap!(c))->element,
+                    hidden,
+                    from,
+                    depth + 1,
+                )
+            } case TypeKind::NullableType {
+                return Speller::names_nested(
+                    cast<NullableType>(unwrap!(c))->inner,
+                    hidden,
+                    from,
+                    depth + 1,
+                )
+            } case TypeKind::TupleType {
+                var *tt = cast<TupleType>(unwrap!(c))
+                for var i: usize = 0; i < tt->elements.size(); ++i {
+                    if Speller::names_nested(
+                        *tt->elements.get(i),
+                        hidden,
+                        from,
+                        depth + 1,
+                    ) {
+                        return true
+                    }
+                }
+
+                return false
+            } case TypeKind::FunctionPointerType {
+                var *ft = cast<FunctionPointerType>(unwrap!(c))
+                if Speller::names_nested(
+                    ft->return_type,
+                    hidden,
+                    from,
+                    depth + 1,
+                ) {
+                    return true
+                }
+
+                for var i: usize = 0; i < ft->params.size(); ++i {
+                    if Speller::names_nested(
+                        *ft->params.get(i),
+                        hidden,
+                        from,
+                        depth + 1,
+                    ) {
+                        return true
+                    }
+                }
+
+                return false
+            } case TypeKind::RecordType {
+                var *rt = cast<RecordType>(unwrap!(c))
+                if rt->outer != &null
+                    && (!hidden || Speller::names_nested(rt->outer, true, from, depth + 1)) {
+                    return true
+                }
+
+                if Speller::_nested_decl(rt->decl, hidden, from) {
+                    return true
+                }
+
+                for var i: usize = 0; i < rt->args.size(); ++i {
+                    if Speller::names_nested(
+                        *rt->args.get(i),
+                        hidden,
+                        from,
+                        depth + 1,
+                    ) {
+                        return true
+                    }
+                }
+
+                return false
+            } case TypeKind::OpaqueFFIType {
+                return hidden && cast<OpaqueFFIType>(unwrap!(c))->nameless
+            } default {
+                return false
+            }
+        }
+    }
+
+    /// names_nested of the record `d` itself. An imported one counts only
+    /// when `hidden`, whatever its access: its header declares its name.
+    priv static fn _nested_decl(d:      *Decl?,
+                                hidden: bool,
+                                from:   *Declarations::FunctionDecl?) -> bool {
+        if d == &null || !hidden && DeclFacts::decl_is_imported(d) {
+            return false
+        }
+
+        var *at? = Speller::rep(d)
+        while at != &null {
+            var *dc? = at->semantic_dc
+            if dc == &null || !dc->is_type_scope() || dc->dc_kind == DeclContextKind::Extension {
+                return false
+            }
+
+            if !hidden
+                || DeclFacts::decl_is_imported(at)
+                || (at->visibility == VisibilityKind::Private
+                    || at->visibility == VisibilityKind::Protected
+                    || at->visibility == VisibilityKind::None
+                        && default_visibility_of(at) == VisibilityKind::Private)
+                    && !Speller::befriends(dc->owner_decl(), from) {
+                return true
+            }
+
+            at = dc->owner_decl()
+        }
+
+        return false
+    }
+
+    /// A parameter or a result of `f` names a nested type (names_nested), so
+    /// no record can befriend `f`: the friend line would stand ahead of the
+    /// type.
+    pub static fn signature_nested(f: *Declarations::FunctionDecl) -> bool {
+        if Speller::names_nested(f->return_type) || Speller::names_nested(f->panic_result) {
+            return true
+        }
+
+        for var i: usize = 0; i < f->params.size(); ++i {
+            var *p = f->params[i]
+            if is_null_addr(p) || p->is_self {
+                continue
+            }
+
+            if Speller::names_nested(
+                if (p->is_pack && p->pack_type != &null) => (p->pack_type) else => p->type_,
+            ) {
+                return true
+            }
+        }
+
+        return false
+    }
+
+    /// `f`, no member of a record or an extension, can be declared ahead of
+    /// a record that befriends it: no nested type stands in its signature. A
+    /// definition of a header's function has its declaration and every
+    /// parameter's type there already, and only the type it returns counts: a
+    /// friend line names it before the method's own scope.
+    pub static fn declared_ahead(f: *Declarations::FunctionDecl) -> bool {
+        if Speller::defines_foreign(f) {
+            return Speller::foreign_gap(f).is_empty() && !Speller::names_nested(f->return_type)
+        }
+
+        return !Speller::signature_nested(f)
+    }
+
+    /// The body of `f` reaches what record `d` keeps private, by `d`'s
+    /// friend lines (EmitPlan::file_friends): in `d`'s own file, a member of
+    /// any type, one of an extension scope `d` befriends (befriends_scope),
+    /// and a function declared_ahead.
+    pub static fn befriends(d: *Decl?, f: *Declarations::FunctionDecl?) -> bool {
+        if f == &null || Speller::tu_of(d) != Speller::tu_of(f) {
+            return false
+        }
+
+        var *x? = DeclFacts::decl_extension_of(f)
+        if x != &null {
+            return Speller::befriends_scope(d, unwrap!(x))
+        }
+
+        var *dc? = f->semantic_dc
+        return Speller::declared_ahead(unwrap!(f))
+            || dc != &null && dc->is_type_scope() && !Speller::defines_foreign(f)
     }
 
     /// `t` canonical and unqualified, through a C++ reference to its
@@ -657,6 +885,48 @@ extend Speller {
         }
 
         return true
+    }
+
+    /// The registry's entry for `d`, null for a declaration that is no
+    /// implicit instance.
+    fn instance_entry(self, d: *Decl?) -> *InstanceEntry? {
+        var *r? = Speller::rep(d)
+        if r == &null || self._cg->instances == &null || !DeclFacts::decl_is_instance(r) {
+            return &null
+        }
+
+        return unwrap!(self._cg->instances)->entry_of(r)
+    }
+
+    /// The rep of the decl that defines `d`: for an implicit instance, the
+    /// partial specialization the registry selected for it, else its
+    /// pattern (`Store<*i32>` has the partial's fields, not T's); `d`'s rep
+    /// otherwise.
+    fn defining_decl(self, d: *Decl?) -> *Decl? {
+        var *r? = Speller::rep(d)
+        if r == &null || !DeclFacts::decl_is_instance(r) {
+            return r
+        }
+
+        var *e? = self.instance_entry(r)
+        if e != &null && e->pattern != &null {
+            return Speller::rep(e->pattern)
+        }
+
+        return Speller::rep(DeclFacts::decl_pattern(r))
+    }
+
+    /// THE redirect from an ADT enum to the record it is written as
+    /// (EnumDecl::adt_layout). A plain enum, every other decl, and an ADT
+    /// whose record was never built (sema stopped before the lowerings) are
+    /// themselves.
+    static fn adt_record(d: *Decl?) -> *Decl? {
+        var *en? = dyn_cast_if_present<Declarations::EnumDecl>(d)
+        if en == &null || !en->is_adt || en->adt_layout == &null {
+            return d
+        }
+
+        return en->adt_layout
     }
 
     /// The entity's representative (redecl canonical).
@@ -1181,8 +1451,9 @@ extend Speller {
             return &null
         }
 
+        // an atomic pointee is its class, which is no other type's storage
         var *pt? = p->pointee->canonical
-        if pt == &null {
+        if pt == &null || canon_has_atomic(pt) {
             return &null
         }
 
@@ -1296,6 +1567,15 @@ extend Speller {
         return Speller::sized_pointee(a->element, kairo_only)
     }
 
+    /// May the emitted code carry `f`'s purity marks, the attribute and the
+    /// speculatable value? Never where the check withheld them
+    /// (FunctionDecl::emits_purity). Else a library function's always; a user
+    /// file's only with -finfer-purity, a written promise included.
+    pub fn may_mark(self, f: *Declarations::FunctionDecl) -> bool {
+        return f->emits_purity()
+            && (decl_in_library(f) || !is_null_addr(self._cg) && self._cg->opts.user_purity)
+    }
+
     /// `f`'s const or pure attribute, with its trailing space, or "": a
     /// written promise or -finfer-purity's verdict (FnPurityCheck::settle),
     /// which is stamped on every link, so each head agrees.
@@ -1305,7 +1585,7 @@ extend Speller {
     /// under --fp-model=strict: float code reads the rounding mode and sets
     /// the exception flags, which neither attribute lets it do.
     pub fn purity_attr(self, f: *Declarations::FunctionDecl?) -> string {
-        if f == &null {
+        if f == &null || !self.may_mark(f) {
             return ""
         }
 
@@ -1566,6 +1846,30 @@ extend Speller {
             && Speller::param_extent(canon_unqual(unwrap!(f->type_)->canonical))
     }
 
+    /// A value of type `v` for a field of type `t` is a number for one that
+    /// holds a number, in a `?` or not. A generic body hands it over in its own
+    /// type: the declaration that serves an instance may give the field another
+    /// type than `t`, and through `t` the value could lose digits or widen past it.
+    /// `all`: the floats that are library classes (f256, f512, f8) count too.
+    pub static fn number_slot(v: *Type?, t: *Type?, all: bool = false) -> bool {
+        var *c? = canon_unqual(t)
+        var *n? = dyn_cast_if_present<NullableType>(c)
+        if n != &null {
+            c = canon_unqual(n->inner)
+        }
+
+        var *a? = dyn_cast_if_present<BuiltinType>(canon_unqual(v))
+        var *b? = dyn_cast_if_present<BuiltinType>(c)
+        return a != &null
+            && b != &null
+            && (builtin_info(a->builtin)->is_integer()
+                || Speller::ieee_float(v)
+                || all && builtin_info(a->builtin)->is_float())
+            && (builtin_info(b->builtin)->is_integer()
+                || Speller::ieee_float(c)
+                || all && builtin_info(b->builtin)->is_float())
+    }
+
     /// How many values a struct's memberwise constructor takes for field
     /// `f` (InterfaceEmitter::_memberwise_ctor), in the order the record
     /// stores its fields: none for a static field or an anonymous union,
@@ -1595,6 +1899,25 @@ extend Speller {
         }
 
         return n
+    }
+
+    /// The lengths of array field `f`, outermost first (`3x2`), "n" where a
+    /// value parameter gives one, "" for any other field: what the slots'
+    /// name says of the shape (LowerTargets::memberwise_at).
+    pub static fn slot_shape(f: *Declarations::FieldDecl) -> string {
+        if Speller::param_array_field(f) {
+            return "n"
+        }
+
+        var s = ""
+        var *t? = if (f->type_ != &null) => (canon_unqual(unwrap!(f->type_)->canonical)) else => &null
+        var *a? = dyn_cast_if_present<FixedArrayType>(t)
+        while a != &null {
+            s += (if (s.size() == 0) => ("") else => "x") + f"{a->size_bits as u64}"
+            a = dyn_cast_if_present<FixedArrayType>(canon_unqual(a->element))
+        }
+
+        return s
     }
 
     /// `d` declares a constructor, a deleted one included: its C++ class

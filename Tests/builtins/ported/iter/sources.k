@@ -256,7 +256,7 @@ fn slice_iter_mut() {
     var s: [string] = ["a", "b", "c"]
     var last? = iter(s.iter_mut()).rev().next()
     expect(last?, "iter_mut over strings")
-    unwrap!(last)->push_str("!")
+    unwrap!(last)->push_string("!")
     expect(s[2] == "c!" && s[0] == "a", "iter_mut writes a string")
 }
 

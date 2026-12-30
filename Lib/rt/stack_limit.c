@@ -11,9 +11,9 @@
  *
  *   The driver compiles it for every link that has Kairo objects, with no
  *   OS and under the bare flags too, and links it lazily: only an object
- *   with a runtime array names these symbols, and the cold path calls that
- *   object's __kairo_rta_bytes, the overflow check and crash routing the
- *   program was built with. The driver also passes the build's cap and
+ *   with a runtime array names these symbols, and the cold path calls
+ *   check_fail.c's kairo_rt_array_bytes for the overflow check and its
+ *   crash. The driver also passes the build's cap and
  *   margin (__KAIRO_RTA_CAP__, __KAIRO_RTA_MARGIN__) and, where the program
  *   runs one thread with no TLS (--freestanding), __KAIRO_RTA_PLAIN_SLOT__.
  *   A driver that passes no cap writes these entities into each object
@@ -60,24 +60,15 @@ void __kairo_stack_set(kairo_rt_word low) {
     __kairo_stack_low = low;
 }
 
-/* the program's: len * size, or the program stops with its crash routing.
-   Only the cold path calls it, and only an object with a runtime array calls
-   the cold path; every such object defines it. C code that calls
-   __kairo_stack_set in a program with no runtime array links this file with
-   no definition: on ELF and COFF the weak reference then resolves to null and
-   is never called. ld64 refuses an undefined weak reference and wasm is
-   unchecked: both keep it strong, so there such a program links only with a
-   runtime array of its own */
-#if defined(__ELF__) || defined(_WIN32) || defined(__UEFI__)
-__attribute__((weak))
-#endif
-kairo_rt_word __kairo_rta_bytes(kairo_rt_word len, kairo_rt_word size);
+/* check_fail.c, compiled wherever this file is: len * size, or the program
+   stops with its crash routing */
+kairo_rt_word kairo_rt_array_bytes(kairo_rt_word len, kairo_rt_word size);
 
 /* the fit check's slow half: sets the slot on the thread's first call, then
    both tests again. No hook and no floor leaves the slot at all ones less
    one: every later fast test fails here, and each array takes the heap */
 __attribute__((cold, noinline)) _Bool __kairo_stack_slow(kairo_rt_word len, kairo_rt_word size) {
-    kairo_rt_word bytes = __kairo_rta_bytes(len, size);
+    kairo_rt_word bytes = kairo_rt_array_bytes(len, size);
     if (bytes == 0) {
         return 1;
     }

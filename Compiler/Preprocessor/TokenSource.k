@@ -426,6 +426,33 @@ pub class TokenSource {
         return self._ring[n]
     }
 
+    /// the index of the first token from `peek(n)` on that is neither a line
+    /// break nor a comment: where the `{` of a header may stand.
+    fn past_breaks(self, n: usize) -> usize {
+        var at = n
+        while self.peek(at).kind == TokenKind::TkNewLine
+            || self.peek(at).kind == TokenKind::AtComment {
+            at += 1
+        }
+
+        return at
+    }
+
+    /// true when the `{` of a header's body comes next, over line breaks or
+    /// not; they are consumed, so peek(0) is the `{`.
+    fn skip_to_brace(self) -> bool {
+        var at = self.past_breaks(0)
+        if self.peek(at).kind != TokenKind::OpLBrace {
+            return false
+        }
+
+        for var i: usize = 0; i < at; ++i {
+            self.next()
+        }
+
+        return true
+    }
+
     /// true when `peek(n)` would look past the end of the active
     /// splice frame, where it answers TkUnknown forever.
     ///

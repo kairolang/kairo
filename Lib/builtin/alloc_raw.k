@@ -332,15 +332,66 @@ eval SCOPE_CHUNK: usize = 16
 /// behind it (KAIRO_RT_SCOPE_FIRST_BYTES there; keep the two equal).
 eval SCOPE_FIRST_BYTES: usize = 1536
 
+// What a scope calls through. No exception crosses these calls: a pointer that
+// may unwind makes the program link the C++ exception runtime. A compiler that
+// refuses `@unwind(never)` on a type takes the plain spelling.
+eval if defined!(__kairo_unwind_fn_types__) {
+    prot type ScopeAllocFn = @unwind(never) unsafe fn(usize, usize) -> unsafe *u8
+    prot type ScopeFreeFn = @unwind(never) unsafe fn(unsafe *u8, usize, usize)
+    prot type ScopeResizeFn = @unwind(never) unsafe fn(unsafe *u8, usize, usize, usize) -> bool
+    prot type ScopeReallocFn = @unwind(never) unsafe fn(unsafe *u8, usize, usize, usize) -> unsafe *u8
+    prot type ScopeOwnerFn = @unwind(never) unsafe fn(unsafe *u8) -> unsafe *ScopeFrame
+    prot type ScopeAllocLikeFn = @unwind(never) unsafe fn(unsafe *u8, usize, usize) -> unsafe *u8
+
+    prot inline fn held_alloc(f: unsafe fn(usize, usize) -> unsafe *u8) -> ScopeAllocFn {
+        return unsafe (f as ScopeAllocFn)
+    }
+
+    prot inline fn held_free(f: unsafe fn(unsafe *u8, usize, usize)) -> ScopeFreeFn {
+        return unsafe (f as ScopeFreeFn)
+    }
+
+    prot inline fn held_resize(f: unsafe fn(unsafe *u8, usize, usize, usize) -> bool) -> ScopeResizeFn {
+        return unsafe (f as ScopeResizeFn)
+    }
+
+    prot inline fn held_realloc(f: unsafe fn(unsafe *u8, usize, usize, usize) -> unsafe *u8) -> ScopeReallocFn {
+        return unsafe (f as ScopeReallocFn)
+    }
+} else {
+    prot type ScopeAllocFn = unsafe fn(usize, usize) -> unsafe *u8
+    prot type ScopeFreeFn = unsafe fn(unsafe *u8, usize, usize)
+    prot type ScopeResizeFn = unsafe fn(unsafe *u8, usize, usize, usize) -> bool
+    prot type ScopeReallocFn = unsafe fn(unsafe *u8, usize, usize, usize) -> unsafe *u8
+    prot type ScopeOwnerFn = unsafe fn(unsafe *u8) -> unsafe *ScopeFrame
+    prot type ScopeAllocLikeFn = unsafe fn(unsafe *u8, usize, usize) -> unsafe *u8
+
+    prot inline fn held_alloc(f: unsafe fn(usize, usize) -> unsafe *u8) -> ScopeAllocFn {
+        return f
+    }
+
+    prot inline fn held_free(f: unsafe fn(unsafe *u8, usize, usize)) -> ScopeFreeFn {
+        return f
+    }
+
+    prot inline fn held_resize(f: unsafe fn(unsafe *u8, usize, usize, usize) -> bool) -> ScopeResizeFn {
+        return f
+    }
+
+    prot inline fn held_realloc(f: unsafe fn(unsafe *u8, usize, usize, usize) -> unsafe *u8) -> ScopeReallocFn {
+        return f
+    }
+}
+
 /// One active scope: the allocator's static functions as pointers, the range
 /// snapshot taken when it opened, the bounding box of it, every scope below it
 /// and every retired range, and how many of its blocks are out. 72 bytes on a
 /// 64-bit target. A retired frame keeps the same shape.
 prot struct ScopeFrame {
-    var alloc:   unsafe fn(usize, usize) -> unsafe *u8
-    var free:    unsafe fn(unsafe *u8, usize, usize)
-    var resize:  unsafe fn(unsafe *u8, usize, usize, usize) -> bool
-    var realloc: unsafe fn(unsafe *u8, usize, usize, usize) -> unsafe *u8
+    var alloc:   ScopeAllocFn
+    var free:    ScopeFreeFn
+    var resize:  ScopeResizeFn
+    var realloc: ScopeReallocFn
     var lo:      unsafe *u8
     var hi:      unsafe *u8
     var agg_lo:  unsafe *u8
@@ -371,12 +422,12 @@ prot struct ScopeChunk {
 /// opens none does not link it: 16-bit code has 64 KiB for all of its code.
 /// Never call one of these by name outside this table's functions.
 prot struct ScopeOps {
-    var free:         unsafe fn(unsafe *u8, usize, usize)
-    var owner:        unsafe fn(unsafe *u8) -> unsafe *ScopeFrame
-    var alloc_zeroed: unsafe fn(usize, usize) -> unsafe *u8
-    var alloc_like:   unsafe fn(unsafe *u8, usize, usize) -> unsafe *u8
-    var resize:       unsafe fn(unsafe *u8, usize, usize, usize) -> bool
-    var realloc:      unsafe fn(unsafe *u8, usize, usize, usize) -> unsafe *u8
+    var free:         ScopeFreeFn
+    var owner:        ScopeOwnerFn
+    var alloc_zeroed: ScopeAllocFn
+    var alloc_like:   ScopeAllocLikeFn
+    var resize:       ScopeResizeFn
+    var realloc:      ScopeReallocFn
 }
 
 static SCOPE_OPS: ScopeOps = ScopeOps {
@@ -598,20 +649,17 @@ fn scope_release(record: unsafe *void, last: bool) -> bool {
 }
 
 /// The thread's exit record, made and hooked at the first storage the stack
-/// allocates. &null on the os layer, whose thread exit runs key destructors
-/// before the thread_local ones.
+/// allocates.
 @cold_path @no_inline
 fn scope_exit_record() -> unsafe *ScopeExit {
-    eval if !defined!(__KAIRO_SYSTEM_STATIC_HEAP__) {
-        if scope_exit == &null {
-            unsafe {
-                var unsafe *x = scope_storage(sizeof ScopeExit, alignof ScopeExit) as unsafe *ScopeExit
-                x->release = scope_release
-                x->chunks  = &null
-                x->retired = &null
-                scope_exit = x
-                kairo_rt_scope_at_thread_exit(x as unsafe *void)
-            }
+    if scope_exit == &null {
+        unsafe {
+            var unsafe *x = scope_storage(sizeof ScopeExit, alignof ScopeExit) as unsafe *ScopeExit
+            x->release = scope_release
+            x->chunks  = &null
+            x->retired = &null
+            scope_exit = x
+            kairo_rt_scope_at_thread_exit(x as unsafe *void)
         }
     }
 
@@ -711,9 +759,7 @@ fn owned_by(ptr: unsafe *u8) -> unsafe *ScopeFrame {
 /// allocator nested in itself (same range, same free): a block there goes to
 /// the innermost frame, which frees it through the same allocator.
 @cold_path @no_inline
-fn range_is_free(lo:   unsafe *u8,
-                 hi:   unsafe *u8,
-                 free: unsafe fn(unsafe *u8, usize, usize)) -> bool {
+fn range_is_free(lo: unsafe *u8, hi: unsafe *u8, free: ScopeFreeFn) -> bool {
     var unsafe *c       = scope_chunk
     var        n: usize = 0
     unsafe {
@@ -863,9 +909,7 @@ fn retired_forget(lo: unsafe *u8, hi: unsafe *u8) {
 /// for the new frame, which now routes those blocks; any other retired frame
 /// it overlaps is dropped (retired_forget's reason).
 @cold_path @no_inline
-fn retired_claim(lo:   unsafe *u8,
-                 hi:   unsafe *u8,
-                 free: unsafe fn(unsafe *u8, usize, usize)) -> isize {
+fn retired_claim(lo: unsafe *u8, hi: unsafe *u8, free: ScopeFreeFn) -> isize {
     var unsafe *r          = scope_retired
     var        live: isize = 0
     if r == &null {
@@ -1040,6 +1084,10 @@ fn scope_retire(f: unsafe *ScopeFrame) {
 
 /// Pushes a frame; returns its depth, which scope_pop takes back.
 /// prot: base/alloc.k's arena guard is its one caller outside this file.
+///
+/// The parameters take any of an allocator's functions, one that may unwind
+/// under `-funwind` included: `held_free` and its like are where an allocator's
+/// promise never to fail by unwinding is taken.
 prot inline fn scope_push(alloc:   unsafe fn(usize, usize) -> unsafe *u8,
                           free:    unsafe fn(unsafe *u8, usize, usize),
                           resize:  unsafe fn(unsafe *u8, usize, usize, usize) -> bool,
@@ -1055,7 +1103,7 @@ prot inline fn scope_push(alloc:   unsafe fn(usize, usize) -> unsafe *u8,
     if rest != &null {
         unsafe {
             if lo < rest->agg_hi && rest->agg_lo < hi {
-                live = retired_claim(lo, hi, free)
+                live = retired_claim(lo, hi, held_free(free))
             }
         }
     }
@@ -1080,7 +1128,7 @@ prot inline fn scope_push(alloc:   unsafe fn(usize, usize) -> unsafe *u8,
             // O(1) when the new range lies outside everything open; the scan
             // only runs when it falls inside the bounding box.
             if lo < top->agg_hi && top->agg_lo < hi {
-                assert range_is_free(lo, hi, free) // a scoped allocator's range overlaps an open scope's
+                assert range_is_free(lo, hi, held_free(free)) // a scoped allocator's range overlaps an open scope's
             }
 
             i = d - c->base
@@ -1105,10 +1153,10 @@ prot inline fn scope_push(alloc:   unsafe fn(usize, usize) -> unsafe *u8,
         }
 
         var unsafe *f = unsafe &c->frames[i]
-        f->alloc       = alloc
-        f->free        = free
-        f->resize      = resize
-        f->realloc     = realloc
+        f->alloc       = held_alloc(alloc)
+        f->free        = held_free(free)
+        f->resize      = held_resize(resize)
+        f->realloc     = held_realloc(realloc)
         f->lo          = lo
         f->hi          = hi
         f->agg_lo      = agg_lo

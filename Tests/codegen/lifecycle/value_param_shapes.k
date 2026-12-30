@@ -57,7 +57,7 @@ fn caller(pick: bool) {
 fn main() -> i32 { caller(true); return 0 }
 
 // --- lit wiring -----------------------------------------------------------
-// RUN: { %kairo %s --print-ir 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
+// RUN: { %kairo %s -finfer-purity --print-ir 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
 // The helpers every signature and argument below names.
 // CXX: template{{ ?}}<class T{{ ?}}>{{ ?}}using __kairo_param{{ ?}}=
 // CXX: template{{ ?}}<class T{{ ?}}>{{ ?}}using __kairo_pass{{ ?}}=

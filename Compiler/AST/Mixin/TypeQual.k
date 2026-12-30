@@ -205,7 +205,7 @@ pub class <T> TypeQual {
         return self.flags.has(Self::Flags::IsRestrict)
     }
 
-    fn is_atomic(const self) -> bool {
+    pub fn is_atomic(const self) -> bool {
         return self.flags.has(Self::Flags::IsAtomic)
     }
 

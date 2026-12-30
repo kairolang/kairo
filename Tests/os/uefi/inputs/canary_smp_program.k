@@ -49,6 +49,10 @@ fn overflow(arg: unsafe *void) {
         }
     }
 
+    eval if defined!(WAIT) {
+        __builtin_atomic_fetch_add(&ready, 1, MemoryOrder::SeqCst)
+    }
+
     eval if defined!(TWO) {
         __builtin_atomic_fetch_add(&ready, 1, MemoryOrder::SeqCst)
         while __builtin_atomic_load(const &ready, MemoryOrder::SeqCst) < 2 { }
@@ -72,6 +76,10 @@ fn run() {
             var b = unsafe osthread::create(overflow, unsafe (2 as usize as unsafe *void), osthread::Options { stack_size: 65536 })
             while __builtin_atomic_load(const &ready, MemoryOrder::SeqCst) < 2 { }
             osthread::join(b)
+        }
+
+        eval if defined!(WAIT) {
+            while __builtin_atomic_load(const &ready, MemoryOrder::SeqCst) < 1 { }
         }
 
         eval if defined!(YIELD) {

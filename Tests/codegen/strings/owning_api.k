@@ -4,7 +4,7 @@
 // `+` / `+=` / `=` (a string is MOVE: `=` moves, `copy()` duplicates),
 // the comparisons `<=>` derives, size / is_empty / codepoints / data /
 // `[]` (the char at a byte) / get, range views, starts_with / ends_with /
-// find / rfind (string and char), push / push_str, reserve; copy
+// find / rfind (string and char), push / push_string, reserve; copy
 // independence, a literal left intact by writes to its copy, codepoints
 // kept through every mutation, growth past 1024 bytes, and f-strings
 // feeding and fed by owned strings.
@@ -101,8 +101,8 @@ fn main() -> i32 {
     r.reserve(100)
     if (r.capacity() < 100) || (r != "lit") || !r.is_owned() { return 35 }
     var mb = string()
-    mb.push_str("€")
-    mb.push_str(lit[1..3])                  // "é" from a view
+    mb.push_string("€")
+    mb.push_string(lit[1..3])                  // "é" from a view
     if (mb != "€é") || (mb.codepoints() != 2) || (mb.size() != 5) { return 36 }
 
     // f-strings: built with the same allocator, owned, mixed with the API

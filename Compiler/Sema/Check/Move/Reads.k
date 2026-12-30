@@ -31,10 +31,17 @@ import AST::Node::Base::{
     Decl,
     Expr,
 }
-import AST::Node::Casting::isa
-import AST::Node::Declarations::FieldDecl
+import AST::Node::Casting::{
+    cast,
+    isa,
+}
+import AST::Node::Declarations::{
+    FieldDecl,
+    VariableDecl,
+}
 import AST::Node::PrimaryExpressions::NamedIdentExpr
 import Diagnostic::Registry::DiagID
+import Sema::Check::GeneratorEscape::GeneratorEscapeCheck
 import Sema::Check::Move::Callees
 import Sema::Check::Move::Lifecycle
 import Sema::Check::Move::MoveCheck::MoveCheck
@@ -45,7 +52,9 @@ import Sema::Check::Move::State::{
     MoveKind,
     move_kind_empty,
     path_within,
+    read_touches,
 }
+import Sema::Type::BinderBorrow::refuse_changed_binder
 
 extend MoveCheck {
     /// A read of the place `e` names (`p.a.b`, `*p`): the part it reads
@@ -76,6 +85,108 @@ extend MoveCheck {
         self._read_part(n, d, "", "")
     }
 
+    /// `n` reads `d`. A match binder that names the matched value where it is
+    /// (_note_placed) names a moved-from one once that value, or what holds
+    /// it, was moved: the error of any other change to it.
+    priv fn _read_placed(self, n: *NamedIdentExpr, d: *Decl) {
+        var *b  = d
+        var sub = ""
+        while true {
+            var it = self._placed_at.find(b as usize as u64)
+            if it == self._placed_at.end() {
+                return
+            }
+
+            var from = self._placed[it->second as usize].copy()
+            var pl   = self._place(from.scrut)
+            if pl.d == &null
+                || !pl.whole
+                || pl.elem
+                || pl.opaque
+                || self._st.was_reported(unwrap!(pl.d)) {
+                return
+            }
+
+            var path = pl.path.copy()
+            if from.path.size() > 0 {
+                path = if (path.size() == 0) => (from.path.copy()) else => f"{path}.{from.path}"
+            }
+
+            if sub.size() > 0 {
+                path = if (path.size() == 0) => (sub.copy()) else => f"{path}.{sub}"
+            }
+
+            // A last use waiting to move the value has a read after it.
+            if !self._pends(from.scrut) {
+                self._demote_pending(unwrap!(pl.d), path, n)
+            }
+
+            for var i: usize = 0; i < self._st.moved.size(); ++i {
+                var *mp = &self._st.moved[i]
+                if mp->d != pl.d
+                    || !path_within(path, mp->path)
+                    || (mp->kind != MoveKind::Transfer
+                        && mp->kind != MoveKind::RefParam
+                        && mp->kind != MoveKind::MoveParam
+                        && mp->kind != MoveKind::Capture)
+                    || mp->site != &null
+                        && self._tu.strip_parens(mp->site) == self._tu.strip_parens(
+                            from.scrut,
+                        ) {
+                    continue // the last: a binder of this match took its payload.
+                }
+
+                self._st.reported.push(d)
+                refuse_changed_binder(
+                    self.sc,
+                    n,
+                    cast<VariableDecl>(d),
+                    mp->shown,
+                    f"'{mp->shown}' was moved here, {mp->how}",
+                    mp->at,
+                )
+
+                self.n_errored += 1
+                return
+            }
+
+            // A match on a binder of an outer one: what that was matched in.
+            b   = unwrap!(pl.d)
+            sub = path
+        }
+    }
+
+    /// `n` reads `d`, a local whose defaults may still be in place and keep a
+    /// view of a temporary: GeneratorEscapeCheck's error, once a declaration.
+    priv fn _read_default(self, n: *NamedIdentExpr, d: *Decl) {
+        var key = d as usize as u64
+        if !(d in self._st.dead_defaults) || self.sc->dead_defaults.count(key) == 0 {
+            return
+        }
+
+        self.sc->dead_defaults.erase(key)
+        GeneratorEscapeCheck(self.sc).report_read(
+            cast<VariableDecl>(d),
+            n->range,
+        )
+
+        self.n_errored += 1
+    }
+
+    /// The transfer that waits is the match's own: a binder of it takes the
+    /// payload of `s` (_take_payload).
+    priv fn _pends(self, s: *Expr?) -> bool {
+        for var i: usize = 0; i < self._st.pend.size(); ++i {
+            if self._tu.strip_parens(self._st.pend[i].site) == self._tu.strip_parens(
+                s,
+            ) {
+                return true
+            }
+        }
+
+        return false
+    }
+
     /// A read of `path` under `d`, through the name `n`; `shown` is the
     /// storage read as source text ("" for the binding itself). An error
     /// when it touches a moved part (read_touches): the part itself,
@@ -99,8 +210,17 @@ extend MoveCheck {
             return
         }
 
+        for var k: usize = 0; k < self._st.spec_unset.size(); ++k {
+            var *mp = &self._st.spec_unset[k]
+            if mp->d == d && read_touches(mp->path, path) {
+                self._keep_spec_read(mp->site, mp->field, n)
+            }
+        }
+
         var i = self._st.overlap_of(d, path)
         if i == usize::MAX {
+            self._read_placed(n, d)
+            self._read_default(n, d)
             return
         }
 
@@ -192,6 +312,15 @@ extend MoveCheck {
             n->range.start,
             f"assign a new value to '{gone}' before using it again",
         )
+
+        if mp.into != &null {
+            var *p = unwrap!(mp.into)
+            var pn = self._tu.param_name(p)
+            b.note(
+                p->range.start,
+                f"a 'const' parameter borrows its argument: where the function only reads '{pn}', declare it 'const {pn}'",
+            )->child_first(p->range)
+        }
 
         b.emit()
         n->poison()

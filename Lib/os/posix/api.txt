@@ -844,6 +844,7 @@ fn exit(i32) -> !
 fn exit_now(i32) -> !
 fn faccessat(i32, unsafe *const c_char, i32, i32) -> i32
 fn fchdir(i32) -> i32
+fn fchmod(i32, ModeT) -> i32
 fn fchmodat(i32, unsafe *const c_char, ModeT, i32) -> i32
 fn fchownat(i32, unsafe *const c_char, UidT, GidT, i32) -> i32
 fn fcntl(i32, i32, i32) -> i32
@@ -1080,7 +1081,7 @@ type Winsize
 +fn exit void (int) | void (int) throw()
 +fn faccessat int (int, const char *, int, int) | int (int, const char *, int, int) throw()
 +fn fchdir int (int) | int (int) throw()
- fn fchmod int (int, mode_t) | int (int, mode_t) throw()
++fn fchmod int (int, mode_t) | int (int, mode_t) throw()
 +fn fchmodat int (int, const char *, mode_t, int) | int (int, const char *, mode_t, int) throw()
  fn fchown int (int, uid_t, gid_t) | int (int, uid_t, gid_t) throw()
 +fn fchownat int (int, const char *, uid_t, gid_t, int) | int (int, const char *, uid_t, gid_t, int) throw()

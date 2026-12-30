@@ -692,10 +692,11 @@ extend Speller {
     /// (LowerTargets::local_decl), and planned and emitted as any other own
     /// declaration (Compiler/Spec/Codegen.md#emitir, Local declarations). It cannot reach the
     /// function's locals (ClosureCaptures rejects that), so nothing it needs
-    /// is lost by the move. A lowering's record (FinallyLowering's guard) is
-    /// implicit and stays in the body.
+    /// is lost by the move. A function a lowering writes beside a local one
+    /// (a default's thunk) goes with it. A lowering's record
+    /// (FinallyLowering's guard) is implicit and stays in the body.
     static fn is_hoisted_local(d: *Decl?) -> bool {
-        if d == &null || d->is_implicit {
+        if d == &null || d->is_implicit && !isa<Declarations::FunctionDecl>(d) {
             return false
         }
 
@@ -746,6 +747,28 @@ extend Speller {
         return self._ns_from(self._home_dc(unwrap!(d)))
     }
 
+    /// The namespace of what `tu` declares at file scope, as C++ spells it.
+    pub fn file_namespace(self, tu: *TranslationUnit) -> [string] {
+        return self._ns_from(tu)
+    }
+
+    /// `::ns::f`, the free function `f` as its module's namespace declares
+    /// it, or `::ns::inner::f`, the one of that name in a namespace inside.
+    fn ns_qual(self, f: *Decl?, const inner: string = "") -> string {
+        var ns   = self.ns_segments(f)
+        var qual = "::"
+        if ns.size() > 0 {
+            qual += self.ns_join(ns) + "::"
+        }
+
+        if inner.size() > 0 {
+            qual += inner
+            qual += "::"
+        }
+
+        return qual + self.leaf(f)
+    }
+
     /// The namespace N of `x`'s scope struct: the scope its members are
     /// qualified from (_home_dc), read off the extension itself, so a scope
     /// has a namespace even before a member is picked.
@@ -759,25 +782,67 @@ extend Speller {
         return self._ns_from(home)
     }
 
-    priv fn _ns_from(self, home: *DeclContext?) -> [string] {
-        var mods = llvm::SmallVector<string, 2>()
-        var *dc? = home
-        while dc != &null {
-            if dc->dc_kind == DeclContextKind::TranslationUnit {
-                break
-            }
-
-            if dc->dc_kind == DeclContextKind::Module {
+    /// The innermost module with a name at or around `dc`, null where only
+    /// the file is: each is a C++ namespace inside the file's own.
+    priv static fn _named_module(dc: *DeclContext?) -> *Declarations::ModuleDecl? {
+        var *at? = dc
+        while at != &null && at->dc_kind != DeclContextKind::TranslationUnit {
+            if at->dc_kind == DeclContextKind::Module {
                 var *m? = dyn_cast_if_present<Declarations::ModuleDecl>(
-                    dc->dc_owner,
+                    at->dc_owner,
                 )
 
                 if m != &null && !m->is_anonymous {
-                    mods.push_back(self.tok_name(m->name, Speller::fid_of(m)))
+                    return m
                 }
             }
 
-            dc = dc->dc_parent
+            at = at->dc_parent
+        }
+
+        return &null
+    }
+
+    /// The template record `d` is an instance or a specialization of, or
+    /// `d` itself, as its representative.
+    pub static fn template_of(d: *Decl?) -> *Decl? {
+        return Speller::rep(DeclFacts::decl_pattern(Speller::rep(d)))
+    }
+
+    /// A friend line of record `d` can name the scope struct of `x`, an
+    /// extension in `d`'s own file. One that extends `d` is named with its
+    /// namespace, whichever that is. Any other is named bare, which declares
+    /// it in `d`'s namespace, so it is one only where that is `x`'s too.
+    pub static fn befriends_scope(d: *Decl?, x: *Declarations::ExtensionDecl) -> bool {
+        var *t? = if (x->target != &null) => (canon_unqual(unwrap!(x->target)->canonical)) else => &null
+        if isa_and_present<RecordType>(t)
+            && Speller::template_of(cast<RecordType>(unwrap!(t))->decl) == Speller::template_of(
+                d,
+            ) {
+            return true
+        }
+
+        var *own? = Speller::dc_of(x)
+        var *a? = if (own != &null) => (Speller::_named_module(own->dc_parent)) else => &null
+        var *b? = if (d != &null) => (Speller::_named_module(d->semantic_dc)) else => &null
+        while a != &null && b != &null {
+            if DeclFacts::decl_name(a) != DeclFacts::decl_name(b) {
+                return false
+            }
+
+            a = Speller::_named_module(a->dc_parent)
+            b = Speller::_named_module(b->dc_parent)
+        }
+
+        return a == &null && b == &null
+    }
+
+    priv fn _ns_from(self, home: *DeclContext?) -> [string] {
+        var mods = llvm::SmallVector<string, 2>()
+        var *m?  = Speller::_named_module(home)
+        while m != &null {
+            mods.push_back(self.tok_name(m->name, Speller::fid_of(m)))
+            m = Speller::_named_module(m->dc_parent)
         }
 
         var *tu? = Speller::tu_of_dc(home)

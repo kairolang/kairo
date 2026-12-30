@@ -225,6 +225,10 @@ eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || d
         return c::fchmodat(dirfd, path, mode, flags)
     }
 
+    pub inline fn fchmod(fd: i32, mode: ModeT) unsafe -> i32 {
+        return c::fchmod(fd, mode)
+    }
+
     pub inline fn fchownat(dirfd: i32,
                            path:  unsafe *const c_char,
                            owner: UidT,

@@ -63,6 +63,19 @@ pub class Expr derives Annotation<Expr> {
     pub var type_:          *Type?                       = null
     pub var expr_flags:     FlagSet<Self::ExprFlags, u8>
     pub var poisoned:       bool                         = false
+    /// On a call, or an operator or cast that becomes one: the places of the
+    /// selected function (its parameters without `self`, rival_bit) whose
+    /// argument has no marker while another overload takes an `@inout` there.
+    /// Of the call, not of the argument: a lowering replaces an argument
+    /// freely (EmitIR::_call_arg).
+    pub var inout_rivals: u8 = 0
+
+    /// Place `k` in inout_rivals. Every place past the seventh shares the
+    /// last bit, so a set bit says nothing of the argument's own marker.
+    pub static fn rival_bit(k: usize) -> u8 {
+        var at: u8 = if (k < 7) => (k as u8) else => 7
+        return (1 as u8) << at
+    }
 
     pub fn poison(self) {
         self.poisoned = true
@@ -89,6 +102,7 @@ pub class Expr derives Annotation<Expr> {
         self.expr_flags     = other->expr_flags
         self.poisoned       = other->poisoned
         self.value_category = other->value_category
+        self.inout_rivals   = other->inout_rivals
     }
 
     /// Starts `self` as an untyped copy of `other`: kind, range and recovery

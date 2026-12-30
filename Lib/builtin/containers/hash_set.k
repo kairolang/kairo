@@ -8,12 +8,25 @@ import base::iter::*
 import builtin::Null
 import containers::raw_table::*
 import containers::slice::*
+import string::*
 
 priv inline fn <T impl Copyable> set_copy_of(const x: T) -> T {
     return x.copy()
 }
 
-/// Insertion-ordered. Two words. MOVE-ONLY: `copy()` duplicates.
+/// The set behind `{T}`. It keeps its elements in insertion order, owns them,
+/// and is move-only: `copy()` duplicates it.
+///
+/// \example
+/// ```kairo
+/// import std::io::println
+///
+/// fn main() {
+///     var seen: {string} = {"a", "b"}
+///     println(f"{seen.insert("a")} {seen.insert("c")}")   // false true
+///     for name in seen { println(name) }                  // a, b, c
+/// }
+/// ```
 ///
 /// A set literal is built as `HashSet()`, `reserve(n)`, then `insert(x)` per
 /// element in written order; a repeated element keeps its first place.
@@ -41,6 +54,10 @@ pub class <T impl Hash> HashSet {
     // Reads the entry array's address and the size once: an insert or a
     // removal during the walk invalidates it. Counts an index as `Vector`'s
     // walk does, so a sum over it vectorizes.
+
+    /// `for x in s`: `x` is the element, not a pointer. `for const *x in s`
+    /// reads it in place, with no copy. An element is never written through a
+    /// loop.
     pub fn op in (const self) -> yield *const T {
         var unsafe *b       = self.at_(0)
         var        n        = self.t.size()
@@ -51,6 +68,23 @@ pub class <T impl Hash> HashSet {
                 i += 1
             }
         }
+    }
+
+    /// What an f-string hole prints for one with no `repr` and no `op as` string: the elements
+    /// as `{a, b}`, each as `ElementText` writes it. The compiler calls it by name. `S`:
+    /// see `ElementText`.
+    prot fn <S> fmt_elements_(const self) -> string {
+        var out = "{"
+        for var i: usize = 0; i < self.t.size(); ++i {
+            if i != 0 {
+                out.push_string(", ")
+            }
+
+            out.push_string(ElementText<T, S>::of(unsafe *self.at_(i)))
+        }
+
+        out.push('}')
+        return out
     }
 
     /// Element `i`.
@@ -676,5 +710,12 @@ priv fn <T impl Hash> set_extend_from(s:           *HashSet<T>,
 extend <T impl Hash> HashSet<T> impl Default {
     static inline fn make_default() -> HashSet<T> {
         return HashSet<T>()
+    }
+}
+
+/// `s as string`: `{a, b}`, each element as an f-string prints it.
+extend <T impl Hash> HashSet<T> impl ToString {
+    pub fn op as (const self) -> string {
+        return self.fmt_elements_<void>()
     }
 }

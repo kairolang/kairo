@@ -1,4 +1,4 @@
-// Construction: the empty vector, a literal, with_capacity, with_len, filled,
+// Construction: the empty vector, a literal, with_capacity, with_size, filled,
 // from_slice, copy, from_iter with exact, short and lg size hints, move
 // construction and move assignment, and vectors of vectors, on i32, string
 // and the counting classes Counted (moved element by element) and RCounted
@@ -98,7 +98,7 @@ fn <E impl Elem> with_capacity_cases(const tag: string) {
 fn <E impl Elem> with_len_cases(const tag: string, zero: i64) requires E impl Default {
     reset()
     {
-        var v = Vector<E>::with_len(5)
+        var v = Vector<E>::with_size(5)
         expect(v.size() == 5, f"{tag}: with_len size")
         var all = true
         for var i: usize = 0; i < 5; ++i {
@@ -108,7 +108,7 @@ fn <E impl Elem> with_len_cases(const tag: string, zero: i64) requires E impl De
         }
 
         expect(all, f"{tag}: with_len elements are the default")
-        var none = Vector<E>::with_len(0)
+        var none = Vector<E>::with_size(0)
         expect(none.is_empty() && none.capacity() == 0, f"{tag}: with_len(0)")
     }
 
@@ -254,7 +254,7 @@ fn strings() {
     expect(a[0] == "alpha" && b[0] == "changed", "string copy is deep")
     var f = Vector<string>::filled(3, "x")
     expect(f.size() == 3 && f[2] == "x", "string filled")
-    var w = Vector<string>::with_len(2)
+    var w = Vector<string>::with_size(2)
     expect(w.size() == 2 && w[1].is_empty(), "string with_len is empty strings")
     var lg = Vector<string>::filled(2, "a string longer than any inline buffer could be")
     var lc = lg.copy()

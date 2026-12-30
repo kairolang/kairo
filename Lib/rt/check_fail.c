@@ -21,8 +21,13 @@
 
 #include "text_impl.h"
 
-/* rt/crash.h's KAIRO_RT_CRASH_MAX, past which the runtime writes nothing */
+/* rt/crash.h's KAIRO_RT_CRASH_MAX, past which the runtime writes nothing.
+ * 16-bit code has its statics and its stack in one 64 KiB segment. */
+#if defined(__kairo_env_code16__)
+#define KAIRO_RT_ASSERT_MAX 512
+#else
 #define KAIRO_RT_ASSERT_MAX 4096
+#endif
 #define KAIRO_RT_ASSERT_EXIT 134
 
 #if defined(KAIRO_RT_CRASH_HANDLER)

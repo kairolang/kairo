@@ -40,7 +40,6 @@ import API::HostSystem::{
     HostSystem,
     PkgConfigError,
 }
-import API::LinkABI::LinkABI
 import API::SysrootManifest::SysrootManifest
 import API::Text::LinkText
 import API::Toolchain::Toolchain
@@ -70,6 +69,7 @@ import Diagnostic::Engine::{
 import Diagnostic::PrettyConsumer::PrettyDiagConsumer
 import Diagnostic::Registry::DiagID
 import Driver::CompilerInstance::CompilerInstance
+import Driver::CompilerLink
 import Driver::CompilerNative
 import Driver::InputKinds::{
     InputClass,
@@ -646,8 +646,7 @@ extend CompilerInstance {
                 return true
             }
 
-            if k.cls == InputClass::LinkInput
-                && LinkABI::carries_note(k.path, self._effective_triple()) {
+            if k.cls == InputClass::LinkInput && self._facts(k.path).note {
                 return true
             }
         }
@@ -939,6 +938,12 @@ extend CompilerInstance {
                 f"-D{LowerTargets::reserved_prefix()}cpu_dispatch__=1",
             )
         }
+
+        // This compiler reads `@unwind(never)` on a function type. A library
+        // that also builds with one that refuses the spelling tests the macro.
+        bcfg.late_cc1.push(
+            f"-D{LowerTargets::reserved_prefix()}unwind_fn_types__=1",
+        )
 
         // The runtime root, after the user's: `rt/fmt.h` names the same file
         // from Lib/builtin/fmt/fmt_buf.k (an ffi header set copies this
@@ -2272,6 +2277,7 @@ extend CompilerInstance {
         t->is_little_endian   = tt.isLittleEndian()
         t->is_x86             = tt.isX86()
         t->is_x86_64          = tt.getArch() == llvm::Triple::x86_64
+        t->widest_atomic      = TargetOptions::widest_atomic_of(t->arch_name)
         // Firmware is no OS in this sense: it has no unwinder.
         t->has_os = tt.getOS() != llvm::Triple::UnknownOS && !t->is_uefi()
         self._fill_clang_type_facts(tt)

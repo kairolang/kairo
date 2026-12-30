@@ -1,5 +1,5 @@
-// F256 and F512 parse through FromStr: `from_str` gives the correctly
-// rounded value or null, `try_from_str` the value or a ParseError at the
+// F256 and F512 parse through FromString: `from_string` gives the correctly
+// rounded value or null, `try_from_string` the value or a ParseError at the
 // byte the parse stopped at (Empty for empty text), and `parse<T>()` /
 // `try_parse<T>()` reach both.
 
@@ -16,7 +16,7 @@ fn ck(ok: bool, what: string) {
 
 fn why256(const t: string) -> string {
     try {
-        var v = F256::try_from_str(t)
+        var v = F256::try_from_string(t)
         return "ok"
     } catch e: ParseError {
         return f"{e.kind as u8}@{e.at}"
@@ -34,23 +34,23 @@ fn why512(const t: string) -> string {
 
 fn main() -> i32 {
     var one = 1.5f256
-    var a? = F256::from_str("1.5")
-    ck(a? && a.to_bits() == __builtin_bitcast<u256, f256>(one), "F256::from_str(1.5)")
+    var a? = F256::from_string("1.5")
+    ck(a? && a.to_bits() == __builtin_bitcast<u256, f256>(one), "F256::from_string(1.5)")
     var b? = "0x1.8p0".parse<F256>()
     ck(b? && b.to_bits() == __builtin_bitcast<u256, f256>(one), "parse<F256> of hex")
-    ck(!F256::from_str("1.5x")?, "F256::from_str rejects 1.5x")
-    ck(!F256::from_str("")?, "F256::from_str rejects empty text")
+    ck(!F256::from_string("1.5x")?, "F256::from_string rejects 1.5x")
+    ck(!F256::from_string("")?, "F256::from_string rejects empty text")
 
-    var c = try F256::try_from_str("-inf") catch e: ParseError => F256()
-    ck(c.to_bits() == __builtin_bitcast<u256, f256>(-f256::INFINITY), "F256::try_from_str(-inf)")
+    var c = try F256::try_from_string("-inf") catch e: ParseError => F256()
+    ck(c.to_bits() == __builtin_bitcast<u256, f256>(-f256::INFINITY), "F256::try_from_string(-inf)")
     ck(why256("1.5x") == f"{ParseErrorKind::InvalidChar as u8}@3", f"1.5x: {why256("1.5x")}")
     ck(why256("") == f"{ParseErrorKind::Empty as u8}@0", f"empty: {why256("")}")
     ck(why256("1..2") == f"{ParseErrorKind::InvalidChar as u8}@2", f"1..2: {why256("1..2")}")
     ck(why256("2.25") == "ok", "2.25 parses")
 
     var half = 0.5f512
-    var d? = F512::from_str("0.5")
-    ck(d? && d.to_bits() == __builtin_bitcast<u512, f512>(half), "F512::from_str(0.5)")
+    var d? = F512::from_string("0.5")
+    ck(d? && d.to_bits() == __builtin_bitcast<u512, f512>(half), "F512::from_string(0.5)")
     ck(!"nope".parse<F512>()?, "parse<F512> rejects nope")
     var e = try "0.5".try_parse<F512>() catch err: ParseError => F512()
     ck(e.to_bits() == __builtin_bitcast<u512, f512>(half), "try_parse<F512>")

@@ -124,7 +124,12 @@ The pre-commit hook passes no `--call-width`, so the tree is formatted at
 **2.7 Modes.** (proposed) [impl] Not formatting knobs: `--check` (default:
 list files that would change, exit 1 if any), `--write` (rewrite in place),
 `--stdout` (print the formatted file). A directory argument formats every
-`.k` file under it.
+`.k` file under it. `--write` never loses the text: the new one is
+written whole to a temporary (`<file>.tmp-...tmp`) and renamed over the
+file, which keeps its owner, its permissions and its links. A file that a
+rename would change (a hard link, another owner, extended attributes) is
+written in place while the temporary holds the new text, and a failure names
+it. A file that was changed while kfmt formatted it is left as it is.
 
 
 ## 3. Whitespace and indentation
@@ -593,6 +598,21 @@ Switch: `Rules.blocks_always_break`. Off, the rule this replaced: a block
 written on one line with exactly one simple statement and no comment stays
 on one line while it fits (and an if/else chain only as a whole,
 `Rules.if_chain_together`).
+
+A `{` written on a later line moves up to the header's line. A comment
+between the two moves into the block: one on the header's last line trails
+the `{`, the others stand above the first statement. Headers of every block
+and body follow this; what section 15 copies keeps its layout.
+```rs
+while n < limit // why
+{
+    n += 1
+}
+// after
+while n < limit { // why
+    n += 1
+}
+```
 
 **8.2 `if` / `else if` / `else`.** [impl] `} else {` and
 `} else if c {` on one line. Headers are copied as written today, so the

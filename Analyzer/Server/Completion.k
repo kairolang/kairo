@@ -40,6 +40,12 @@ import Json::{
 import JsonRpc::Transport
 import Protocol::*
 import Resolution::ModulePath::*
+import Resolution::SearchRoot::{
+    join_import_segments,
+    pin_names_library,
+    read_module_pin,
+    read_module_pin_bytes,
+}
 import Server::ClangdBridge::*
 import Server::CodeActions::*
 import Server::CompletionWords::language_words
@@ -68,6 +74,7 @@ import TextScan::{
     bytes_to_string,
     call_at,
     interface_for,
+    invocation_end,
     spans,
 }
 import Tuning::*
@@ -237,14 +244,23 @@ extend Server {
             return
         }
 
-        var marked = (*text)[0..start].copy()
-        marked += completion_marker()
-        marked += (*text)[end..].copy()
-
         var pre          = (*text)[start..at].copy()
         var bang: string = ""
         if !member {
             bang = self.bang_edit_(i, start, end)
+        }
+
+        var marked = (*text)[0..start].copy()
+        marked += completion_marker()
+        if bang.is_empty() {
+            marked += (*text)[end..].copy()
+        } else {
+            // The marker stands for the whole invocation: `marker!(...)` is
+            // an unknown macro (R013E), and that run writes no table of the
+            // file, which its macros are read from before the first check.
+            // The space keeps a word after the `!` out of the marker.
+            marked += " "
+            marked += (*text)[invocation_end(*text, end)..].copy()
         }
 
         // The marker replaces the whole word under the cursor, so a word
@@ -369,6 +385,30 @@ extend Server {
         }
 
         return h
+    }
+
+    /// Where an import path written in `path` can start, for entry `ei`
+    /// (usize::MAX: none): the file's own directory, the entry's directory and
+    /// its -I roots, and the parent of every library root the last run read (a
+    /// directory holding a module.k is a module, so its parent is where its
+    /// name resolves from).
+    fn import_roots_(const self, const path: string, ei: usize) -> [string] {
+        var roots: [string]
+        roots.push(Path::parent_of(path))
+        if ei == usize::MAX {
+            return roots
+        }
+
+        roots.push(self.entries[ei].dir.copy())
+        roots.append(include_roots(self.entries[ei].args, self.entries[ei].dir))
+        for var f: usize = 0; f < self.entries[ei].files.size(); ++f {
+            if Path::filename_of(self.entries[ei].files[f]) == module_file_name() {
+                var lib = Path::parent_of(self.entries[ei].files[f])
+                roots.push(Path::parent_of(lib))
+            }
+        }
+
+        return roots
     }
 
     /// Forgets the kept answer: something no buffer's revision shows has
@@ -539,6 +579,40 @@ extend Server {
         w->end_object()
     }
 
+    /// The module path `file` pins, "" for none. An open buffer's text counts
+    /// before the disk's.
+    fn pin_of_(self, const file: string) -> string {
+        var di = self.docs.index_of_path(file)
+        if di == usize::MAX {
+            return join_import_segments(read_module_pin(file.copy()))
+        }
+
+        var text = self.docs.docs[di].buf.str()
+        return join_import_segments(
+            read_module_pin_bytes(
+                unsafe (text.data() as kairo::std::ConstPtr<u8>),
+                text.size(),
+            ),
+        )
+    }
+
+    /// Whether `file` pins another module path than `path`, which its place
+    /// below `root` spells: `path` then does not import it. In a library's
+    /// own directory a path is written without the library's name.
+    fn pins_elsewhere_(self, const file: string, const root: string, const path: [string]) -> bool {
+        if pin_names_library(file) {
+            return false
+        }
+
+        var pin = self.pin_of_(file)
+        if pin.is_empty() || pin == join_import_segments(path) {
+            return false
+        }
+
+        var lib = self.pin_of_(Path::join_str(root, module_file_name()))
+        return lib.is_empty() || pin != lib + "::" + join_import_segments(path)
+    }
+
     /// `import a::b::|` and `import a::b::{x, |`: answered from the
     /// filesystem, with no compile. A path names directories and `.k` files
     /// under the search roots, and after a file, what that file declares.
@@ -644,33 +718,7 @@ extend Server {
             q += 1
         }
 
-        // Where a path can start: the file's own directory, the entry's
-        // directory and its -I roots, and the parent of every library root
-        // the last run read (a directory holding a module.k is a module, so
-        // its parent is where its name resolves from).
-        var roots: [string]
-        roots.push(Path::parent_of(self.docs.docs[i].path))
-        if ei != usize::MAX {
-            roots.push(self.entries[ei].dir.copy())
-            for var a: usize = 0; (a + 1) < self.entries[ei].args.size(); ++a {
-                if self.entries[ei].args[a] == "-I" {
-                    roots.push(
-                        Path::absolute_if_exists(
-                            self.entries[ei].args[a + 1].copy(),
-                            self.entries[ei].dir,
-                        ),
-                    )
-                }
-            }
-
-            for var f: usize = 0; f < self.entries[ei].files.size(); ++f {
-                if Path::filename_of(self.entries[ei].files[f]) == module_file_name() {
-                    var lib = Path::parent_of(self.entries[ei].files[f])
-                    roots.push(Path::parent_of(lib))
-                }
-            }
-        }
-
+        var roots          = self.import_roots_(self.docs.docs[i].path, ei)
         var seen: [string]
         var w              = JsonWriter()
         w.begin_object()
@@ -695,7 +743,9 @@ extend Server {
                 file = Path::join_str(dir, module_file_name())
             }
 
-            if (!rel.is_empty()) && Path::exists_at(file) {
+            if (!rel.is_empty())
+                && Path::exists_at(file)
+                && (!self.pins_elsewhere_(file, roots[r], segs)) {
                 var src: string = ""
                 if LinkFS::read(file, &src) {
                     var names = top_level_names(src)
@@ -737,6 +787,16 @@ extend Server {
 
                     kind = CIK_MODULE
                     if name == module_file_stem() {
+                        continue
+                    }
+
+                    var at = segs.copy()
+                    at.push(name.copy())
+                    if self.pins_elsewhere_(
+                        Path::join_str(dir, names[n].copy()),
+                        roots[r],
+                        at,
+                    ) {
                         continue
                     }
                 } else if (!LinkFS::is_dir(Path::join_str(dir, name.copy())))

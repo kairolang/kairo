@@ -54,6 +54,7 @@ import AST::Node::Declarations::{
     VariableDecl,
 }
 import AST::Node::Expressions::{
+    AnonInitializerExpr,
     AssignOperatorExpr,
     BinaryOperatorExpr,
     CallExpr,
@@ -61,13 +62,16 @@ import AST::Node::Expressions::{
     EvalExpr,
     IfExpr,
     ImplicitBoundaryCastExpr,
+    InitField,
     ListLiteralExpr,
+    MatchExpr,
+    NamedInitializerExpr,
     ParenExpr,
     RangeExpr,
     StmtExpr,
     SubscriptExpr,
+    TryCatchExpr,
     TypeCastExpr,
-    TypeOfExpr,
     UnaryOperatorExpr,
     UnsafeExpr,
     UnwrapExpr,
@@ -75,8 +79,13 @@ import AST::Node::Expressions::{
 import AST::Node::PrimaryExpressions::{
     ChainExpr,
     NamedIdentExpr,
+    StringLiteralExpr,
 }
-import AST::Node::Statements::ExpressionStmt
+import AST::Node::Statements::{
+    BindingShorthand,
+    ExpressionStmt,
+    RangedForStmt,
+}
 import AST::Node::Types::{
     CXXLValueRefType,
     ChainType,
@@ -98,6 +107,135 @@ pub fn strip_parens(e: *Expr?) -> *Expr? {
     }
 
     return x
+}
+
+/// The value arms of an `if`, `match` or `try` expression in source
+/// order (null: a block arm); false for any other expression. The one list
+/// the typers, literal_expr_shape's ranking and
+/// Conversion::noexcept_value read.
+pub fn value_arms_of(e: *Expr, arms: *[*Expr?]) -> bool {
+    var ie: *IfExpr? = dyn_cast_if_present<IfExpr>(e)
+
+    if ie != &null {
+        arms->push(unwrap!(ie)->then_expr)
+        for var i: usize = 0; i < unwrap!(ie)->else_ifs.size(); ++i {
+            arms->push(unwrap!(ie)->else_ifs.get(i)->body)
+        }
+
+        arms->push(unwrap!(ie)->else_expr)
+        return true
+    }
+
+    var me: *MatchExpr? = dyn_cast_if_present<MatchExpr>(e)
+
+    if me != &null {
+        for var i: usize = 0; i < unwrap!(me)->cases.size(); ++i {
+            arms->push(unwrap!(me)->cases.get(i)->expression)
+        }
+
+        return true
+    }
+
+    var te: *TryCatchExpr? = dyn_cast_if_present<TryCatchExpr>(e)
+
+    if te == &null {
+        return false
+    }
+
+    arms->push(unwrap!(te)->try_expr)
+    for var i: usize = 0; i < unwrap!(te)->catch_arms.size(); ++i {
+        arms->push(unwrap!(te)->catch_arms.get(i)->body)
+    }
+
+    return true
+}
+
+/// The expression whose value `e` gives through parentheses and blocks;
+/// with `lone` only through a block that is nothing else. The block of a
+/// lowered `try` is the value itself.
+pub fn given_value(e: *Expr?, lone: bool) -> *Expr? {
+    var *x? = strip_parens(e)
+    while isa_and_present<StmtExpr>(x) && cast<StmtExpr>(unwrap!(x))->tried == &null {
+        var *b = cast<StmtExpr>(unwrap!(x))->body
+        var n  = b->body.size()
+        var *s? = if (n == 1 || n > 1 && !lone) => (dyn_cast_if_present<ExpressionStmt>(
+                      b->body[n - 1],
+                  ))
+                  else => &null
+        if s == &null {
+            break
+        }
+
+        x = strip_parens(s->expr)
+    }
+
+    return x
+}
+
+/// The choice FieldForm made of the value of a field: `e`, or what `e` defers
+/// (UnaryOperatorExpr::deferred) or names, a local made for it. Its type is
+/// the field's at the instance, and not `e->type_`. Null for any other value.
+pub fn field_choice(e: *Expr?) -> *IfExpr? {
+    var *x? = strip_parens(e)
+    var *u? = dyn_cast_if_present<UnaryOperatorExpr>(x)
+    if u != &null && u->deferred {
+        x = strip_parens(u->operand)
+    }
+
+    var *id? = dyn_cast_if_present<NamedIdentExpr>(x)
+    if id != &null {
+        var *v? = dyn_cast_if_present<VariableDecl>(id->resolved_decl)
+        return if (v != &null && v->auto_copy) => (field_choice(v->init)) else => &null
+    }
+
+    var *n? = dyn_cast_if_present<IfExpr>(x)
+    return if (n != &null && n->field_of != &null) => n else => &null
+}
+
+/// The value written for a field: `e`, or what FieldForm put beside its other
+/// number types.
+pub fn written_value(e: *Expr?) -> *Expr? {
+    var *n? = field_choice(e)
+    return if (n != &null) => (n->else_expr) else => e
+}
+
+/// The values brace initializer `e` names, in the order written; none for any
+/// other expression.
+pub fn init_fields(e: *Expr?) -> FrozenList<InitField> {
+    var *n? = dyn_cast_if_present<NamedInitializerExpr>(e)
+    if n != &null {
+        return n->fields
+    }
+
+    var *a? = dyn_cast_if_present<AnonInitializerExpr>(e)
+    return if (a != &null) => (a->fields) else => FrozenList<InitField>()
+}
+
+/// The literal of `m`, an `assert` message after StringLowering, its bytes
+/// decoded, or null when `m` is no plain string literal: the constructor
+/// call StringLowering made of it, spanning the literal alone, has it as its
+/// bytes argument. A call that merely takes a literal argument (`f("x")`)
+/// spans more than the literal. A compile_error!'s is the literal itself
+/// (EvalIfFolding::_per_instance_diag).
+pub fn message_literal(m: *Expr?) -> *StringLiteralExpr? {
+    var *own? = dyn_cast_if_present<StringLiteralExpr>(m)
+    if own != &null {
+        return own
+    }
+
+    var *call? = dyn_cast_if_present<CallExpr>(m)
+    if call == &null || call->args.size() == 0 {
+        return &null
+    }
+
+    var *a  = *call->args.get(0)
+    var *c? = dyn_cast<TypeCastExpr>(a)
+    if c != &null {
+        a = c->operand
+    }
+
+    var *lit? = dyn_cast<StringLiteralExpr>(a)
+    return if (lit != &null && lit->range == call->range) => (lit) else => &null
 }
 
 /// `e` binds looser than a postfix form appended to it, so an edit that
@@ -125,7 +263,7 @@ pub fn needs_parens_before_postfix(e: *Expr?, member: bool) -> bool {
     return (u != &null && u->is_prefix()) || isa<TypeCastExpr>(e) || isa<UnsafeExpr>(e)
 }
 
-/// One side of a `typeof` comparison without its parentheses and its
+/// One side of a type comparison without its parentheses and its
 /// `eval`: the prefix binds tighter than `==`, so `eval typeof x == i32`
 /// holds it on the side.
 pub fn typeof_side(e: *Expr?) -> *Expr? {
@@ -135,18 +273,6 @@ pub fn typeof_side(e: *Expr?) -> *Expr? {
     }
 
     return x
-}
-
-/// `b` is `typeof A == B` or `!=`, the `typeof` on either side: two types
-/// compared, neither side a value.
-pub fn compares_typeof(b: *BinaryOperatorExpr) -> bool {
-    var k = b->op_token.kind
-    if k != TokenKind::OpEqualEqual && k != TokenKind::OpExclaimEqual && k != TokenKind::KwNotEq {
-        return false
-    }
-
-    return isa_and_present<TypeOfExpr>(typeof_side(b->lhs))
-        || isa_and_present<TypeOfExpr>(typeof_side(b->rhs))
 }
 
 /// `e` is an `if` expression every arm of which (through parentheses and
@@ -267,6 +393,16 @@ pub fn construction_of(e: *Expr?) -> *Expr? {
     return u->operand
 }
 
+/// `e` without its parentheses and every `unsafe` around it.
+pub fn strip_unsafe(e: *Expr?) -> *Expr? {
+    var *x? = strip_parens(e)
+    while x != &null && isa<UnsafeExpr>(x) {
+        x = strip_parens(cast<UnsafeExpr>(x)->operand)
+    }
+
+    return x
+}
+
 /// The subscript `e` is, parentheses aside, with or without an `unsafe`
 /// prefix written directly on it (subscript_prefix): a write through the
 /// prefix marks, types and lowers the subscript under it. Null for
@@ -278,6 +414,59 @@ pub fn subscript_of(e: *Expr?) -> *SubscriptExpr? {
     }
 
     return dyn_cast_if_present<SubscriptExpr>(strip_parens(e))
+}
+
+/// Steps [0, `upto`) of `ch` are `.field` / `.0` steps: the object
+/// they reach is a member of the chain's base.
+pub fn member_path(ch: *ChainExpr, upto: usize) -> bool {
+    if upto > ch->steps.size() {
+        return false
+    }
+
+    for var i: usize = 0; i < upto; ++i {
+        var *st = ch->steps.get(i)
+        if is_null_addr(st)
+            || st->access_kind != ChainExpr::AccessKind::Dot
+            || st->is_operator()
+            || st->generic_args.size() > 0 {
+            return false
+        }
+    }
+
+    return true
+}
+
+/// The innermost expression that is a subscript (subscript_of) and whose
+/// element `e` is or is a field of: writing `x[i].a` writes `x[i]`, and,
+/// the container of a place being a place, then what its base is an element
+/// of. Through parentheses and `.field` / `.0` steps, not through `->`,
+/// `*p` or a call: what they reach is not the container's own storage. `.`
+/// never reads through a pointer (R027E), so the path stays in the element.
+/// Null when there is none.
+pub fn place_subscript(e: *Expr?) -> *Expr? {
+    var *x? = strip_parens(e)
+    while x != &null && subscript_of(x) == &null {
+        var *ch? = dyn_cast_if_present<ChainExpr>(x)
+        if ch == &null || !member_path(unwrap!(ch), ch->steps.size()) {
+            return &null
+        }
+
+        x = strip_parens(ch->base)
+    }
+
+    return x
+}
+
+/// A binder of `n` is `*x`: the loop points into the elements.
+pub fn for_by_pointer(n: *RangedForStmt) -> bool {
+    for var i: usize = 0; i < n->bindings.size(); ++i {
+        var *b = n->bindings.get(i)
+        if !is_null_addr(b) && b->shorthand.has(BindingShorthand::Pointer) {
+            return true
+        }
+    }
+
+    return false
 }
 
 /// The base of the element `e` is or is a field of (`p->u` of
@@ -315,6 +504,39 @@ pub fn strip_place(e: *Expr?) -> *Expr? {
     }
 
     return strip_parens(e)
+}
+
+/// The place a builtin assignment, `++` or `--` writes, parentheses aside;
+/// null for any other expression, a write through a declared operator
+/// included.
+pub fn write_target(e: *Expr?) -> *Expr? {
+    var *x? = strip_parens(e)
+    var *a? = dyn_cast_if_present<AssignOperatorExpr>(x)
+    if a != &null {
+        return if (a->resolved_op == &null) => (a->lhs) else => &null
+    }
+
+    var *u? = dyn_cast_if_present<UnaryOperatorExpr>(x)
+    if u == &null || u->resolved_op != &null {
+        return &null
+    }
+
+    var k = u->op_token.kind
+    return if (k == TokenKind::OpPlusPlus || k == TokenKind::OpMinusMinus) => (u->operand)
+           else => &null
+}
+
+/// The place under every write `e` is: `v[i]` of `++(v[i] = x)`. `e` itself
+/// when it writes nothing.
+pub fn written_root(e: *Expr?) -> *Expr? {
+    var *x? = e
+    var *t? = write_target(x)
+    while t != &null {
+        x = t
+        t = write_target(x)
+    }
+
+    return x
 }
 
 /// `e` is a temporary at the backend: a prvalue or a member of one. An
@@ -462,6 +684,20 @@ pub fn runtime_param_extent(p: *ParamDecl?) -> *Expr? {
 
     var *ty? = dyn_cast_if_present<FixedArrayType>(p->type_)
     return if (ty == &null || !ty->runtime_extent) => &null else => ty->size_expr
+}
+
+/// Parameter `p` of `f` crosses the boundary as the pointer to its first
+/// element, and no length with it: a runtime-array parameter of an
+/// `ffi "c"` function written in Kairo. Its array type, or null for any
+/// other parameter. An `ffi "c++"` function takes the view, as a Kairo one
+/// does. Rows are not one: RuntimeArrayLowering stops at them.
+pub fn ffi_runtime_array(f: *FunctionDecl?, p: *ParamDecl?) -> *FixedArrayType? {
+    if f == &null || p == &null || f->is_imported() || !f->is_ffi_c() {
+        return &null
+    }
+
+    var *a? = runtime_array_of(unwrap!(p)->type_)
+    return if (a != &null && runtime_array_of(unwrap!(a)->element) == &null) => (a) else => &null
 }
 
 /// The extent of the rows of runtime array local `n`, `n` in `[[T; n]; m]`,
@@ -764,6 +1000,38 @@ pub fn callee_expr_decl(callee: *Expr,
     return &null
 }
 
+/// `x.m` / `p->m`: the callee holds the object the method runs on. In
+/// `Type::m(obj, ...)` the object is an argument (object_arg).
+pub fn callee_binds_receiver(callee: *Expr?) -> bool {
+    var *ch? = dyn_cast_if_present<ChainExpr>(strip_parens(callee))
+    if ch == &null || ch->steps.size() == 0 {
+        return false
+    }
+
+    return ch->steps.get(ch->steps.size() - 1)->access_kind != ChainExpr::AccessKind::ColonColon
+}
+
+/// The argument call `c` of method `f` runs on: the first one of
+/// `Type::m(obj, ...)`, and the `self` a base initializer starts with. Null
+/// where the callee holds the object (`x.m()`, a `fn` object), where the call
+/// makes it (a construction), and for an `f` without a `self`.
+pub fn object_arg(c: *CallExpr?, f: *FunctionDecl?) -> *Expr? {
+    if c == &null
+        || f == &null
+        || f->params.size() == 0
+        || is_null_addr(f->params[0])
+        || !f->params[0]->is_self
+        || c->args.size() == 0
+        || is_null_addr(c->args[0])
+        || c->ctor_decl != &null
+        || c->functor_op != &null
+        || callee_binds_receiver(c->callee) {
+        return &null
+    }
+
+    return c->args[0]
+}
+
 /// The explicit generic arguments written on the name `callee` calls
 /// (`f<3>()`, `m::f<i32>()`: a chain's last step), through parentheses.
 /// Null for a callee that is neither a name nor a chain. A chain's earlier
@@ -829,6 +1097,34 @@ pub fn callee_decl(call: *CallExpr?,
     }
 
     return callee_expr_decl(call->callee, opts)
+}
+
+/// Per argument of `n`, a call of `f` by name with its arguments in the
+/// parameters' order (after CallLowering), the parameter it is passed to:
+/// a pack takes several, and `self` is an argument only `with_self`.
+pub fn params_of_args(n: *CallExpr, f: *FunctionDecl, with_self: bool = false) -> [*ParamDecl] {
+    var ps: [*ParamDecl]
+    for var i: usize = 0; i < f->params.size(); ++i {
+        var *p = f->params[i]
+        if !is_null_addr(p) && (with_self || !p->is_self) {
+            ps.push(p)
+        }
+    }
+
+    var out: [*ParamDecl]
+    for p in ps {
+        var takes: usize = 1
+        if p->is_pack {
+            takes = if (n->args.size() + 1 > ps.size()) => (n->args.size() + 1 - ps.size())
+                    else => 0
+        }
+
+        for var k: usize = 0; k < takes; ++k {
+            out.push(p)
+        }
+    }
+
+    return out
 }
 
 /// A call of `__builtin_bitcast` by that name: its callee, or null. That

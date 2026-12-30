@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Boots an ELF on QEMU's virt board with -kernel and prints its serial output.
 
-    qemu_virt.py <aarch64|riscv64> <kernel.elf> [--timeout S] [--smp N] [--machine OPTS]
+    qemu_virt.py <aarch64|riscv64> <kernel.elf> [--timeout S] [--smp N] [--machine OPTS] [--append LINE]
 
 aarch64 runs on a Cortex-A57 entered at EL1, riscv64 in S-mode under QEMU's default firmware
 (OpenSBI), which jumps to the image at 0x80200000 and prints a banner first. The UART is
@@ -9,7 +9,7 @@ stdout (-nographic). The run ends when the machine powers off or at the timeout 
 60 s by default: qemu_limit.py; exit 1); the output is printed with carriage returns dropped,
 then QEMU's exit status is printed as `status N` (the riscv64 test device passes the program's
 status to it). --smp N gives the board N cores (one by default); --machine OPTS adds machine
-properties (gic-version=3).
+properties (gic-version=3); --append is the kernel's command line.
 """
 
 import os
@@ -38,6 +38,8 @@ def main(argv):
             smp += ["-smp", rest.pop(0)]
         elif a == "--machine":
             smp += ["-machine", rest.pop(0)]
+        elif a == "--append":
+            smp += ["-append", rest.pop(0)]
         else:
             sys.exit("qemu_virt: unknown argument " + a)
     cmd = MACHINE[arch]

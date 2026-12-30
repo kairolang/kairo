@@ -72,7 +72,10 @@ import AST::DeclFacts::{
 }
 import AST::ExprFacts::strip_parens
 import AST::Kind::DeclKind::DeclKind
-import AST::LangItems::WellKnownType
+import AST::LangItems::{
+    PreambleHelper,
+    WellKnownType,
+}
 import AST::Node::Base::{
     Decl,
     Expr,
@@ -86,6 +89,7 @@ import AST::Node::CanonicalNodes::{
     QualifiedType,
     RecordType,
     builtin_for_token,
+    canon_has_atomic,
     canon_has_const,
     canon_has_volatile,
     canon_unqual,
@@ -134,6 +138,7 @@ import Diagnostic::DiagBuilder::DiagBuilder
 import Diagnostic::Registry::DiagID
 import Location::SourceRange::SourceRange
 import Sema::Check::CaptureAnalysis::closure_declares
+import Sema::Check::Conformance::ConformanceChecking
 import Sema::Resolve::ConversionHop::ConversionHop
 import Sema::Resolve::GenericArgs::GenericArgs
 import Sema::Resolve::MemberLookup::{
@@ -154,6 +159,10 @@ import Sema::SemaContext::{
 }
 import Sema::Type::ArgumentDeduction::Deduction
 import Sema::Type::ArrayConvert::to_array_name
+import Sema::Type::AtomicMethod::{
+    atomic_method,
+    atomic_object,
+}
 import Sema::Type::Substitution::Substitution
 import Sema::Type::TypeUtil::{
     TypeUtil,
@@ -589,18 +598,32 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
 
                 var sp   = self.sc->ctx->get_spelling(id->name)
                 var what = "a member"
+                var miss = ""
+                var at   = n->range
                 if n->steps.size() > 0 {
                     var *st0 = n->steps.get(0)
                     if !is_null_addr(st0) && st0->name != &null {
-                        what = f"'{self.sc->ctx->get_spelling(unwrap!(st0->name)->name)}'"
+                        miss = self.sc->ctx->get_spelling(unwrap!(st0->name)->name)
+                        what = f"'{miss}'"
+                        at   = unwrap!(st0->name)->range
                     }
                 }
 
-                self.sc->diag->report(
+                var b = self.sc->diag->report(
                     DiagID::R024E,
                     n->range.start,
                     f"'{sp}' is a primitive type; it has no member {what}",
-                ).first(n->range)->emit()
+                )
+
+                b.first(n->range)
+                var bk = builtin_for_token(id->name.kind)
+                if miss.size() > 0 && bk != BuiltinKind::COUNT {
+                    var ns = NameSuggester(miss, SuggestWant::Member)
+                    ns.offer_members(self.sc, &self.ml, self.sc->builtin(bk))
+                    ns.emit(self.sc, &b, at)
+                }
+
+                b.emit()
                 id->poison()
                 n->poison()
                 a.kind = AnchorKind::Errored
@@ -1122,6 +1145,28 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
         return r
     }
 
+    /// The type whose method `st` names after a value of type `t`, an atomic or
+    /// a pointer to one: its TypeUtil::atomic_view, with the methods of that
+    /// name in `out`. Null when `st` names anything else.
+    fn atomic_step(self, st: *ChainExpr::Step, t: *Type?, out: *[*Decl]) -> *Type? {
+        var *on? = atomic_object(st, t)
+        if on == &null || st->name == &null || unwrap!(st->name)->is_poisoned() {
+            return &null
+        }
+
+        var imm    = self.sc->ctx->get_ident_imm(unwrap!(st->name)->name)
+        var tu     = TypeUtil(self.sc)
+        var *view? = tu.atomic_view(on)
+        if imm == u32::MAX
+            || view == &null
+            || !self.ml.lookup(view, DeclName::ident(imm), out)
+            || atomic_method(&tu, (*out)[0]) == PreambleHelper::None {
+            return &null
+        }
+
+        return view
+    }
+
     /// Anchor for a value of canonical type `canonical`. `d` is optional and
     /// only feeds diagnostics ("declared here").
     fn anchor_for_value(self, d: *Decl?, canonical: *Type) -> Anchor {
@@ -1289,6 +1334,23 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
                     }
 
                     ns.emit(self.sc, &b, at)
+                    // `std::sqrt(x)`: a number's math is its method.
+                    if a.decl != &null && decl_name(a.decl, self.sc->ctx) == "std" {
+                        var methods: [*Decl]
+                        self.ml.lookup(
+                            self.sc->builtin(BuiltinKind::F64),
+                            name,
+                            &methods,
+                        )
+
+                        if !methods.is_empty() {
+                            b.note(
+                                at.start,
+                                f"'{spelled}' is a method of a number: call it on the value, as 'x.{spelled}(...)'",
+                            )
+                        }
+                    }
+
                     b.emit()
 
                     unwrap!(st->name)->poison()
@@ -1367,6 +1429,21 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
             var r = Anchor()
             r.kind = AnchorKind::Errored
             return r
+        }
+
+        // An atomic's own method, before any member of its T of that name, and
+        // before a nullable T is tested: it reads no value here.
+        var amethods: [*Decl]
+        var *av?              = self.atomic_step(st, a.ty, &amethods)
+        if av != &null {
+            return self._commit(
+                st,
+                loc,
+                &amethods,
+                TypeUtil(self.sc).record_decl(av),
+                &null,
+                av,
+            )
         }
 
         // `.` / `->` on a declared NULLABLE value: whether it reads the value
@@ -1477,6 +1554,11 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
         self.ml.lookup(ty, name, &cands)
         if cands.is_empty() {
             self._copyable_member(st, ty, spelled, name, &cands)
+        } else if spelled == "copy" && self._all_ext_value_false(&cands, ty) {
+            var lang: [*Decl]
+            if self._copyable_member(st, ty, spelled, name, &lang) {
+                cands = lang
+            }
         }
 
         if cands.is_empty() && self._copy_of_dependent(ty, spelled) {
@@ -1546,7 +1628,8 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
                 return r
             }
 
-            var tn = self._type_name_str(ty)
+            var *own? = atomic_object(st, a.ty)
+            var tn = self._type_name_str(if (own != &null) => (own) else => ty)
             if self._fixed_size_miss(ty, name) {
                 self._err_fixed_size(at, ty, spelled, tn)
             } else {
@@ -1925,6 +2008,22 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
         }
 
         return ty
+    }
+
+    /// Every one of `cands` is a member of a block whose value predicate is
+    /// false for `ty`, so `ty` has none of them.
+    priv fn _all_ext_value_false(self, cands: *[*Decl], ty: *Type?) -> bool {
+        var cc = ConformanceChecking(self.sc)
+        for var i: usize = 0; i < cands->size(); ++i {
+            if !cc.ext_value_false(
+                dyn_cast<Declarations::FunctionDecl>((*cands)[i]),
+                ty,
+            ) {
+                return false
+            }
+        }
+
+        return true
     }
 
     /// `x.copy()` where `ty`, the type of `x`, has no member `copy`: the
@@ -3079,17 +3178,13 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
                     true,
                 ) {
                     var mp = import_spelling(
+                        self.sc,
                         Path(sm->get_filename(at.start)),
                         Path(emod + ".k"),
                     )
 
                     if mp.size() > 0 {
-                        insert_import_fixit(
-                            self.sc,
-                            &b,
-                            tu,
-                            f"import self::{mp}",
-                        )
+                        insert_import_fixit(self.sc, &b, tu, f"import {mp}")
                     } else {
                         b.note(
                             f"module '{mname}' exports '{file}'; import the module to use it",
@@ -3102,12 +3197,13 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
                 }
             } else {
                 var mp = import_spelling(
+                    self.sc,
                     Path(sm->get_filename(at.start)),
                     epath,
                 )
 
                 if mp.size() > 0 && tu != &null {
-                    insert_import_fixit(self.sc, &b, tu, f"import self::{mp}")
+                    insert_import_fixit(self.sc, &b, tu, f"import {mp}")
                 }
             }
         }
@@ -3310,6 +3406,10 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
             var s  = if (canon_has_const(t)) => ("const ") else => ""
             if canon_has_volatile(t) {
                 s += "volatile "
+            }
+
+            if canon_has_atomic(t) {
+                s += "atomic "
             }
 
             return s + self._type_name_str(q->inner)

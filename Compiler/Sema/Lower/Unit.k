@@ -123,11 +123,7 @@ pub class UnitLowering derives ASTWriter<UnitLowering> {
 
     fn transform_stmt_expr(self, n: *StmtExpr) -> *Expr {
         var *saved? = self._tail
-        self._tail = &null
-        if !is_null_addr(n->body) && n->body->body.size() > 0 {
-            self._tail = n->body->body[n->body->body.size() - 1]
-        }
-
+        self._tail = LowerSynth::tail_stmt(n)
         var *out = ASTWriter<UnitLowering>::transform_stmt_expr(self, n)
         self._tail = saved
         return out
@@ -209,7 +205,9 @@ pub class UnitLowering derives ASTWriter<UnitLowering> {
             ),
         )
 
-        return self.synth.stmt_expr(call, &stmts, call->type_)
+        var *se = self.synth.stmt_expr(call, &stmts, call->type_)
+        cast<StmtExpr>(se)->unit_after = true
+        return se
     }
 
     /// What a statement takes whole through `(...)` and `unsafe`: neither

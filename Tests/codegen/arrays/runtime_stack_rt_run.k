@@ -4,8 +4,8 @@
 // and the OS layer's hook still answers. __kairo_stack_set is callable: a
 // limit no stack reaches sends every later runtime array of the thread to the
 // heap (runtime_stack_rt_set.c). A program with no runtime array links none
-// of it, unless its C calls __kairo_stack_set: that links too, the cold
-// path's weak reference to the overflow check left null and never called.
+// of it, unless its C calls __kairo_stack_set: that links too, with the
+// overflow check the cold path calls (rt/check_fail.c).
 
 import std::io
 
@@ -42,7 +42,7 @@ fn main() -> i32 {
 
 // NONE: main
 
-// SET-DAG: w __kairo_rta_bytes
+// SET-DAG: T kairo_rt_array_bytes
 // SET-DAG: T __kairo_stack_set
 
 // --- lit wiring -----------------------------------------------------------

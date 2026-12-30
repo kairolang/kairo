@@ -24,7 +24,7 @@ fn main() -> i32 {
 // RUN: rm -rf %t.d && mkdir -p %t.d
 // RUN: %kairo %s %S/inputs/check_calls.c %S/inputs/sites_calls.c --target=x86_64-unknown-none-elf -o %t.d/none.elf
 // RUN: %nm %t.d/none.elf | %FileCheck %s --check-prefix=ALL
-// RUN: %kairo %s %S/inputs/check_calls.c %S/inputs/sites_calls.c --target=aarch64-unknown-uefi -o %t.d/uefi.efi
+// RUN: %if sysroot-aarch64-uefi %{ %kairo %s %S/inputs/check_calls.c %S/inputs/sites_calls.c --target=aarch64-unknown-uefi -o %t.d/uefi.efi %}
 //
 // A compile alone leaves the objects in the cache directory for a link made
 // by hand.

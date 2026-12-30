@@ -1,7 +1,7 @@
 // The bare flags with no --freestanding: a target with no OS and no os
 // layer links no runtime, so an index the compiler cannot prove in range
 // traps and the object leaves no runtime crash entry for a link to find.
-// A hosted target under the same flags keeps the runtime's crash call.
+// A hosted target under the same flags calls the runtime's index failure.
 
 ffi "c" fn pick(n: u32) -> u32 {
     var table: [u32; 4] = [1, 2, 3, 4]
@@ -22,4 +22,4 @@ ffi "c" fn pick(n: u32) -> u32 {
 // DEF: T pick
 // BARE-NOT: kairo_rt_
 // TRAP: llvm.trap
-// HOST: U kairo_rt_crash
+// HOST: U kairo_rt_index_fail

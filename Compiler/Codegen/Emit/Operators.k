@@ -21,7 +21,10 @@ ffi "c++" import "Native/Shims.hh"
 ffi "c++" import "clang/Basic/TokenKinds.h"
 ffi "c++" import "vector"
 
-import AST::DeclFacts::decl_generic_params
+import AST::DeclFacts::{
+    decl_generic_params,
+    peel_ref,
+}
 import AST::Kind::TypeKind::TypeKind
 import AST::LangItems::LowerTargets
 import AST::Node::Base::{
@@ -34,6 +37,7 @@ import AST::Node::CanonicalNodes::{
     BuiltinKind,
     BuiltinType,
     RecordType,
+    canon_has_atomic,
     canon_unqual,
 }
 import AST::Node::Casting::{
@@ -509,6 +513,10 @@ extend EmitIR {
         }
 
         var incdec = k == TokenKind::OpPlusPlus || k == TokenKind::OpMinusMinus
+        if incdec {
+            self._not_atomic(n->operand)
+        }
+
         var negnot = n->is_prefix() && (k == TokenKind::OpMinus || k == TokenKind::OpTilde)
         if n->no_wrap && (!(incdec || negnot) || !self._wraps(n->operand->type_)) {
             self._ice(
@@ -815,10 +823,20 @@ extend EmitIR {
             )
 
             // Parenthesized: as a subscript index, `v[[](...)]` opens a C++ attribute.
-            s->spell(
-                n->range,
-                "([](auto&& " + a + ", auto&& " + b + ") { if constexpr (requires { " + a + " ",
-            )
+            s->spell(n->range, "([](auto&& " + a + ", auto&& " + b + ") { ")
+            if k == TokenKind::OpSlash || k == TokenKind::OpPercent {
+                WrapForms::mixed_div(
+                    s,
+                    n->range,
+                    k,
+                    a,
+                    b,
+                    self._bind_depth,
+                    false,
+                )
+            }
+
+            s->spell(n->range, "if constexpr (requires { " + a + " ")
 
             s->create(n->op_token)
             s->spell(n->range, " " + b + "; }) { return (" + a + " ")
@@ -857,42 +875,33 @@ extend EmitIR {
             && self._cmp3_scalar(n->rhs->type_) {
             // A primitive `<=>` is the Ordering lang item (OperatorTyping),
             // but C++'s answers a `std::strong_ordering`, which converts to no
-            // enum. The sign of that one result picks the variant
+            // enum and is only there when the C++ file that includes this one
+            // has <compare>. The sign off `>` and `<` picks the variant
             // (-1 / 0 / 1, Lib/builtin/base/ordering.k): each operand is
             // evaluated once and the lambda stays constant-evaluable.
             // Parenthesized: as a subscript index, `v[[](...)]` opens a C++ attribute.
-            // Floats take the sign off `>` and `<`: the library's float
-            // classes have no `<=>`, and a NaN operand, neither above nor
-            // below, is Equal, as it is through an Ord bound.
-            var *s = self._cg->out()
-            var floats = self._float(n->lhs->type_) || self._float(n->rhs->type_)
+            // A NaN operand, neither above nor below, is Equal, as it is
+            // through an Ord bound.
+            var *s  = self._cg->out()
             var ret = self._spell._type(n->type_)
-            if floats {
-                s->spell(
-                    n->range,
-                    "([](auto const& __ka, auto const& __kb) { return static_cast<" + ret + ">((__ka > __kb) - (__ka < __kb)); }(",
-                )
-            } else {
-                s->spell(
-                    n->range,
-                    "([](auto __kr) { return static_cast<" + ret + ">((__kr > 0) - (__kr < 0)); }((",
-                )
-            }
+            s->spell(
+                n->range,
+                "([](auto const& __ka, auto const& __kb) { return static_cast<" + ret + ">((__ka > __kb) - (__ka < __kb)); }(",
+            )
 
             self._operand(n->lhs, n->rhs)
-            if floats {
-                s->spell(n->range, ", ")
-            } else {
-                s->create(n->op_token)
-            }
-
+            s->spell(n->range, ", ")
             self._operand(n->rhs, n->lhs)
-            s->spell(n->range, if (floats) => ("))") else => ")))")
+            s->spell(n->range, "))")
             return
         }
 
         if n->nullable_eq {
             self._nullable_compare(n)
+            return
+        }
+
+        if self._entry_compare(n) {
             return
         }
 
@@ -1118,6 +1127,18 @@ extend EmitIR {
         return t == &null || t->is_dependent() || t->is_instantiation_dependent()
     }
 
+    /// `e` is the place an operator writes. An atomic one is written by its
+    /// helpers alone: every printer below reads the place and writes it back.
+    priv fn _not_atomic(self, e: *Expr) {
+        var *t? = e->type_
+        if t != &null && canon_has_atomic(peel_ref(unwrap!(t)->canonical)) {
+            self._ice(
+                e->range,
+                "EmitIR: an atomic place written by an operator; AtomicLowering owns it",
+            )
+        }
+    }
+
     prot fn _assign(self, n: *AssignOperatorExpr) {
         if (n->remake & (REMAKE_DEAD | REMAKE_MAYBE)) != 0 {
             self._remake(n)
@@ -1198,6 +1219,7 @@ extend EmitIR {
             }
         }
 
+        self._not_atomic(n->lhs)
         if self._lane_assign(n) {
             return
         }
@@ -1298,7 +1320,10 @@ extend EmitIR {
             || ck2 == TokenKind::OpAmpEqual
             || ck2 == TokenKind::OpPipeEqual
             || ck2 == TokenKind::OpCaretEqual
-        if arith_eq && n->resolved_op == &null && self._unknown_typed(n->lhs) {
+        var div_eq = ck2 == TokenKind::OpSlashEqual || ck2 == TokenKind::OpPercentEqual
+        if arith_eq
+            && n->resolved_op == &null
+            && (self._unknown_typed(n->lhs) || div_eq && self._unknown_typed(n->rhs)) {
             // `a |= b` on the instance's type: C++ has the compound operator
             // only if the type declares it (an enum never does), and Kairo
             // takes `a = a | b` from the plain one.
@@ -1307,8 +1332,22 @@ extend EmitIR {
             var b  = LowerTargets::op_lambda_rhs()
             s->spell(
                 n->range,
-                "([](auto& " + a + ", auto&& " + b + ") -> decltype(auto) { if constexpr (requires { " + a + " ",
+                "([](auto& " + a + ", auto&& " + b + ") -> decltype(auto) { ",
             )
+
+            if div_eq {
+                WrapForms::mixed_div(
+                    s,
+                    n->range,
+                    OperatorFacts::compound_base(ck2),
+                    a,
+                    b,
+                    self._bind_depth,
+                    true,
+                )
+            }
+
+            s->spell(n->range, "if constexpr (requires { " + a + " ")
 
             s->create(n->op_token)
             s->spell(n->range, " " + b + "; }) { return (" + a + " ")

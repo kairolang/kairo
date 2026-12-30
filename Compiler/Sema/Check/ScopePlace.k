@@ -31,6 +31,7 @@ import AST::ExprFacts::{
     strip_parens,
     strip_place,
 }
+import AST::LangItems::PreambleHelper
 import AST::Node::Base::{
     Decl,
     Expr,
@@ -48,6 +49,7 @@ import AST::Node::Declarations::{
     VariableDecl,
 }
 import AST::Node::Expressions::{
+    CallExpr,
     SubscriptExpr,
     UnaryOperatorExpr,
 }
@@ -56,6 +58,11 @@ import AST::Node::PrimaryExpressions::{
     NamedIdentExpr,
 }
 import AST::ParamMode::ParamMode
+import Sema::Lower::LowerSynth::LowerSynth
+import Sema::Type::AtomicMethod::{
+    atomic_arg,
+    atomic_exchanges,
+}
 import Sema::Type::TypeUtil::TypeUtil
 import Token::TokenKind::TokenKind
 
@@ -183,6 +190,24 @@ pub fn address_operand(e_in: *Expr?) -> *Expr? {
     }
 
     return u->operand
+}
+
+/// The value that call `n` of an atomic's method writes, as `=` would, with the
+/// atomic in `*place`; null for any other call. An update (`fetch_add`) moves
+/// the value the atomic has.
+pub fn atomic_stored(tu: *TypeUtil, n: *CallExpr, place: *(*Expr?)) -> *Expr? {
+    var h    = n->helper_call
+    var swap = atomic_exchanges(h)
+    if !swap && h != PreambleHelper::AtomicStore && h != PreambleHelper::AtomicExchange {
+        return &null
+    }
+
+    var synth = LowerSynth(tu->sc)
+    var *ce   = cast<ChainExpr>(unwrap!(strip_parens(n->callee)))
+    var *p    = unwrap!(synth.chain_receiver(ce))
+    var dot = ce->steps.get(ce->steps.size() - 1)->access_kind == ChainExpr::AccessKind::Dot
+    *place = if (dot) => (p) else => synth.deref(p->range, p, tu->pointee(p->type_))
+    return atomic_arg(n, if (swap) => (2 as usize) else => 1)
 }
 
 /// The declaration place `e` is rooted at, through parentheses, an `unsafe`
@@ -458,7 +483,12 @@ fn is_cxx_ref(t: *Type?) -> bool {
 /// A value of type `t` is a pointer, a nullable one, or a C++ reference: a
 /// step through it leaves the value's own storage.
 fn refers(tu: *TypeUtil, t: *Type?) -> bool {
-    return is_cxx_ref(t) || tu->pointee(tu->strip_nullable(t)) != &null
+    return is_cxx_ref(t) || points(tu, t)
+}
+
+/// A value of type `t` is a pointer, or a nullable one.
+pub fn points(tu: *TypeUtil, t: *Type?) -> bool {
+    return tu->pointee(tu->strip_nullable(t)) != &null
 }
 
 /// `t[i]` names storage that goes with the `t` it is read from.
@@ -499,7 +529,7 @@ fn classify_root(d: *Decl?, const outer: [*Decl?], const rules: PlaceRules) -> P
     return PlaceRoot { home: PlaceHome::Inner, decl: d, whole: true }
 }
 
-fn is_deref(e: *Expr) -> bool {
+pub fn is_deref(e: *Expr) -> bool {
     if !isa<UnaryOperatorExpr>(e) {
         return false
     }

@@ -67,6 +67,7 @@ import AST::ASTSupport::{
     FrozenList,
     create_empty_frozen_list,
 }
+import AST::AttrFacts::AttrFacts
 import AST::Context::ASTContext::ASTContext
 import AST::Context::DeclContext::{
     DeclContext,
@@ -144,13 +145,13 @@ import AST::Node::CanonicalNodes::{
     BuiltinKind,
     BuiltinType,
     QUAL_CONST,
-    QUAL_VOLATILE,
     QualifiedType,
     RecordType,
     builtin_for_token,
     builtin_info,
     canon_unqual,
     lane_shape_of,
+    written_quals,
 }
 import AST::Node::Casting::{
     cast,
@@ -265,7 +266,7 @@ import Sema::Resolve::GenericArgs::GenericArgs
 import Sema::Resolve::ImportResolution::{
     QualifiedHead,
     qualified_head,
-    report_anchored_pin,
+    report_pinned_place,
 }
 import Sema::Resolve::MemberLookup::MemberLookup
 import Sema::Resolve::NameLookup::{
@@ -292,8 +293,8 @@ import Sema::SemaContext::{
 }
 import Sema::Type::ArgumentDeduction::Deduction
 import Sema::Type::Conversion::float_suffix_kind
+import Sema::Type::LaneForm::LaneFormKind
 import Sema::Type::LaneRules::{
-    LaneFormKind,
     as_lane,
     lane_dependent,
     lane_elem_of,
@@ -836,7 +837,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
                 && k != TypeKind::CXXLValueRefType
                 && k != TypeKind::CXXRValueRefType
                 && k != TypeKind::FunctionPointerType {
-                var q = self._canon_quals(t)
+                var q = written_quals(t)
                 if q != 0 {
                     t->canonical = self.sc->types->qualified(t->canonical, q)
                 }
@@ -980,7 +981,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
         // central wrap skips reference kinds so it is not applied twice.
         var *referee? = self.sc->types->qualified(
             n->referee->canonical,
-            self._canon_quals(n),
+            written_quals(n),
         )
 
         n->canonical = self.sc->types->cxx_lref(referee)
@@ -993,26 +994,10 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
 
         var *referee? = self.sc->types->qualified(
             n->referee->canonical,
-            self._canon_quals(n),
+            written_quals(n),
         )
 
         n->canonical = self.sc->types->cxx_rref(referee)
-    }
-
-    /// The bits of a syntax node's TypeQual that enter identity. Only
-    /// const and volatile: restrict, atomic, eval and the effects are
-    /// facts about a declaration or a use, not about which type it is.
-    priv fn _canon_quals(self, t: *Type) -> u8 {
-        var q: u8 = 0
-        if t->is_const() {
-            q = q | QUAL_CONST
-        }
-
-        if t->is_volatile() {
-            q = q | QUAL_VOLATILE
-        }
-
-        return q
     }
 
     priv fn _resolve_map(self, n: *MapType) {
@@ -4129,7 +4114,37 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
             unsafe &pset,
             n->is_raw || n->call_conv != 0,
             n->call_conv,
+            AttrFacts::type_has_unwind(n, true, self.sc->imm_table()),
         )
+    }
+
+    /// `@unwind(never)` is written on `t` or on a type an alias of it names: a
+    /// `fn` value's canonical does not carry it, and its raw form must. The
+    /// bound ends a cyclic alias, which is diagnosed elsewhere.
+    priv fn _written_never(self, t: *Type?) -> bool {
+        var *at?  = t
+        var *tbl? = self.sc->imm_table()
+        for var i: u32 = 0; i < 32 && at != &null && tbl != &null; ++i {
+            if AttrFacts::type_has_unwind(unwrap!(at), true, unwrap!(tbl)) {
+                return true
+            }
+
+            var *ct?  = dyn_cast_if_present<ChainType>(at)
+            var *seg? = if (ct != &null) => (unwrap!(ct)->last()) else => &null
+            var *ta? = if (seg != &null) => (
+                dyn_cast_if_present<Declarations::TypeAliasDecl>(unwrap!(seg)->resolved_decl)
+            ) else => &null
+
+            if ta == &null {
+                return false
+            }
+
+            // the alias is written in its own file's words
+            at  = unwrap!(ta)->aliased
+            tbl = AttrFacts::table_of(unwrap!(ta), tbl)
+        }
+
+        return false
     }
 
     /// An `ffi "c"` function's `fn` parameters and result are raw: a
@@ -4152,6 +4167,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
             unwrap!(p->type_)->canonical = self.sc->types->fn_with_raw(
                 unwrap!(p->type_)->canonical,
                 true,
+                self._written_never(p->type_),
             )
         }
 
@@ -4159,6 +4175,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
             unwrap!(n->return_type)->canonical = self.sc->types->fn_with_raw(
                 unwrap!(n->return_type)->canonical,
                 true,
+                self._written_never(n->return_type),
             )
         }
     }
@@ -6872,7 +6889,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
             return q
         }
 
-        report_anchored_pin(self.sc, q, ct->segments.get(0)->name->range)
+        report_pinned_place(self.sc, q, ct->segments.get(0)->name->range)
         if q.decls.size() > 1 {
             var have = llvm::DenseSet<u64>()
             for *d in q.decls {
@@ -8207,10 +8224,27 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
             pushed = true
         }
 
+        // the pack the loop runs over (SemaContext::pack_loops)
+        var of: *Type? = null
+        if !is_null_addr(n) {
+            var *pk? = TypeUtil(self.sc).type_pack_ref(n->iterable)
+            if pk != &null && pk->type_ != &null {
+                of = canon_unqual(unwrap!(pk->type_)->canonical)
+            }
+        }
+
+        if of != &null {
+            self.sc->pack_loops.push(unwrap!(of))
+        }
+
         var *r = RecursiveASTVisitor<TypeResolution>::traverse_ranged_for_stmt(
             self,
             n,
         )
+
+        if of != &null {
+            self.sc->pack_loops.pop()
+        }
 
         if pushed {
             self._ef_binds.pop()
@@ -8219,8 +8253,48 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
         return r
     }
 
+    /// `T derives I` with an interface `I` (SC353E): no class derives one, so
+    /// nothing meets it, and `I` is no base whose members a body could use.
+    priv fn _report_derives_iface(self, n: *ConstraintExpr, d: *Decl) {
+        var ts = TypeUtil(self.sc).str(canon_unqual(n->rhs->canonical))
+        var b = self.sc->diag->report(
+            DiagID::SC353E,
+            n->rhs->range.start,
+            f"'{ts}' is an interface; 'derives' tests for a base class, and 'impl' tests conformance to an interface",
+        )
+
+        b.first(n->rhs->range)
+        var tok = decl_name_tok(d)
+        b.note(
+            DiagCode(DiagID::SC353N),
+            tok.range.start,
+            f"'{ts}' is declared here",
+        )->child_first(tok.range)
+
+        // An inline bound keeps no range of its keyword: it is the word
+        // before the type, unless a modifier or a comment stands there.
+        var text = self.sc->ctx->sm->get_text(
+            SourceRange(n->range.start, n->rhs->range.start),
+        )
+
+        var head = text.trim_end()
+        if head.ends_with("derives") {
+            var end = n->range.start.with_offset(head.size() as i64)
+            b.fix(
+                SourceRange(end.with_offset(-7), end),
+                "impl",
+                f"write 'impl {ts}'",
+            )
+        }
+
+        b.emit()
+        n->rhs->poison()
+        n->poison()
+    }
+
     /// `T impl X`, in a bound, a `requires` clause or a condition, tests X's
-    /// requirements, which only an interface has (SC166E otherwise).
+    /// requirements, which only an interface has (SC166E otherwise);
+    /// `T derives X` names no interface (_report_derives_iface).
     /// Poisoned, so a clause walked again is reported once.
     fn traverse_constraint_expr(self, n: *ConstraintExpr) -> *ConstraintExpr {
         var *r = RecursiveASTVisitor<TypeResolution>::traverse_constraint_expr(
@@ -8229,7 +8303,6 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
         )
 
         if n->is_poisoned()
-            || n->is_derives()
             || is_null_addr(n->rhs)
             || n->rhs->is_poisoned()
             || n->rhs->canonical == &null {
@@ -8242,7 +8315,12 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
                       decl_pattern(rt->decl),
                   ))
                   else => &null
-        if isa_and_present<Declarations::InterfaceDecl>(d) {
+        var is_iface = isa_and_present<Declarations::InterfaceDecl>(d)
+        if n->is_derives() && is_iface {
+            self._report_derives_iface(n, unwrap!(d))
+        }
+
+        if n->is_derives() || is_iface {
             return r
         }
 

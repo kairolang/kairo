@@ -25,7 +25,7 @@ class Res {
         }
     }
 
-    fn repr(const self) -> string {
+    pub fn repr(const self) -> string {
         return f"Res({self.n})"
     }
 }

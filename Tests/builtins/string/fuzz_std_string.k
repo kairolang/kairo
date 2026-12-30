@@ -175,7 +175,7 @@ fn run(seed: u64, steps: u64) -> bool {
         } else if kind <= 4 {
             var piece = rng.text(12)
             if rng.below(2) == 0 {
-                k.push_str(piece)
+                k.push_string(piece)
             } else {
                 k += piece.view()
             }
@@ -188,7 +188,7 @@ fn run(seed: u64, steps: u64) -> bool {
                 if rng.below(2) == 0 {
                     k += k.view()
                 } else {
-                    k.push_str(k)
+                    k.push_string(k)
                 }
 
                 c.append(copy)

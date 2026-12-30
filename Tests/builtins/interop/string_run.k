@@ -68,7 +68,7 @@ fn owned() {
     }
 
     ck(string(c) == s, "as: same bytes")
-    s.push_str("!")
+    s.push_string("!")
     ck(c.size() + 1 == s.size(), "as: independent of the source")
     var z = string(b"a\x00b")
     var zc = z as cxx::std::string

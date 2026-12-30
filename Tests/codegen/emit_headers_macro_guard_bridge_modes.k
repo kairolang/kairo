@@ -1,6 +1,6 @@
 // kals' #line and layout headers shield themselves from the includer's
 // macros the way a plain header does (emit_headers_macro_guard.k): Darwin's
-// <signal.h> defines SIGINT, and the builtin SIGNAL enum spells it. A #line
+// <signal.h> defines SIGINT, and the builtin SignalNumber enum spells it. A #line
 // header keeps its attribution: every `#line` that names the header's own
 // file still names the line it is on. A layout header's lines are pinned to
 // the Kairo file, so its pushes and undefs sit in the prelude and its pops

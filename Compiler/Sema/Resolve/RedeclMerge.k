@@ -39,7 +39,8 @@
 ///   \par What a SIGNATURE is
 ///     Arity, canonical parameter types in order, and generic-parameter
 ///     arity. Two decls agreeing on all of it are ONE ENTITY; anything else
-///     is an overload.
+///     is an overload. Two generic DEFINITIONS are one entity only as one
+///     template: one return type and one set of constraints (_one_template).
 ///
 ///     The passing MODE of each parameter is in the signature (AST/ParamMode.k):
 ///     `f(x: T)` and `f(@inout x: T)` are two entities the call site tells
@@ -228,6 +229,7 @@ import AST::DeclFacts::{
     decl_unsafe_named_apart,
     for_each_unwrapped_decl,
 }
+import AST::ExprFacts::strip_parens
 import AST::Kind::DeclKind::DeclKind
 import AST::LangItems::{
     LangAttrs,
@@ -255,9 +257,22 @@ import AST::Node::Casting::{
     isa_and_present,
 }
 import AST::Node::Declarations
-import AST::Node::Expressions::ConstraintExpr
-import AST::Node::PrimaryExpressions::NamedIdentExpr
-import AST::Node::PrimaryExpressions::StringLiteralExpr
+import AST::Node::Expressions::{
+    AlignOfExpr,
+    BinaryOperatorExpr,
+    CallExpr,
+    ConstraintExpr,
+    SizeOfExpr,
+    TypeOfExpr,
+    UnaryOperatorExpr,
+}
+import AST::Node::PrimaryExpressions::{
+    BooleanLiteralExpr,
+    ChainExpr,
+    IntegerLiteralExpr,
+    NamedIdentExpr,
+    StringLiteralExpr,
+}
 import AST::Node::Types::{
     CXXLValueRefType,
     CXXRValueRefType,
@@ -293,7 +308,7 @@ import Sema::Type::TargetFeatures::{
 }
 import Sema::Type::TypeUtil::{
     TypeUtil,
-    constraint_conjuncts,
+    conjuncts,
 }
 import Support::NullAddr::is_null_addr
 import Token::TokenKind::TokenKind
@@ -318,16 +333,20 @@ pub class SigShape {
     fn SigShape(self) { }
 }
 
-/// One bound a `requires` conjunct puts on a generic parameter: the
-/// canonical it names, and whether it is a `derives` bound (else `impl`).
-pub class ParamBound {
-    pub var ty:         *Type? = null
-    pub var is_derives: bool   = false
-    fn ParamBound(self) { }
-    fn ParamBound(self, ty: *Type?, is_derives: bool) {
-        self.ty         = ty
-        self.is_derives = is_derives
-    }
+/// One `requires` conjunct reduced to what it states: two spellings of one
+/// constraint have one `key`.
+pub class ClauseKey {
+    /// The conjunct, spelled by what it names.
+    pub var key: string
+    /// False when another spelling may mean the same and key differently: a
+    /// different key then proves nothing.
+    pub var known: bool = true
+    /// 0 an `impl` bound, 1 a `derives` bound, 2 a value predicate: the
+    /// order a template head lists them in.
+    pub var kind: u8 = 2
+    /// The constrained type parameter's index, or -1.
+    pub var param: i32 = -1
+    fn ClauseKey(self) { }
 }
 
 pub class RedeclMerge {
@@ -897,14 +916,27 @@ pub class RedeclMerge {
 
     /// Members `a` and `b` of two generic blocks, `b` read over `a`'s
     /// block's parameters through `sub`, have one signature (the rule of
-    /// _same_signature). A member with generic parameters of its own is not
-    /// compared: its parameters would need a second binding.
+    /// _same_signature). Two with generic parameters of their own are one
+    /// member only as two definitions of one template (_one_template), with
+    /// the blocks' and their own parameters bound together.
     priv fn _ext_member_same(self,
                              a:   *Declarations::FunctionDecl,
                              b:   *Declarations::FunctionDecl,
                              sub: *Substitution) -> bool {
+        var s:  *Substitution = sub
+        var own               = Substitution(self.sc)
         if a->generic_params.size() > 0 || b->generic_params.size() > 0 {
-            return false
+            var *ea? = decl_extension_of(a)
+            var *eb? = decl_extension_of(b)
+            if ea == &null || eb == &null || !a->has_body() || !b->has_body() {
+                return false
+            }
+
+            if !own.bind_redecl(unwrap!(ea), unwrap!(eb)) || !own.bind_redecl(a, b) || !self._one_template(a, b, &own) {
+                return false
+            }
+
+            s = &own
         }
 
         if a->is_variadic != b->is_variadic || a->params.size() != b->params.size() {
@@ -922,7 +954,7 @@ pub class RedeclMerge {
                 return false
             }
 
-            rb = sub->substitute(rb)
+            rb = s->substitute(rb)
             if rb == &null || canon_unqual(ra) != canon_unqual(rb) {
                 return false
             }
@@ -948,7 +980,7 @@ pub class RedeclMerge {
                 return false
             }
 
-            cb = sub->substitute(cb)
+            cb = s->substitute(cb)
             if cb == &null {
                 return false
             }
@@ -1591,8 +1623,7 @@ pub class RedeclMerge {
 
         // An inferred return (an expression body with no `->`) is known only
         // after the typer; the C++ check sees it.
-        if m->return_type == &null && m->body_kind == Declarations::FnBodyKind::Expr
-            || f->return_type == &null && f->body_kind == Declarations::FnBodyKind::Expr {
+        if self._return_unwritten(m) || self._return_unwritten(f) {
             return true
         }
 
@@ -1982,8 +2013,7 @@ pub class RedeclMerge {
 
         // An inferred return (an expression body with no `->`) is known only
         // after the typer; the C++ type check sees it.
-        if p->return_type == &null && p->body_kind == Declarations::FnBodyKind::Expr
-            || s->return_type == &null && s->body_kind == Declarations::FnBodyKind::Expr {
+        if self._return_unwritten(p) || self._return_unwritten(s) {
             return ""
         }
 
@@ -2052,10 +2082,10 @@ pub class RedeclMerge {
                 continue
             }
 
-            // Generic overloads differing only in their bounds share a
-            // shape: the one whose bounds agree is the declaration this
+            // Generic overloads differing only in their constraints share a
+            // shape: the one whose constraints agree is the declaration this
             // defines. Any other same-shape one is the fallback, and _link
-            // then reports the bounds it disagrees about.
+            // then reports what it disagrees about.
             var hit: *Declarations::FunctionDecl? = null
             for var j: usize = 0; j < group.size(); ++j {
                 if group[j] == f {
@@ -2070,7 +2100,7 @@ pub class RedeclMerge {
                     hit = group[j]
                 }
 
-                if self._bounds_differ(group[j], f).is_empty() {
+                if self._bounds_differ(group[j], f, true).is_empty() {
                     hit = group[j]
                     break
                 }
@@ -2505,8 +2535,8 @@ pub class RedeclMerge {
         if self._is_conversion(a) && self._is_conversion(b) {
             var *ra? = self._return_canonical(a)
             var *rb? = self._return_canonical(b)
-            if a->body_kind != Declarations::FnBodyKind::Expr
-                && b->body_kind != Declarations::FnBodyKind::Expr
+            if !self._return_unwritten(a)
+                && !self._return_unwritten(b)
                 && ra != &null
                 && rb != &null
                 && canon_unqual(ra) != canon_unqual(self._alpha_ret(a, b, rb)) {
@@ -2651,14 +2681,12 @@ pub class RedeclMerge {
     }
 
     /// R(a)'s question: `a` and `b` are declarations of ONE function. The
-    /// signature agrees, and for a generic pair at most one has a body: a
-    /// declaration and its definition, the shape generic chains exist for.
-    /// Two generic DEFINITIONS of one shape keep their old identity, two
-    /// overloads: a `where` group's members (WhereGuardCheck judges them
-    /// together, fallbacks included) or a constraint-ordered pair differing
-    /// only in bounds; an unconstrained repeat stays the ambiguity it was
-    /// at each call. R(b) asks _same_signature directly: an out-of-line
-    /// definition always pairs with a bodiless in-class declaration.
+    /// signature agrees, and two generic DEFINITIONS also have to be one
+    /// template (_one_template). Otherwise they are two overloads: a `where`
+    /// group's members (WhereGuardCheck judges them together, fallbacks
+    /// included) or a pair ordered or told apart by constraints. R(b) asks
+    /// _same_signature directly: an out-of-line definition always pairs
+    /// with a bodiless in-class declaration.
     priv fn _one_entity(self,
                         a: *Declarations::FunctionDecl,
                         b: *Declarations::FunctionDecl) -> bool {
@@ -2666,8 +2694,71 @@ pub class RedeclMerge {
             return false
         }
 
-        if a->generic_params.size() > 0 && a->has_body() && b->has_body() {
+        if a->generic_params.size() == 0 || !a->has_body() || !b->has_body() {
+            return true
+        }
+
+        if a->has_where() || b->has_where() {
             return false
+        }
+
+        var sub = Substitution(self.sc)
+        sub.keep_unbound = true // an enclosing type's param: _same_signature
+        return sub.bind_redecl(a, b) && self._one_template(a, b, &sub)
+    }
+
+    /// Two generic definitions of one signature that are one C++ template:
+    /// one return type and one set of constraints, `b`'s read over `a`'s
+    /// parameters through `sub`. The template head lists the `impl` bounds,
+    /// then the `derives` bounds, then the value predicates, each in clause
+    /// order: a different order across the three is the same template, a
+    /// different order within one is not.
+    priv fn _one_template(self,
+                          a:   *Declarations::FunctionDecl,
+                          b:   *Declarations::FunctionDecl,
+                          sub: *Substitution) -> bool {
+        if !self._return_unwritten(a) && !self._return_unwritten(b) {
+            var *ra? = self._return_canonical(a)
+            var *rb? = self._return_canonical(b)
+            if ra == &null || rb == &null {
+                return false
+            }
+
+            if rb->is_dependent() {
+                rb = sub->substitute(rb)
+            }
+
+            if ra != rb {
+                return false
+            }
+        }
+
+        var ka: [ClauseKey]
+        var kb: [ClauseKey]
+        self._clause_keys(a, &null, &ka)
+        self._clause_keys(b, sub, &kb)
+        if ka.size() != kb.size() {
+            return false
+        }
+
+        for var kind: u8 = 0; kind < 3; ++kind {
+            var x: string
+            var y: string
+            for var i: usize = 0; i < ka.size(); ++i {
+                if ka[i].kind == kind {
+                    x.push_string(ka[i].key)
+                    x.push_string(";")
+                }
+
+                if kb[i].kind == kind {
+                    y.push_string(kb[i].key)
+                    y.push_string(";")
+                }
+            }
+
+            if x != y {
+                return false
+            }
         }
 
         return true
@@ -2720,125 +2811,341 @@ pub class RedeclMerge {
         return sub.substitute(t)
     }
 
-    /// Two declarations of one generic function, already found one entity
-    /// by _same_signature, that disagree about a parameter's bounds
-    /// (`<T impl Graph>` against `<T impl Tree>`). functions-declarations.mdx:
-    /// a definition and its forward declaration "must match exactly". The
-    /// inline bounds are in the requires clause by now (RequiresDesugar
-    /// hoisted them in E, clearing the lists), so each parameter's bounds are
-    /// that clause's `impl` / `derives` conjuncts on it, compared as a set of
-    /// (kind, canonical) with `cur`'s read over `prev`'s parameters. Any
-    /// other conjunct is an expression, not compared. Empty when they agree;
-    /// otherwise the first disagreeing parameter's name.
+    /// Two declarations of one function, already found one entity by
+    /// _same_signature, that disagree about their constraints.
+    /// functions-declarations.mdx: a definition and its forward declaration
+    /// "must match exactly". The conjuncts of the two requires clauses (the
+    /// inline bounds are in them by now, RequiresDesugar) are compared as
+    /// sets of keys, `cur`'s read over `prev`'s parameters. With `all` false
+    /// only the bounds of a generic pair are compared: what orders two
+    /// member overloads. Empty when they agree, else what disagrees.
     priv fn _bounds_differ(self,
                            prev: *Declarations::FunctionDecl,
-                           cur:  *Declarations::FunctionDecl) -> string {
+                           cur:  *Declarations::FunctionDecl,
+                           all:  bool = false) -> string {
         var n = prev->generic_params.size()
-        if n == 0 || n != cur->generic_params.size() {
+        if n != cur->generic_params.size() || (n == 0 && !all) {
             return ""
         }
 
         var sub = Substitution(self.sc)
         sub.keep_unbound = true // an enclosing type's param: _same_signature
-        if !sub.bind_redecl(prev, cur) {
+        if n > 0 && !sub.bind_redecl(prev, cur) {
             return ""
         }
 
-        var ca: [*ConstraintExpr]
-        var cb: [*ConstraintExpr]
-        constraint_conjuncts(prev->requires_clause, &ca)
-        constraint_conjuncts(cur->requires_clause, &cb)
-        for var i: usize = 0; i < n; ++i {
-            var ba: [ParamBound]
-            var bb: [ParamBound]
-            if !self._param_bounds(ca, prev->generic_params[i], &null, &ba) {
-                continue
+        var a: [ClauseKey]
+        var b: [ClauseKey]
+        self._clause_keys(prev, &null, &a)
+        self._clause_keys(cur, &sub, &b)
+
+        // a C++ decl's own clause is clang's, its not in this tree
+        var values = all && !self._cxx_owned(prev) && !self._cxx_owned(cur)
+        // bounds first cuz they name the param at fault
+        for var pass: u8 = 0; pass < 2; ++pass {
+            if pass == 1 && !values {
+                break
             }
 
-            if !self._param_bounds(cb, cur->generic_params[i], &sub, &bb) {
-                continue
+            var at = self._unmatched(a, b, pass == 0)
+            var p  = -1 as i32
+            if at >= 0 {
+                p = a[at as usize].param
+            } else {
+                at = self._unmatched(b, a, pass == 0)
+                if at < 0 {
+                    continue
+                }
+
+                p = b[at as usize].param
             }
 
-            if !self._bounds_within(ba, bb) || !self._bounds_within(bb, ba) {
-                return self.sc->ctx->get_spelling(cur->generic_params[i]->name)
+            if pass == 0 && p >= 0 {
+                var nm = self.sc->ctx->get_spelling(
+                    cur->generic_params[p as usize]->name,
+                )
+
+                return f"different bounds on generic parameter '{nm}'; " + "a declaration and its definition must name the same bounds"
             }
+
+            return "a different 'requires' clause; a declaration and its definition must state the same constraints"
         }
 
         return ""
     }
 
-    /// The bounds the conjuncts `cs` put on `gp`, into `out`: each
-    /// one's canonical (read through `sub` when given) and whether it is
-    /// a `derives` bound. False when one did not resolve: it was diagnosed,
-    /// and comparing around it would only add a second error.
-    priv fn _param_bounds(self,
-                          cs:         [const *ConstraintExpr;],
-                          gp:         *Declarations::GenericParamDecl?,
-                          sub:        *Substitution?,
-                          @inout out: [ParamBound]) -> bool {
-        if gp == &null {
-            return false
-        }
-
-        var gp_decl: *Decl = unwrap!(gp)
-        for var i: usize = 0; i < cs.size(); ++i {
-            var *c   = (cs)[i]
-            var *id? = dyn_cast<NamedIdentExpr>(c->lhs)
-            if id == &null || id->resolved_decl != gp_decl {
+    /// The first of `x`, among its bounds or its value predicates, that no
+    /// conjunct of `y` states, or -1. A conjunct whose key is not `known`
+    /// proves no difference, on either side.
+    priv fn _unmatched(self, const x: [ClauseKey], const y: [ClauseKey], bounds: bool) -> i32 {
+        for var i: usize = 0; i < x.size(); ++i {
+            if (x[i].kind < 2) != bounds || !x[i].known {
                 continue
             }
 
-            if is_null_addr(c->rhs) || c->rhs->canonical == &null {
-                return false
-            }
-
-            var *t? = c->rhs->canonical
-            if sub != &null {
-                t = sub->substitute(t)
-                if t == &null {
-                    return false
-                }
-            }
-
-            out.push(ParamBound(canon_unqual(t), c->is_derives()))
-        }
-
-        return true
-    }
-
-    /// Every bound of `x` is one of `y`.
-    priv fn _bounds_within(self, const x: [ParamBound], const y: [ParamBound]) -> bool {
-        for var i: usize = 0; i < x.size(); ++i {
             var hit = false
             for var j: usize = 0; j < y.size(); ++j {
-                if y[j].ty == x[i].ty && y[j].is_derives == x[i].is_derives {
+                if y[j].key == x[i].key || (!y[j].known && (y[j].kind < 2) == bounds) {
                     hit = true
                     break
                 }
             }
 
             if !hit {
-                return false
+                return i as i32
             }
         }
 
-        return true
+        return -1
     }
 
-    /// One entity, one set of bounds (see _bounds_differ).
+    /// The key of each conjunct of `f`'s requires clause, in clause order,
+    /// its types read through `sub` when given.
+    priv fn _clause_keys(self,
+                         f:          *Declarations::FunctionDecl,
+                         sub:        *Substitution?,
+                         @inout out: [ClauseKey]) {
+        var leaves: [*Expr]
+        self._flat_conjuncts(f->requires_clause, &leaves)
+        for var i: usize = 0; i < leaves.size(); ++i {
+            var k = ClauseKey()
+            var *c? = dyn_cast_if_present<ConstraintExpr>(
+                strip_parens(leaves[i]),
+            )
+
+            if c != &null {
+                k.kind = if (c->is_derives()) => (1 as u8) else => (0 as u8)
+                var *id? = dyn_cast<NamedIdentExpr>(c->lhs)
+                if id != &null {
+                    k.param = self._generic_index(f, id->resolved_decl)
+                }
+            }
+
+            k.key = self._expr_key(f, leaves[i], sub, &k.known)
+            out.push(k)
+        }
+    }
+
+    /// TypeUtil's conjuncts, through parentheses as well.
+    priv fn _flat_conjuncts(self, e: *Expr?, @inout out: [*Expr]) {
+        var leaves: [*Expr]
+        conjuncts(strip_parens(e), &leaves)
+        for var i: usize = 0; i < leaves.size(); ++i {
+            var *inner? = strip_parens(leaves[i])
+            var *leaf   = leaves[i]
+            if inner != leaf {
+                self._flat_conjuncts(inner, &out)
+            } else {
+                out.push(leaf)
+            }
+        }
+    }
+
+    priv fn _generic_index(self, f: *Declarations::FunctionDecl, d: *Decl?) -> i32 {
+        for var i: usize = 0; i < f->generic_params.size(); ++i {
+            var g: *Decl = f->generic_params[i]
+            if d == g {
+                return i as i32
+            }
+        }
+
+        return -1
+    }
+
+    /// `e`, part of `f`'s requires clause, spelled so that parentheses, a
+    /// type alias and the names of `f`'s parameters do not show. `known`
+    /// turns false where the key may miss that two spellings agree. A node
+    /// that is not read keys as itself, so it matches no other node.
+    priv fn _expr_key(self,
+                      f:            *Declarations::FunctionDecl,
+                      e0:           *Expr?,
+                      sub:          *Substitution?,
+                      @inout known: bool) -> string {
+        var *e? = strip_parens(e0)
+        if e == &null {
+            known = false
+            return "?"
+        }
+
+        var *c? = dyn_cast<ConstraintExpr>(e)
+        if c != &null {
+            var lhs   = self._expr_key(f, c->lhs, sub, &known)
+            var rhs   = self._type_key(c->rhs, sub, &known)
+            var bound = if (c->is_derives()) => ("derives") else => "impl"
+            return f"({lhs} {bound} {rhs})"
+        }
+
+        var *id? = dyn_cast<NamedIdentExpr>(e)
+        if id != &null {
+            var *d? = id->resolved_decl
+            var out = ""
+            var g   = self._generic_index(f, d)
+            if g >= 0 {
+                out = f"g{g}"
+            } else if isa_and_present<Declarations::ParamDecl>(d) {
+                for var i: usize = 0; i < f->params.size(); ++i {
+                    var p: *Decl = f->params[i]
+                    if d == p {
+                        out = f"p{i}"
+                    }
+                }
+            }
+
+            if out.is_empty() {
+                if d != &null {
+                    var *r? = NameLookup::representative(d)
+                    out = f"d{unwrap!(r) as usize}"
+                } else if id->candidate_cell != &null {
+                    out = f"s{unwrap!(id->candidate_cell) as usize}"
+                } else {
+                    known = false
+                    out   = "n" + id->ctx->get_spelling(id->name)
+                }
+            }
+
+            for var i: usize = 0; i < id->generic_args.size(); ++i {
+                var *a = id->generic_args.get(i)
+                out += "," + self._type_key(a->ty, sub, &known)
+            }
+
+            return out
+        }
+
+        var *bin? = dyn_cast<BinaryOperatorExpr>(e)
+        if bin != &null {
+            var tk = bin->op_token.kind
+            if tk == TokenKind::KwAnd {
+                tk = TokenKind::OpAmpAmp
+            } else if tk == TokenKind::KwOr {
+                tk = TokenKind::OpPipePipe
+            } else if tk == TokenKind::KwNotEq {
+                tk = TokenKind::OpExclaimEqual
+            }
+
+            var l = self._expr_key(f, bin->lhs, sub, &known)
+            var r = self._expr_key(f, bin->rhs, sub, &known)
+            return f"({l} {tk as u32} {r})"
+        }
+
+        var *un? = dyn_cast<UnaryOperatorExpr>(e)
+        if un != &null {
+            var tk = un->op_token.kind
+            if tk == TokenKind::KwNot {
+                tk = TokenKind::OpExclaim
+            }
+
+            var x = self._expr_key(f, un->operand, sub, &known)
+            return f"({tk as u32} {x})"
+        }
+
+        var *num? = dyn_cast<IntegerLiteralExpr>(e)
+        if num != &null && !num->is_big() {
+            return f"i{num->get_value_hi()}:{num->get_value_lo()}"
+        }
+
+        var *flag? = dyn_cast<BooleanLiteralExpr>(e)
+        if flag != &null {
+            return if (flag->value) => ("true") else => "false"
+        }
+
+        var *size? = dyn_cast<SizeOfExpr>(e)
+        if size != &null {
+            return "sizeof " + self._type_key(size->type_arg, sub, &known)
+        }
+
+        var *align? = dyn_cast<AlignOfExpr>(e)
+        if align != &null {
+            return "alignof " + self._type_key(align->type_arg, sub, &known)
+        }
+
+        var *type_of? = dyn_cast<TypeOfExpr>(e)
+        if type_of != &null {
+            return "typeof " + self._expr_key(f, type_of->operand, sub, &known)
+        }
+
+        var *call? = dyn_cast<CallExpr>(e)
+        if call != &null {
+            var out = self._expr_key(f, call->callee, sub, &known) + "("
+            for var i: usize = 0; i < call->args.size(); ++i {
+                out += self._expr_key(f, call->args[i], sub, &known) + ","
+            }
+
+            return out + ")"
+        }
+
+        var *ch? = dyn_cast<ChainExpr>(e)
+        if ch != &null {
+            var out    = "::"
+            var head   = false
+            var *base? = ch->base
+            if base != &null {
+                out = self._expr_key(f, base, sub, &known)
+                var *h? = dyn_cast<NamedIdentExpr>(base)
+                head = h != &null
+                    && (self._generic_index(f, h->resolved_decl) >= 0
+                        || isa_and_present<Declarations::ParamDecl>(
+                            h->resolved_decl,
+                        ))
+            }
+
+            for var i: usize = 0; i < ch->steps.size(); ++i {
+                var *st    = ch->steps.get(i)
+                var *name? = st->name
+                if name == &null || st->has_arg_list() {
+                    known = false
+                    out += f".{st as usize}"
+                    continue
+                }
+
+                // `::` path not off a param might be the qualified name of
+                // what another decl names plainly
+                if st->access_kind == ChainExpr::AccessKind::ColonColon && !head {
+                    known = false
+                }
+
+                out += f".{st->access_kind as u8}{name->ctx->get_spelling(name->name)}"
+            }
+
+            return out
+        }
+
+        known = false
+        return f"x{e as usize}"
+    }
+
+    /// The key of `written`'s canonical type, read through `sub` when given.
+    priv fn _type_key(self, written: *Type, sub: *Substitution?, @inout known: bool) -> string {
+        var t: *Type? = null
+        if !is_null_addr(written) {
+            t = written->canonical
+        }
+
+        if t != &null && sub != &null && t->is_dependent() {
+            t = sub->substitute(t)
+        }
+
+        if t == &null {
+            known = false
+            return f"?{written as usize}"
+        }
+
+        return f"y{t as usize}"
+    }
+
+    /// One entity, one set of constraints (see _bounds_differ).
     priv fn _check_bounds_agree(self,
                                 const name: string,
                                 prev:       *Declarations::FunctionDecl,
                                 cur:        *Declarations::FunctionDecl) {
-        var p = self._bounds_differ(prev, cur)
-        if p.is_empty() {
+        var what = self._bounds_differ(prev, cur, true)
+        if what.is_empty() {
             return
         }
 
         self.sc->diag->report(
             DiagID::R061E,
             cur->range.start,
-            f"'{name}' redeclared with different bounds on generic parameter '{p}'; " + "a declaration and its definition must name the same bounds",
+            f"'{name}' redeclared with {what}",
         ).first(cur->range)->note(
             DiagCode(DiagID::R061N),
             prev->range.start,
@@ -3214,14 +3521,7 @@ pub class RedeclMerge {
                                  const name: string,
                                  prev:       *Declarations::FunctionDecl,
                                  cur:        *Declarations::FunctionDecl) {
-        // An expr-bodied function's return type is INFERRED and does not
-        // exist until TypeInference, which runs after R. Its null means
-        // "not yet knowable", not "void", so there is nothing to compare.
-        if prev->body_kind == Declarations::FnBodyKind::Expr {
-            return
-        }
-
-        if cur->body_kind == Declarations::FnBodyKind::Expr {
+        if self._return_unwritten(prev) || self._return_unwritten(cur) {
             return
         }
 
@@ -3310,6 +3610,13 @@ pub class RedeclMerge {
     priv static fn _is_cxx_ref(c: *Type) -> bool {
         var *u? = canon_unqual(c)
         return u != &null && (isa<CXXLValueRefType>(u) || isa<CXXRValueRefType>(u))
+    }
+
+    /// `f` is `= expr` with no written return type: it is inferred by
+    /// TypeInference, which runs after R, so its null is "not yet knowable"
+    /// and not "void", and there is nothing to compare.
+    priv fn _return_unwritten(self, f: *Declarations::FunctionDecl) -> bool {
+        return f->body_kind == Declarations::FnBodyKind::Expr && f->return_type == &null
     }
 
     priv fn _return_canonical(self, f: *Declarations::FunctionDecl) -> *Type? {
@@ -3684,6 +3991,12 @@ pub class RedeclMerge {
             self.sc->note_macro_origin(&b, cur)
             b.emit()
             cur->poison()
+            if cur->generic_params.size() > 0 {
+                // contained: no lookup and no 'where' group takes a poisoned
+                // overload, so the file's other groups are still judged
+                self.sc->contained_errors += 1
+            }
+
             return
         }
 

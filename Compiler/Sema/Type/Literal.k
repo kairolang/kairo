@@ -32,6 +32,7 @@ ffi "c++" import "Native/Types.hh"
 ffi "c++" import "vector"
 
 import AST::Context::DeclContext::DeclContext
+import AST::Context::InstantiationRegistry::ConformanceRow
 import AST::Context::InstantiationRegistry::InstanceEntry
 import AST::Context::InstantiationRegistry::ValueOracle
 import AST::Context::SymbolTable::DeclName
@@ -42,7 +43,6 @@ import AST::Kind::ExprKind::to_string
 import AST::LangItems::{
     FMT_ALT,
     FMT_DEBUG,
-    FMT_SHIFT_FLAGS,
     FMT_SIGN_PLUS,
     FMT_UPPER,
     FMT_ZERO,
@@ -114,6 +114,7 @@ import Sema::Check::ClassLifecycle::{
     lifecycle_of,
     moves_on_pass,
 }
+import Sema::Check::Conformance::ConformanceChecking
 import Sema::Check::ConstEval::ConstEval
 import Sema::Foreign::MacroConst::Report::report_foreign_use
 import Sema::Lower::LowerSynth::LowerSynth
@@ -151,7 +152,10 @@ import Sema::Type::OverloadResolution::{
 }
 import Sema::Type::Stmt::TyperFrame
 import Sema::Type::TargetFeatures::has_float_format
-import Sema::Type::TypeUtil::bind_temp_edit
+import Sema::Type::TypeUtil::{
+    bind_temp_edit,
+    written_range,
+}
 import Support::NullAddr::unset_ptr
 import Support::UTF8View::UTF8View
 import Token::Token::Token
@@ -323,6 +327,7 @@ pub class <T: type> LiteralTyping {
             sh.lit_name = el.lit_name.copy()
             sh.lit_text = el.lit_text.copy()
             sh.ty       = el.ty
+            sh.expr     = el.expr
             sh.kids_lo  = el.elems_lo
             sh.kids_n   = el.elems_n
             kids.push(sh)
@@ -343,10 +348,14 @@ pub class <T: type> LiteralTyping {
     /// `2..`, `..=4`, `..`) in ARGUMENT position is ranked by shape and typed
     /// after selection, as one integer literal is (§5): it takes the element
     /// type of the range its parameter asks for, where typed on its own it
-    /// is a `Range<i32>` that no `Range<usize>` accepts. A range with a
-    /// typed bound has that bound's type and is no shape. `lit_bits` holds
+    /// is a `Range<i32>` that no `Range<usize>` accepts. A closed range with a
+    /// typed bound has that bound's type and is no shape; an open one
+    /// (`..n`, `n..`) has no type of its own and is one. A bound only the
+    /// instance can type (`self.dyn()->n()` in a `: type` body) has none, so
+    /// it leaves the range a shape and fits any element type. `lit_bits` holds
     /// which bounds are written (RANGE_HAS_BEGIN, RANGE_HAS_END) and the
-    /// element range their shapes, in that order.
+    /// element range the bounds' shapes, in that order: fewer shapes
+    /// than written bounds means an instance-typed one.
     fn range_literal_shape(self, e_in: *Expr, a: *ArgInfo) -> bool {
         var e = self.dyn()->tu.strip_parens(e_in)
         if e == &null || !isa_and_present<RangeExpr>(e) {
@@ -370,8 +379,26 @@ pub class <T: type> LiteralTyping {
 
             var *end = unwrap!(ends[i])
             var el   = ArgInfo()
+            form |= if (i == 0) => (RANGE_HAS_BEGIN) else => RANGE_HAS_END
             if !self.literal_shape(end, &el) && !self.literal_expr_shape(end, &el) {
-                return false
+                // Typed with no hint, as type_range types the first bound it
+                // meets. A bound with a type ends the walk here, so a later
+                // one is still typed with this one's as its hint.
+                var *bound? = self.dyn()->operand_type(end, &null)
+                if ExprFacts::expr_instance_typed(end) {
+                    continue
+                }
+
+                // An open range has no type but the one its parameter asks
+                // for, so it stays a shape over its bound's type.
+                if bound == &null || (n->begin != &null && n->end != &null) {
+                    return false
+                }
+
+                var typed = ListShape()
+                typed.ty = bound
+                kids.push(typed)
+                continue
             }
 
             if el.lit != LitKind::Int {
@@ -386,7 +413,6 @@ pub class <T: type> LiteralTyping {
             sh.lit_bits = el.lit_bits
             sh.lit_neg  = el.lit_neg
             kids.push(sh)
-            form |= if (i == 0) => (RANGE_HAS_BEGIN) else => RANGE_HAS_END
         }
 
         a->lit      = LitKind::Range
@@ -1770,9 +1796,7 @@ pub class <T: type> LiteralTyping {
             h.doc      = hs.doc
             h.deferred = false
 
-            var repr: *Decl? = null
-            var conv: *Decl? = null
-            if !self._classify_hole(e, unwrap!(t), &h, &repr, &conv) {
+            if !self._classify_hole(e, unwrap!(t), &h) {
                 ok = false
                 continue
             }
@@ -1785,37 +1809,61 @@ pub class <T: type> LiteralTyping {
                 continue
             }
 
-            if !self._parse_spec(n, hs.spec, h.kind, unwrap!(t), &h.spec) {
+            // A plain enum prints as text, unless its spec names a part only
+            // a number has: `{c:x}` is its value in hex.
+            var rule         = self._fmt_rule()
+            var v:    *Type? = self.dyn()->tu.as_value(unwrap!(t))
+            var names        = rule.prints_name(unwrap!(v))
+            if !self._parse_spec(n, hs.spec, h.kind, unwrap!(t), &h.spec, names) {
                 ok = false
                 continue
             }
 
-            // A record: user repr, then user `op as`, then the address form.
-            if h.kind == FormatKind::None {
-                var debug = (fmt_spec_flags(h.spec) & FMT_DEBUG) != 0
-                h.conv = FormatRule::ranked(repr, conv, debug)
-                if h.conv != &null {
-                    h.kind = FormatKind::String
-                    var rule = self._fmt_rule()
-                    if !rule.conv_takes(e->range, unwrap!(t), unwrap!(h.conv)) {
-                        ok = false
-                        continue
-                    }
+            var flags  = fmt_spec_flags(h.spec)
+            var number = (FMT_SIGN_PLUS as u64) | (FMT_ALT as u64) | (FMT_ZERO as u64)
+            var named = names && fmt_spec_base(h.spec) == 0 && (flags & number) == 0
+
+            // A record or an enum: its `Repr`, then its `ToString`, then a
+            // container's elements, its variant's name, its fields or its address.
+            if h.kind == FormatKind::None || named {
+                var debug                  = (flags & (FMT_DEBUG as u64)) != 0
+                var miss: *ConformanceRow? = null
+                h.conv = rule.conversion(unwrap!(v), debug, &miss)
+                var elements = h.conv == &null
+                    && miss == &null
+                    && rule.prints_elements(unwrap!(v), &miss)
+                var fields = h.conv == &null
+                    && miss == &null
+                    && !elements
+                    && rule.prints_fields(unwrap!(v), &miss)
+                if miss != &null {
+                    ConformanceChecking(self.dyn()->sc).report_miss(e->range, unwrap!(miss))
+                    ok = false
+                    continue
                 }
 
-                // A struct prints its fields, a text padded as one as an
-                // address is; C++ picks each field's put, as for a hole whose
-                // type only an instance knows (LowerTargets::fmt_dyn).
-                var v: *Type? = self.dyn()->tu.as_value(unwrap!(t))
-                if h.conv == &null && v != &null && self._fmt_rule().prints_fields(unwrap!(v)) {
-                    if !self._address_spec_ok(n, hs.spec, unwrap!(t), h.spec, "the text of a struct's fields") {
+                if h.conv != &null {
+                    self.dyn()->flow.implied_call(h.conv, e, e->range)
+                    h.kind    = FormatKind::String
+                    h.cast_to = &null
+                }
+
+                // A container prints its elements and a struct its fields, a
+                // text padded as one as an address is; C++ picks each part's
+                // put, as for a hole whose type only an instance knows
+                // (LowerTargets::fmt_dyn). An enum's name is C++'s to pick
+                // too, so every place that prints one calls the same
+                // function. A plain enum keeps its number's kind: its value
+                // is copied at the hole's turn.
+                if elements || fields || named && h.conv == &null {
+                    var what = if (elements) => ("the text of a container's elements")
+                               else => (if (fields) => ("the text of a struct's fields")
+                                        else => "an address")
+                    if h.kind == FormatKind::None && !self._address_spec_ok(n, hs.spec, unwrap!(t), h.spec, what) {
                         ok = false
                         continue
                     }
 
-                    // `?` asked for the repr form, which the fields are:
-                    // its flag would make the padded text a quoted string
-                    h.spec     = h.spec & ~((FMT_DEBUG as u64) << FMT_SHIFT_FLAGS)
                     h.deferred = true
                     h.dep      = &null
                     out.push(h)
@@ -1930,27 +1978,18 @@ pub class <T: type> LiteralTyping {
         h.deferred = true
         h.dep      = t
         out.push(h)
+        self.dyn()->flow.formatted_later(e)
         return true
     }
 
     /// The concrete hole's rule (FormatRule) over this typer's lookups.
     priv fn _fmt_rule(self) -> FormatRule {
-        return FormatRule(
-            self.dyn()->sc,
-            &self.dyn()->tu,
-            &self.dyn()->ml,
-            &self.dyn()->ovl,
-        )
+        return FormatRule(self.dyn()->sc, &self.dyn()->tu)
     }
 
     /// FormatRule::classify for the hole `e` of type `t`, its refusal
     /// reported at `e`.
-    priv fn _classify_hole(self,
-                           e:    *Expr,
-                           t:    *Type,
-                           h:    *FormatHole,
-                           repr: *(*Decl?),
-                           conv: *(*Decl?)) -> bool {
+    priv fn _classify_hole(self, e: *Expr, t: *Type, h: *FormatHole) -> bool {
         var v: *Type? = self.dyn()->tu.as_value(t)
         if v == &null {
             return false
@@ -1958,7 +1997,7 @@ pub class <T: type> LiteralTyping {
 
         var why  = ""
         var rule = self._fmt_rule()
-        if !rule.classify(unwrap!(v), h, repr, conv, &why) {
+        if !rule.classify(unwrap!(v), h, &why) {
             if why != "" {
                 self.dyn()->fail(e, DiagID::SC081E, why)
             }
@@ -2023,7 +2062,8 @@ pub class <T: type> LiteralTyping {
                         at:   SourceRange,
                         kind: FormatKind,
                         t:    *Type,
-                        out:  *u64) -> bool {
+                        out:  *u64,
+                        name: bool = false) -> bool {
         *out = 0
         if !at.is_valid() {
             return true
@@ -2207,7 +2247,11 @@ pub class <T: type> LiteralTyping {
 
         // Per kind.
         if is_int {
-            if prec1 != 0 {
+            // a plain enum's `name` is text, which a precision cuts
+            var text = name
+                && base == 0
+                && (flags & ((FMT_SIGN_PLUS as u64) | (FMT_ALT as u64) | (FMT_ZERO as u64))) == 0
+            if prec1 != 0 && !text {
                 return self._spec_error(
                     n,
                     at,
@@ -2248,17 +2292,6 @@ pub class <T: type> LiteralTyping {
                     spelled,
                     t,
                     "an integer base applies to integers",
-                )
-            }
-
-            // these two write their own text, which has no fixed notation
-            if type_ch == ('f' as u8) && (kind == FormatKind::F256 || kind == FormatKind::F512) {
-                return self._spec_error(
-                    n,
-                    at,
-                    spelled,
-                    t,
-                    "'f' does not apply to 'f256' or 'f512', which have no fixed notation; 'e' writes an exponent",
                 )
             }
 
@@ -2512,8 +2545,9 @@ pub class <T: type> LiteralTyping {
             return
         }
 
+        var at: SourceRange = written_range(self.dyn()->sc, e)
         b->insert(stmt_at, text, "bind the temporary to a 'var' first")
-        b->fix(e->range, name, f"convert '{name}'")
+        b->fix(at, name, f"convert '{name}'")
     }
 
     /// `v` initializes or (`assign`) is assigned to an array of type `t`,

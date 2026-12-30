@@ -54,7 +54,7 @@ set "x\" <# " "$@"
 # SDK or a failure prints the command to run later. Every other target's sysroot is built on
 # demand by ksys, the first time --target names it, and cached.
 
-BUILD_CMD='python3 build.py --release kairo kcc kld kfmt kals'
+BUILD_CMD='python3 build.py --release'
 
 say() { printf 'kairo-install: %s\n' "$*"; }
 die() { printf 'kairo-install: error: %s\n' "$*" >&2; exit 1; }
@@ -666,7 +666,7 @@ function Install-Kairo {
     $archiveSha = if ($KairoSha256Arg) { $KairoSha256Arg } else { $env:KAIRO_SHA256 }
     if ($archiveSha -and -not $archiveSrc) { throw '-Sha256 only applies with -Archive' }
     $ver = $env:KAIRO_VERSION   # empty: the latest release, its version read from SHA256SUMS below
-    $buildCmd = 'python3 build.py --release kairo kcc kld kfmt kals'
+    $buildCmd = 'python3 build.py --release'
     # $IsWindows only exists in pwsh 6+; Windows PowerShell 5.1 is Windows by definition.
     $onWindows = ($PSVersionTable.PSVersion.Major -lt 6) -or [bool]$IsWindows
     $testWin = ($env:KAIRO_TEST_FORCE_WINDOWS -eq '1')   # test hook, deliberately undocumented

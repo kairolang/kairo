@@ -30,7 +30,7 @@ static words:  [u64; 256]
 
 fn say(const s: string) {
     var line = s.copy()
-    line.push_str("\n")
+    line.push_string("\n")
     try {
         handle::write(handle::stdout(), OsStr::of(line).bytes())
     } catch {
@@ -137,7 +137,7 @@ ffi "c" fn efi_main(image: EFI_HANDLE, st: unsafe *EFI_SYSTEM_TABLE) -> EFI_STAT
 // CHECK-NEXT: rand threads done
 
 // --- lit wiring -----------------------------------------------------------
-// REQUIRES: shell
+// REQUIRES: shell, sysroot-x86_64-uefi
 // RUN: rm -rf %t.sys %t.efi %t.files && mkdir -p %t.files
 // RUN: python3 %S/../../../Scripts/sys_gen.py gen --out %t.sys
 // RUN: %kairo --sys-dir %t.sys %s --target=x86_64-unknown-uefi --mfeatures=+rdrnd -o %t.efi

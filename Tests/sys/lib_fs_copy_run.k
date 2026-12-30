@@ -27,7 +27,7 @@ fn fill(name: OsStr, n: usize) panic(FsError!) {
 fn same(name: OsStr, n: usize) panic(FsError!) -> bool {
     var h = fs::open(name, fs::OpenOptions { read: true })
     if fs::handle_metadata(h.raw()).size != n as u64 { return false }
-    var buf = [u8]::with_len(n + 1)
+    var buf = [u8]::with_size(n + 1)
     var got: usize = 0
     loop {
         var part: [u8;] = buf[got..(n + 1)]

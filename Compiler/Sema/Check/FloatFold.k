@@ -102,12 +102,22 @@ pub fn float_at(k: BuiltinKind, const text: string) -> string {
 }
 
 /// `a tok b` at float `k`, or `-a` for a `-` with `b` "". "" when `tok` is
-/// no arithmetic operator of a float.
-pub fn fold_float(k: BuiltinKind, tok: TokenKind, const a: string, const b: string) -> string {
+/// no arithmetic operator of a float, and with `exact` when `a`, `b` or the
+/// result has to be rounded to `k`.
+pub fn fold_float(k:       BuiltinKind,
+                  tok:     TokenKind,
+                  const a: string,
+                  const b: string,
+                  exact:   bool = false) -> string {
     var ok = false
     var x  = float_zero(k, &ok)
     var y  = float_zero(k, &ok)
-    if !ok || read_float_text(&x, kairo::sref(a)) < 0 {
+    if !ok {
+        return ""
+    }
+
+    var st = read_float_text(&x, kairo::sref(a))
+    if st < 0 || exact && st != 0 {
         return ""
     }
 
@@ -120,23 +130,25 @@ pub fn fold_float(k: BuiltinKind, tok: TokenKind, const a: string, const b: stri
         return float_text(&x)
     }
 
-    if read_float_text(&y, kairo::sref(b)) < 0 {
+    st = read_float_text(&y, kairo::sref(b))
+    if st < 0 || exact && st != 0 {
         return ""
     }
 
+    var done = llvm::APFloat::opOK
     if tok == TokenKind::OpPlus {
-        x.add(y, llvm::RoundingMode::NearestTiesToEven)
+        done = x.add(y, llvm::RoundingMode::NearestTiesToEven)
     } else if tok == TokenKind::OpMinus {
-        x.subtract(y, llvm::RoundingMode::NearestTiesToEven)
+        done = x.subtract(y, llvm::RoundingMode::NearestTiesToEven)
     } else if tok == TokenKind::OpStar {
-        x.multiply(y, llvm::RoundingMode::NearestTiesToEven)
+        done = x.multiply(y, llvm::RoundingMode::NearestTiesToEven)
     } else if tok == TokenKind::OpSlash {
-        x.divide(y, llvm::RoundingMode::NearestTiesToEven)
+        done = x.divide(y, llvm::RoundingMode::NearestTiesToEven)
     } else {
         return ""
     }
 
-    return float_text(&x)
+    return if (exact && done != llvm::APFloat::opOK) => ("") else => float_text(&x)
 }
 
 /// `text` of float `k` as a diagnostic shows it: the shortest decimal that
@@ -158,7 +170,7 @@ pub fn float_shown(k: BuiltinKind, const text: string) -> string {
 
     // `3.0`, not `3`, which is an integer
     if !("." in s) && !("E" in s) {
-        s.push_str(".0")
+        s.push_string(".0")
     }
 
     return s

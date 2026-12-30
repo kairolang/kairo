@@ -1,25 +1,15 @@
 # Imports
 
-Document identifier: KS-SYN-0003
-
-Issue: 1.0-w01
-
-Date: 2026-12-23
-
-Quality state: draft
-
-Visibility: public
-
-Applicability: kairo 0.3.5 to 0.3.5, all targets
-
-Supersedes: none
-
-Author: D. Kartik,
-
-Kind: language
-
-Page code: IMPORT
-
+Document identifier: KS-SYN-0003  
+Issue: 1.0-w01  
+Date: 2026-12-23  
+Quality state: draft  
+Visibility: public  
+Applicability: kairo 0.3.5 to 0.3.5, all targets  
+Supersedes: none  
+Author: D. Kartik,  
+Kind: language  
+Page code: IMPORT  
 Status: partly implemented (kairo 0.3.5).
 
 ## 2 Scope
@@ -166,7 +156,7 @@ IMPORT-30 An answer from a root always has precedence.
 
 A plain import of a library is therefore never affected by a file of the same name beside the importer.
 
-#### 3.3.5 Files and `module.k`
+#### 3.3.5 Files and module.k
 
 IMPORT-31 In its one place, a path segment `foo` is `foo.k` or `foo/module.k`.
 
@@ -387,9 +377,9 @@ IMPORT-76 Lookup consults that overlay before the enclosing scopes and before th
 
 IMPORT-77 The innermost such import answers first.
 
-IMPORT-78 Such an import re-exports nothing.
+IMPORT-78 Such an import re-exports nothing. A `pub` or `prot` before it is `R080E`, with a fix-it that removes it, and the import still binds in its block.
 
-#### 3.4.7 Imports in an untaken `eval if` branch
+#### 3.4.7 Imports in an untaken eval if branch
 
 This clause applies to an `eval if` branch that the preprocessor decides false. The condition is then a literal, or a `defined!` that the target answers in a file with no `ffi` import.
 
@@ -609,14 +599,27 @@ EXAMPLE: A `vec/dot.k` that says `module math::vec` is `math::vec`.
 
 IMPORT-138 More than one file can pin one path. Such files are one module, and `import math::vec` loads all of them.
 
-IMPORT-139 The compiler looks for these files in each of these places:
+IMPORT-139 The compiler looks for these files at every depth of each of these places:
 
-a. Each search directory and its immediate subdirectories.
+a. A search directory.
 
-b. A library, at every depth.
+b. A library.
 
+
+IMPORT-167 The search of such a place passes over each of these inside it:
+
+a. A link to a directory.
+
+b. A directory that holds a `.git`.
+
+
+IMPORT-168 The search passes over each name that starts with a dot.
 
 IMPORT-140 A file has one module path, so a pinned file is imported by the path that it pins and not by its place.
+
+IMPORT-169 A path that leads to a pinned file only by its place is `R001E`.
+
+EXAMPLE: When `vec/dot.k` pins `math::vec`, `import vec::dot` is `R001E`, and the message names `math::vec`.
 
 IMPORT-141 Each of these is `R018E`:
 
@@ -627,7 +630,9 @@ b. Two files that pin one path have the same file name.
 
 RATIONALE: Two such files of one name write one C++ header.
 
-IMPORT-142 One path that is pinned in two search directories is `R017E`.
+IMPORT-142 One path that is pinned in two search directories, neither of which holds the other, is `R017E`.
+
+IMPORT-170 Search directories of which one holds the other have one answer for a pinned path, that of the outermost.
 
 IMPORT-143 Functions of one name in two files of a module are overloads when their parameters differ.
 
@@ -700,7 +705,7 @@ EXAMPLE: The file `./builtin.k` would otherwise claim the path of the builtin li
 
 IMPORT-159 Such a translation unit is named by its file stem.
 
-#### 3.7.8 `main`
+#### 3.7.8 Function main
 
 IMPORT-160 A `main` declared at the top level of a file is an ordinary function of its module: `foo::main` for a file in module `foo`.
 

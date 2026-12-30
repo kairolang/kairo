@@ -263,12 +263,14 @@ pub fn open(family: Family, kind: Kind) panic(NetError!) -> Socket
 
 /// Gives `s` the local address `addr`.
 //@ posix, windows, wasip2: bind(s, addr.os_ptr(), addr.os_size())
+//@ posix: on EBADF => check cold::deny_search(s.value as i32)
 //@ uefi: hand
 pub fn bind(s: RawHandle, const addr: OsAddr) panic(NetError!)
 
 /// Makes `s` accept connections, with room for `backlog` that are not
 /// accepted yet (the OS may cap it).
 //@ posix, windows, wasip2: listen(s, backlog)
+//@ posix: on EBADF => check cold::deny_search(s.value as i32)
 //@ uefi: hand
 pub fn listen(s: RawHandle, backlog: i32) panic(NetError!)
 
@@ -289,12 +291,14 @@ pub fn connect(s: RawHandle, const addr: OsAddr) panic(NetError!)
 //@ wasip2:  accept4(s, peer.os_space(), peer.os_len(), 0)
 //@ darwin, windows: hand
 //@ linux, freebsd, netbsd, wasip2: on EAGAIN | EWOULDBLOCK => ran_out_accept(s, code)
+//@ posix: on EBADF => check cold::deny_search(s.value as i32)
 //@ uefi: hand
 pub fn accept(s: RawHandle, @inout peer: OsAddr) panic(NetError!) -> Socket
 
 /// Ends one direction of `s`, or both. The other end reads 0 after a
 /// `Shutdown::Write`.
 //@ posix, windows, wasip2: shutdown(s, shutdown_code(how))
+//@ posix: on EBADF => check cold::deny_search(s.value as i32)
 //@ uefi: hand
 pub fn shutdown(s: RawHandle, how: Shutdown) panic(NetError!)
 
@@ -304,6 +308,7 @@ pub fn shutdown(s: RawHandle, how: Shutdown) panic(NetError!)
 //@ windows: send(s, bytes, 0)
 //@ wasip2:  hand
 //@ posix:   on EAGAIN | EWOULDBLOCK => ran_out(s, code)
+//@ posix: on EBADF => check cold::deny_search(s.value as i32)
 //@ uefi: hand
 pub inline fn send(s: RawHandle, bytes: [const u8;]) panic(NetError!) -> usize
 
@@ -312,6 +317,7 @@ pub inline fn send(s: RawHandle, bytes: [const u8;]) panic(NetError!) -> usize
 //@ posix:   recvfrom(s, buf, 0, null, null)
 //@ windows, wasip2: hand
 //@ posix:   on EAGAIN | EWOULDBLOCK => ran_out(s, code)
+//@ posix: on EBADF => check cold::deny_search(s.value as i32)
 //@ uefi: hand
 pub inline fn recv(s: RawHandle, @inout buf: [u8;]) panic(NetError!) -> usize
 
@@ -320,6 +326,7 @@ pub inline fn recv(s: RawHandle, @inout buf: [u8;]) panic(NetError!) -> usize
 //@ windows: sendto(s, bytes, 0, to.os_ptr(), to.os_size())
 //@ wasip2:  hand
 //@ posix:   on EAGAIN | EWOULDBLOCK => ran_out(s, code)
+//@ posix: on EBADF => check cold::deny_search(s.value as i32)
 //@ uefi: hand
 pub inline fn send_to(s: RawHandle, bytes: [const u8;], const to: OsAddr) panic(NetError!) -> usize
 
@@ -328,16 +335,19 @@ pub inline fn send_to(s: RawHandle, bytes: [const u8;], const to: OsAddr) panic(
 //@ posix:   recvfrom(s, buf, 0, from.os_space(), from.os_len())
 //@ windows, wasip2: hand
 //@ posix:   on EAGAIN | EWOULDBLOCK => ran_out(s, code)
+//@ posix: on EBADF => check cold::deny_search(s.value as i32)
 //@ uefi: hand
 pub inline fn recv_from(s: RawHandle, @inout buf: [u8;], @inout from: OsAddr) panic(NetError!) -> usize
 
 /// The address `s` is bound to.
 //@ posix, windows, wasip2: getsockname(s, addr.os_space(), addr.os_len())
+//@ posix: on EBADF => check cold::deny_search(s.value as i32)
 //@ uefi: hand
 pub fn local_addr(s: RawHandle, @inout addr: OsAddr) panic(NetError!)
 
 /// The address of the other end of the connected socket `s`.
 //@ posix, windows, wasip2: getpeername(s, addr.os_space(), addr.os_len())
+//@ posix: on EBADF => check cold::deny_search(s.value as i32)
 //@ uefi: hand
 pub fn peer_addr(s: RawHandle, @inout addr: OsAddr) panic(NetError!)
 
@@ -1322,6 +1332,7 @@ eval if defined!(__linux__) {
     priv fn set_raw(s: RawHandle, level: i32, name: i32, at: unsafe *const void, size: u32) unsafe panic(NetError!) {
         const r = linux_sys::setsockopt(s.value as i32, level, name, at, size)
         if (r as usize) >= cold::ERR_MIN {
+            cold::deny_search_if((-r) as i32, s.value as i32)
             cold::net_neg_trap(r)
         }
     }
@@ -1337,6 +1348,7 @@ eval if defined!(__linux__) {
         )
 
         if (r as usize) >= cold::ERR_MIN {
+            cold::deny_search_if((-r) as i32, s.value as i32)
             cold::net_neg_trap(r)
         }
     }
@@ -1455,6 +1467,7 @@ eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || d
                 )
 
                 if (r as usize) >= cold::ERR_MIN {
+                    cold::deny_search_if((-r) as i32, s.value as i32)
                     cold::net_neg_trap(r)
                 }
             }
@@ -1643,6 +1656,11 @@ eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || d
 
         if code == posix_errno::EINPROGRESS {
             ran_out(s, code)
+        }
+
+        // only Linux's search handle answers a socket call with EBADF
+        eval if defined!(__linux__) {
+            cold::deny_search_if(code, s.value as i32)
         }
 
         cold::trap_misuse(code)

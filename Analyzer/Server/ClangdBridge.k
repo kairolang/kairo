@@ -54,7 +54,10 @@ import Server::TextUtil::*
 import Server::Tokens::*
 import Server::Workers::*
 import Support::Ascii::utf8_next
-import Support::FileIO::AtomicFile::publish_bytes
+import Support::FileIO::AtomicFile::{
+    now_ns,
+    publish_bytes,
+}
 import Support::FileIO::Path::Path
 import TextScan::{
     InterfacePlan,
@@ -67,6 +70,7 @@ import Tuning::*
 import WorkerArgs::*
 import Workspace::CompileCommandsLoader::{
     Project,
+    compile_db_name,
     project_file_name,
 }
 import std::io
@@ -86,6 +90,15 @@ fn split_lines_(const text: string) -> [string] {
     }
 
     return out
+}
+
+/// Whether a walk of the project root passes `name` by: a build tree, a
+/// dot-directory.
+fn not_walked_(const name: string) -> bool {
+    return name.is_empty()
+        || (name.data()[0] == ('.' as u8))
+        || (name == "build")
+        || (name == "node_modules")
 }
 
 /// `rel` as a clangd PathMatch regex that matches only itself.
@@ -182,18 +195,21 @@ extend Server {
         return text
     }
 
+    /// Where the project's compile_commands.json is looked for, first wins.
+    fn compile_dbs_(const self) -> [string] {
+        var r             = self.bridge_root_()
+        var out: [string]
+        out.push(Path::join_str(r, compile_db_name()))
+        out.push(Path::join_str(Path::join_str(r, "build"), compile_db_name()))
+        return out
+    }
+
     /// The C and C++ sources of the project: the `file`s of its
     /// compile_commands.json (the root's, or build/'s), else every C/C++
     /// file under the root (build trees and dot-directories skipped).
     fn bridge_sources_(self) -> [string] {
-        var out:   [string]
-        var r               = self.bridge_root_()
-        var cands: [string]
-        cands.push(Path::join_str(r, "compile_commands.json"))
-        cands.push(
-            Path::join_str(Path::join_str(r, "build"), "compile_commands.json"),
-        )
-
+        var out:  [string]
+        var cands          = self.compile_dbs_()
         for var c: usize = 0; c < cands.size(); ++c {
             var text: string = ""
             var doc          = JsonDoc()
@@ -225,7 +241,7 @@ extend Server {
         // directory's files before its subdirectories, so the files nearest
         // the root are the ones the bound keeps.
         var walked: [string]
-        self.walk_sources_(r, 0, &walked)
+        self.walk_sources_(self.bridge_root_(), 0, &walked)
         for var w: usize = 0; w < walked.size(); ++w {
             out.push(walked[w].copy())
         }
@@ -239,6 +255,54 @@ extend Server {
         return out
     }
 
+    /// Is `path` under the project root, and in no directory a walk of it
+    /// skips?
+    fn in_walk_(const self, const path: string) -> bool {
+        var r = self.bridge_root_() + "/"
+        if !path.starts_with(r) {
+            return false
+        }
+
+        for part in path[r.size()..].split("/") {
+            if not_walked_(part) {
+                return false
+            }
+        }
+
+        return true
+    }
+
+    /// The C or C++ source `path` changed: the includes are found again, its
+    /// own first.
+    fn bridge_told_(self, const path: string) {
+        self.br_rescan = true
+        self.br_changed.push(path.copy())
+        if !(path in self.br_told) {
+            self.br_told.push(path.copy())
+        }
+
+        // Most recent last, bounded: its .k files' headers go first.
+        var others: [string]
+        for var q: usize = 0; q < self.br_recent.size(); ++q {
+            if self.br_recent[q] != path {
+                others.push(self.br_recent[q].copy())
+            }
+        }
+
+        var recent: [string]
+        var from:   usize    = 0
+        if (others.size() + 1) > BRIDGE_RECENT_SOURCES {
+            from = others.size() + 1 - BRIDGE_RECENT_SOURCES
+        }
+
+        for var q = from; q < others.size(); ++q {
+            recent.push(others[q].copy())
+        }
+
+        recent.push(path.copy())
+        self.br_recent = recent.copy()
+    }
+
     fn walk_sources_(self, const dir: string, depth: u32, out: *[string]) {
         if (depth > SOURCE_WALK_DEPTH) || (out->size() > SOURCE_WALK_MAX_FILES) {
             return
@@ -246,10 +310,7 @@ extend Server {
 
         var subs: [string]
         for *name in LinkFS::list_dir(dir) {
-            if name->is_empty()
-                || (name->data()[0] == ('.' as u8))
-                || (*name == "build")
-                || (*name == "node_modules") {
+            if not_walked_(*name) {
                 continue
             }
 
@@ -434,6 +495,15 @@ extend Server {
         self.br_src      = srcs.copy()
         self.br_src_inc  = inc_of.copy()
         self.br_src_seen = seen_of.copy()
+        self.br_known.clear()
+        for var i: usize = 0; i < srcs.size(); ++i {
+            self.br_known.insert(srcs[i].copy())
+            var hs = split_lines_(seen_of[i])
+            for var q: usize = 0; q < hs.size(); ++q {
+                self.br_known.insert(hs[q].copy())
+            }
+        }
+
         self.br_changed.clear()
         var rank: [usize] ///< per found file: the latest recency of a source including it
         for var i: usize = 0; i < srcs.size(); ++i {
@@ -866,6 +936,7 @@ extend Server {
         j.log        = self.scratch(".log")
         j.rev        = self.rev
         j.started_ms = now_ms()
+        j.began_ns   = now_ns()
 
         var argv: [string]
         argv.push(self.exe.copy())
@@ -935,10 +1006,12 @@ extend Server {
         }
 
         self.br_running[b] = false
+        self.disk.stale    = true
         var text: string = ""
         var doc          = JsonDoc()
         if !(LinkFS::read(j->out, &text) && doc.parse(text) && doc.get_bool(doc.root, SK_OK)) {
             self.trace(f"bridge: header job failed rc={rc} " + j->path)
+            self.disk.seek(j->path, j->began_ns, now_ms())
             return // the last good header stays
         }
 
@@ -947,9 +1020,11 @@ extend Server {
         while x != json_none() {
             deps += doc.str(x)
             deps += "\n"
+            self.disk.read(doc.str(x), j->began_ns)
             x = doc.next(x)
         }
 
+        self.disk.seek(j->path, j->began_ns, now_ms())
         self.br_deps[b] = deps.copy()
         var h = Path::join_str(
             self.bridge_dir_(),

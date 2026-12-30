@@ -955,14 +955,11 @@ extend InterfaceEmitter {
     }
 
     /// `::__kairo_ix(i, n)` (LowerTargets::index_check), the index of a
-    /// checked fixed-array subscript, and its cold path. The comparison is
-    /// in the index's own type, made unsigned for a signed one after the
-    /// `i < 0` test, so no index wider than usize wraps into range. The
-    /// cold path works in usize and never divides, so no target links a
-    /// division helper for it; an index wider than usize prints truncated.
-    /// The message is the library's for a container ("index I is out of bounds
-    /// for length N"), written to a stack buffer without allocating: 6 + 1
-    /// + 20 + 29 + 20 bytes at most.
+    /// checked fixed-array subscript. The comparison is in the index's own
+    /// type, made unsigned for a signed one after the `i < 0` test, so no
+    /// index wider than usize wraps into range. The cold path is the
+    /// runtime's (LowerTargets::index_fail); an index wider than usize prints
+    /// truncated.
     priv fn _index_check_helpers(self, header: bool) {
         var at = self._tu_at()
         var z  = LowerTargets::cxx_size_t()
@@ -978,40 +975,25 @@ extend InterfaceEmitter {
             )
         }
 
-        // crash.h declares the same function; this matches it, noexcept
-        // included, so either may come first. In a program with a
-        // `@handler(crash)` the failure goes to it instead.
-        var user = self._cg->opts.crash_handler
-        if user {
-            self._cg->out()->spell(at, LowerTargets::crash_handler_decl(z))
-        } else {
-            self._cg->out()->spell(
-                at,
-                "extern \"C\" __attribute__((noreturn)) void " + LowerTargets::rt_crash() + "(const unsigned char* msg, " + z + " len) noexcept;",
-            )
-        }
-
-        self._cg->out()->brk()
-        var lead = "for (const char* p = \"index \"; *p; ++p) { b[at++] = static_cast<unsigned char>(*p); } "
-        var mid = "for (const char* p = \" is out of bounds for length \"; *p; ++p) { b[at++] = static_cast<unsigned char>(*p); } "
-        // Digits by subtracting powers of ten, with no division: a target
-        // with no divide instruction links no runtime division helper.
-        var di = "{ " + z + " pw[20]; int np = 0; " + z + " q = 1; pw[np++] = 1; while (q <= static_cast<" + z + ">(-1) / 10 && q * 10 <= i) { q *= 10; pw[np++] = q; } while (np > 0) { " + z + " w = pw[--np]; unsigned char c = 48; while (i >= w) { i -= w; ++c; } b[at++] = c; } } "
-        var dn = "{ " + z + " pw[20]; int np = 0; " + z + " q = 1; pw[np++] = 1; while (q <= static_cast<" + z + ">(-1) / 10 && q * 10 <= n) { q *= 10; pw[np++] = q; } while (np > 0) { " + z + " w = pw[--np]; unsigned char c = 48; while (n >= w) { n -= w; ++c; } b[at++] = c; } } "
-        var fail_body = "unsigned char b[80]; " + z + " at = 0; " + lead + "if (neg) { b[at++] = 45; i = 0 - i; } " + di + mid + dn + self._crash_die()
-        if self._crash_traps() {
-            fail_body = "(void)i; (void)neg; (void)n; __builtin_trap();"
-        }
-
         self._cg->out()->spell(
             at,
-            "[[gnu::cold, gnu::noinline]] __attribute__((noreturn)) inline void " + LowerTargets::index_fail() + "(" + z + " i, bool neg, " + z + " n) noexcept { " + fail_body + " }",
+            "extern \"C\" [[noreturn, gnu::cold]] void " + LowerTargets::index_fail() + "(" + z + " i, bool neg, " + z + " n) noexcept;",
         )
 
         self._cg->out()->brk()
+        var neg = self._fail_call(
+            LowerTargets::index_fail(),
+            "static_cast<" + z + ">(i), i < 0, n",
+        )
+
+        var above = self._fail_call(
+            LowerTargets::index_fail(),
+            "static_cast<" + z + ">(i), false, n",
+        )
+
         self._cg->out()->spell(
             at,
-            "template <class I> [[gnu::always_inline]] constexpr I " + LowerTargets::index_check() + "(I i, " + z + " n) noexcept { " + "if constexpr (__is_signed(I)) { if (__builtin_expect(i < 0 || static_cast<__make_unsigned(I)>(i) >= n, 0)) { ::" + LowerTargets::index_fail() + "(static_cast<" + z + ">(i), i < 0, n); } } " + "else { if (__builtin_expect(i >= n, 0)) { ::" + LowerTargets::index_fail() + "(static_cast<" + z + ">(i), false, n); } } " + "return i; }",
+            "template <class I> [[gnu::always_inline]] constexpr I " + LowerTargets::index_check() + "(I i, " + z + " n) noexcept { " + "if constexpr (__is_signed(I)) { if (__builtin_expect(i < 0 || static_cast<__make_unsigned(I)>(i) >= n, 0)) { " + neg + "; } } " + "else { if (__builtin_expect(i >= n, 0)) { " + above + "; } } " + "return i; }",
         )
 
         self._cg->out()->brk()
@@ -1020,15 +1002,15 @@ extend InterfaceEmitter {
         }
     }
 
-    /// The call a compiler-inserted crash ends in, over the message in
-    /// `b[0..at)`: the program's `@handler(crash)` when it has one, else the
-    /// runtime's entry, both declared by _index_check_helpers.
-    priv fn _crash_die(self) -> string {
-        if self._cg->opts.crash_handler {
-            return "::" + LowerTargets::crash_exit(true) + "(b, at, " + f"{ABORT_EXIT_CODE}" + ");"
+    /// A failed check's cold path: a call of the runtime's `callee`, or the
+    /// trap in place where nothing ends a crash (LowerTargets::crash_traps),
+    /// so such an image links no failure path.
+    priv fn _fail_call(self, const callee: string, const args: string) -> string {
+        if self._crash_traps() {
+            return "__builtin_trap()"
         }
 
-        return "::" + LowerTargets::rt_crash() + "(b, at);"
+        return "::" + callee + "(" + args + ")"
     }
 
     /// LowerTargets::crash_traps for this TU.
@@ -1044,7 +1026,7 @@ extend InterfaceEmitter {
     /// Runtime arrays: the declarations of the stack slot and the fit
     /// check's cold path (rt/stack_limit.c defines both, and the two hooks),
     /// the fit check, the heap path, the owner and the view. Needs
-    /// _index_check_helpers (`__kairo_ix`, the crash entries) and
+    /// _index_check_helpers (`__kairo_ix`) and
     /// _cxx_alloc_helpers ahead (the global allocator's path, for a builtin
     /// tree without alloc_raw).
     ///
@@ -1070,11 +1052,11 @@ extend InterfaceEmitter {
         var pn  = LowerTargets::placement_tag()
         var low = LowerTargets::stack_low()
         var tl  = if (self._cg->opts.freestanding) => ("") else => "thread_local "
-        var lead = "[[gnu::cold, gnu::noinline]] __attribute__((noreturn)) inline void __kairo_rta_die("
-        var put = "{ " + z + " pw[20]; int np = 0; " + z + " q = 1; pw[np++] = 1; while (q <= static_cast<" + z + ">(-1) / 10 && q * 10 <= v) { q *= 10; pw[np++] = q; } while (np > 0) { " + z + " w = pw[--np]; unsigned char c = 48; while (v >= w) { v -= w; ++c; } b[at++] = c; } } "
-        var text = "for (const char* p = t; *p && at < 200; ++p) { b[at++] = static_cast<unsigned char>(*p); } "
-        var die = if (self._crash_traps()) => ("(void)t0; (void)x; (void)neg; (void)t1; (void)y; (void)t2; __builtin_trap();")
-                  else => "unsigned char b[256]; " + z + " at = 0; { const char* t = t0; " + text + "} if (neg) { b[at++] = 45; } { " + z + " v = x; " + put + "} { const char* t = t1; " + text + "} if (*t1) { " + z + " v = y; " + put + "} { const char* t = t2; " + text + "} " + self._crash_die()
+        // a call of array_fail, `args` its arguments as text
+        var fail = fn (const args: string) -> string {
+            return self._fail_call(LowerTargets::array_fail(), args)
+        }
+
         self._placement_block()
         var lines: [string]
 
@@ -1091,20 +1073,23 @@ extend InterfaceEmitter {
             "extern \"C\" [[gnu::cold]] bool " + LowerTargets::stack_slow() + "(" + z + " len, " + z + " size) noexcept;",
         )
 
-        // "<t0>[-]<x><t1><y><t2>": y is printed only when t1 is not empty
         lines.push(
-            lead + "const char* t0, " + z + " x, bool neg, const char* t1, " + z + " y, const char* t2) noexcept { " + die + " }",
+            "extern \"C\" [[noreturn, gnu::cold]] void " + LowerTargets::array_fail() + "(const char* t0, " + z + " x, bool neg, const char* t1, " + z + " y, const char* t2) noexcept;",
         )
 
-        // every byte count of a runtime array, overflow-checked. The cold
-        // path in rt/stack_limit.c calls it by its C name, so every object
-        // with this block emits it
+        // every byte count of a runtime array, overflow-checked
         lines.push(
-            "extern \"C\" [[gnu::used]] inline " + z + " " + LowerTargets::rta_bytes() + "(" + z + " len, " + z + " size) noexcept { " + z + " bytes; if (__builtin_mul_overflow(len, size, &bytes)) ::__kairo_rta_die(\"array of \", len, false, \" elements of \", size, \" bytes does not fit in memory\"); return bytes; }",
+            "extern \"C\" " + z + " " + LowerTargets::rta_bytes() + "(" + z + " len, " + z + " size) noexcept;",
         )
 
         lines.push(
-            "template <class I> [[gnu::always_inline]] constexpr " + z + " " + LowerTargets::rta_len() + "(I v) noexcept { if constexpr (__is_signed(I)) { if (v < 0) [[unlikely]] { if constexpr (sizeof(I) > sizeof(" + z + ")) { if (v < -static_cast<I>(static_cast<" + z + ">(-1))) ::__kairo_rta_die(\"array length below \", static_cast<" + z + ">(-1), true, \"\", 0, \" is negative\"); } ::__kairo_rta_die(\"array length \", static_cast<" + z + ">(0) - static_cast<" + z + ">(v), true, \"\", 0, \" is negative\"); } } if constexpr (sizeof(I) > sizeof(" + z + ")) { if (v > static_cast<I>(static_cast<" + z + ">(-1))) [[unlikely]] ::__kairo_rta_die(\"array length above \", static_cast<" + z + ">(-1), false, \"\", 0, \" does not fit usize\"); } return static_cast<" + z + ">(v); }",
+            "template <class I> [[gnu::always_inline]] constexpr " + z + " " + LowerTargets::rta_len() + "(I v) noexcept { if constexpr (__is_signed(I)) { if (v < 0) [[unlikely]] { if constexpr (sizeof(I) > sizeof(" + z + ")) { if (v < -static_cast<I>(static_cast<" + z + ">(-1))) " + fail(
+                "\"array length below \", static_cast<" + z + ">(-1), true, \"\", 0, \" is negative\"",
+            ) + "; } " + fail(
+                "\"array length \", static_cast<" + z + ">(0) - static_cast<" + z + ">(v), true, \"\", 0, \" is negative\"",
+            ) + "; } } if constexpr (sizeof(I) > sizeof(" + z + ")) { if (v > static_cast<I>(static_cast<" + z + ">(-1))) [[unlikely]] " + fail(
+                "\"array length above \", static_cast<" + z + ">(-1), false, \"\", 0, \" does not fit usize\"",
+            ) + "; } return static_cast<" + z + ">(v); }",
         )
 
         // the subtraction is checked, as in rt/stack_limit.c: on a 32-bit image
@@ -1193,7 +1178,9 @@ extend InterfaceEmitter {
         // the product is checked here, its size in bytes by the fit check
         var rw = LowerTargets::rta_rows()
         lines.push(
-            "inline " + z + " " + LowerTargets::rta_total() + "(" + z + " m, " + z + " n) noexcept { " + z + " t; if (__builtin_mul_overflow(m, n, &t)) ::__kairo_rta_die(\"array of \", m, false, \" rows of \", n, \" elements does not fit in memory\"); return t; }",
+            "[[gnu::always_inline]] inline " + z + " " + LowerTargets::rta_total() + "(" + z + " m, " + z + " n) noexcept { " + z + " t; if (__builtin_mul_overflow(m, n, &t)) " + fail(
+                "\"array of \", m, false, \" rows of \", n, \" elements does not fit in memory\"",
+            ) + "; return t; }",
         )
 
         var row = "::" + rv + "<T>(e.data + "
@@ -1208,7 +1195,28 @@ extend InterfaceEmitter {
         )
 
         lines.push(
-            "[[gnu::always_inline]] inline void " + LowerTargets::rta_arg_check() + "(" + z + " have, " + z + " need, const unsigned char* t1) noexcept { if (have != need) [[unlikely]] ::__kairo_rta_die(\"argument has length \", have, false, reinterpret_cast<const char*>(t1), need, \"\"); }",
+            "[[gnu::always_inline]] inline void " + LowerTargets::rta_arg_check() + "(" + z + " have, " + z + " need, [[maybe_unused]] const unsigned char* t1) noexcept { if (have != need) [[unlikely]] " + fail(
+                "\"argument has length \", have, false, reinterpret_cast<const char*>(t1), need, \"\"",
+            ) + "; }",
+        )
+
+        // an `ffi "c"` function's runtime array: the pointer alone crosses
+        lines.push(
+            "template <class T> [[gnu::always_inline]] inline ::" + rv + "<T> " + LowerTargets::preamble_helper(
+                PreambleHelper::RtaFfiArg,
+            ) + "(::" + rv + "<T> a, " + z + " need, const unsigned char* t1) noexcept { ::" + LowerTargets::rta_arg_check() + "(a.len, need, t1); return a; }",
+        )
+
+        lines.push(
+            "template <class T> [[gnu::always_inline]] inline T* " + LowerTargets::preamble_helper(
+                PreambleHelper::RtaFfiData,
+            ) + "(::" + rv + "<T> v) noexcept { return v.data; }",
+        )
+
+        lines.push(
+            "template <class T> [[gnu::always_inline]] inline ::" + rv + "<T> " + LowerTargets::preamble_helper(
+                PreambleHelper::RtaFfiView,
+            ) + "(T* d, " + z + " n) noexcept { return ::" + rv + "<T>(d, n); }",
         )
 
         for var i: usize = 0; i < lines.size(); ++i {
@@ -1459,6 +1467,7 @@ extend InterfaceEmitter {
         taken.push(LowerTargets::niche_test())
         taken.push(LowerTargets::niche_byte())
         taken.push(LowerTargets::niche_byte_of())
+        taken.push(LowerTargets::fmt_enum())
         // The Null surface's names are not reserved (`is_null`), so
         // only the record that has that surface takes them.
         for var i: usize = 0; i < lay->methods.size(); ++i {

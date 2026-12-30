@@ -12,9 +12,12 @@
 ///     arguments, each at rank Converted with no parameter to check against.
 ///
 ///     Ranking (lattice §7): a candidate's rank is the WORST of its argument
-///     ranks. Two ranks, no ordering inside rank 2. Tiebreaks among the
-///     best-ranked, in C++'s order; only `integer` orders conversions, and
-///     only where Kairo's width mapping hid one:
+///     ranks. Two ranks, no ordering inside rank 2. Among the best-ranked,
+///     one at least as good on every argument and better on one beats the
+///     other (_args_better); between two imported functions "good" is the
+///     rank C++ gives the conversion (CxxRank), so i16 prefers `int` to
+///     `long`. Then the tiebreaks, in C++'s order; only `integer` orders
+///     conversions, and only where Kairo's width mapping hid one:
 ///
 ///       reference kind  on an argument where both bound a C++ reference at
 ///                       Exact, an rvalue prefers `T&&` to `const T&` and a
@@ -77,12 +80,15 @@ import AST::Context::DeclContext::DeclContextKind
 import AST::Context::InstantiationRegistry::InstanceEntry
 import AST::Context::SymbolTable::DeclName
 import AST::DeclFacts::{
+    argument_value_type,
     decl_extension_of,
     decl_generic_params,
     decl_is_ctor,
     decl_is_imported,
+    decl_name,
     decl_spec_kind,
     forwarding_param,
+    never_raw_fn,
     pack_pattern,
     param_is_type_pack,
     param_type_pack_param,
@@ -90,11 +96,15 @@ import AST::DeclFacts::{
 }
 import AST::ExprFacts::{
     array_length_kinds_differ,
+    given_value,
     needs_parens_before_postfix,
+    runtime_array_of,
     strip_parens,
+    value_arms_of,
 }
 import AST::LangItems::{
     LangAttrs,
+    LowerTargets,
     WellKnownType,
 }
 import AST::Node::Base::{
@@ -110,9 +120,12 @@ import AST::Node::CanonicalNodes::{
     QUAL_VOLATILE,
     RecordType,
     builtin_info,
+    canon_has_atomic,
     canon_has_const,
     canon_quals,
     canon_unqual,
+    quals_fit,
+    self_quals,
 }
 import AST::Node::Casting::{
     cast,
@@ -128,7 +141,9 @@ import AST::Node::Declarations::{
     EnumDecl,
     FnBodyKind,
     FunctionDecl,
+    GenericParamDecl,
     InheritEdge,
+    InterfaceDecl,
     ParamDecl,
     SpecKind,
     TransferKind,
@@ -136,18 +151,20 @@ import AST::Node::Declarations::{
 }
 import AST::Node::Expressions::{
     BinaryOperatorExpr,
+    CallExpr,
     ClosureExpr,
-    IfExpr,
-    MatchExpr,
+    ConstraintExpr,
+    PanicOpExpr,
     PlaceCtx,
     RangeExpr,
+    StmtExpr,
     SubscriptExpr,
-    TryCatchExpr,
     UnaryOperatorExpr,
 }
 import AST::Node::PrimaryExpressions::{
     FloatingLiteralExpr,
     IntegerLiteralExpr,
+    NamedIdentExpr,
     NullLiteralExpr,
 }
 import AST::Node::Types::{
@@ -177,6 +194,7 @@ import Sema::Check::Conformance::{
 import Sema::Check::ValueSlot::ValueSlot
 import Sema::Foreign::ForeignInstantiate::ForeignInstantiate
 import Sema::Lower::LowerSynth::LowerSynth
+import Sema::Resolve::AccessCheck::AccessCheck
 import Sema::Resolve::GenericArgs::GenericArgs
 import Sema::Resolve::NameLookup::NameLookup
 import Sema::SemaContext::SemaContext
@@ -331,12 +349,13 @@ pub class ListShape {
     pub var lit_lo:   u64     = 0
     pub var lit_hi:   u64     = 0
     pub var lit_big:  bool    = false
-    pub var lit_bits: u32     = 0             ///< Big_bits of a literal wider than 128 bits.
+    pub var lit_bits: u32     = 0 ///< Big_bits of a literal wider than 128 bits.
     pub var lit_neg:  bool    = false
-    pub var lit_name: string  = ""            ///< LitKind::Variant: the name after the dot.
-    pub var lit_text: string  = ""            ///< As ArgInfo::lit_text.
-    pub var ty:       *Type?  = null          ///< set when the element is not an untyped literal.
-    pub var kids_lo:  usize   = 0             ///< a nested list literal's own elements.
+    pub var lit_name: string  = "" ///< LitKind::Variant: the name after the dot.
+    pub var lit_text: string  = "" ///< As ArgInfo::lit_text.
+    pub var ty:       *Type?  = null ///< set when the element is not an untyped literal.
+    pub var expr:     *Expr?  = null ///< set with `ty`: a name may go where its type does not.
+    pub var kids_lo:  usize   = 0 ///< a nested list literal's own elements.
     pub var kids_n:   usize   = 0
     fn ListShape(self) { }
 
@@ -351,6 +370,7 @@ pub class ListShape {
         r.lit_name = self.lit_name.copy()
         r.lit_text = self.lit_text.copy()
         r.ty       = self.ty
+        r.expr     = self.expr
         r.kids_lo  = self.kids_lo
         r.kids_n   = self.kids_n
         return r
@@ -391,8 +411,11 @@ pub class ArgInfo {
     pub var lit_big:    bool        = false
     pub var lit_bits:   u32         = 0 ///< Big_bits of a literal wider than 128 bits.
     pub var lit_neg:    bool        = false
+    /// LitKind::Int written in hex, octal or binary, which C++ may type
+    /// `unsigned` (_ilit_code).
+    pub var lit_based: bool = false
     /// LitKind::Int from a resolved C macro (`NAME!`) only: the BuiltinKind
-    /// of its C type, else 255 (a plain literal, whose C type is `int`), and
+    /// of its C type, else 255 (a plain literal, _ilit_code), and
     /// whether that C type is an integer alias (is_int_alias). Read only by
     /// the imported-overload tiebreak (_ilit_code) and operand typing order.
     pub var lit_nat:       u8   = 255
@@ -447,7 +470,7 @@ pub class ArgInfo {
     pub var inner_ty:    *Type?              = null
     pub var inner_cat:   Expr::ValueCategory = Expr::ValueCategory::RValue
     pub var inner_const: bool                = false
-    fn ArgInfo(self) { }
+    pub fn ArgInfo(self) { }
 
     fn copy(const self) -> ArgInfo {
         var r = ArgInfo()
@@ -463,6 +486,7 @@ pub class ArgInfo {
         r.lit_big       = self.lit_big
         r.lit_bits      = self.lit_bits
         r.lit_neg       = self.lit_neg
+        r.lit_based     = self.lit_based
         r.lit_nat       = self.lit_nat
         r.lit_nat_alias = self.lit_nat_alias
         r.c_alias       = self.c_alias
@@ -518,6 +542,13 @@ pub const ARG_C_VARARG:  usize = usize::MAX - 1 ///< a C `...` tail: no paramete
 pub const CAND_EXACT:     u8 = 0
 pub const CAND_CONVERTED: u8 = 1
 pub const CAND_USER_CONV: u8 = 2
+/// An imported template that C++ would drop: below every other candidate, one
+/// that takes an argument by a user conversion or a C `...` too.
+pub const CAND_LAST: u8 = 3
+/// ArgJudgment::rank of an argument nothing was ranked for: it depends on a
+/// generic body's parameter, or names a function whose member the winner
+/// picks. Not known to be as good as any rank.
+pub const CAND_UNRANKED: u8 = 254
 /// Where the best-rank scan starts: above every rank, so a scan that ends
 /// on it found nothing viable.
 pub const CAND_NO_VIABLE: u8 = 255
@@ -546,6 +577,36 @@ pub enum ExactFit derives u8 {
     Alias,   ///< a same-width alias of it, or a conversion to C++.
 }
 
+/// What one winner can beat another on, in the order it is asked: the ranks of
+/// the arguments, then the tiebreaks between conversions.
+priv enum TieOrder derives u8 {
+    Arguments = 0, ///< _args_better.
+    Reference,     ///< _ref_better.
+    Integer,       ///< _int_better: an integer's C spelling.
+    Pointer,       ///< _ptr_better.
+    FloatLiteral,  ///< _flit_better.
+}
+
+/// The tiebreaks between conversions, in the order they are asked.
+priv eval CONVERSION_TIES: [TieOrder; 4] = [
+    TieOrder::Reference,
+    TieOrder::Integer,
+    TieOrder::Pointer,
+    TieOrder::FloatLiteral,
+]
+
+/// How C++ ranks an argument's conversion to a parameter of an imported
+/// function, best first ([over.best.ics], [over.ics.rank]). Kairo's own rank
+/// calls everything from Qualification to Conversion Converted.
+pub enum CxxRank derives u8 {
+    Identity = 0,
+    Qualification, ///< `T *` to `const T *`: an exact match, after the identity.
+    Promotion,     ///< Conversion::cxx_promotes.
+    Conversion,
+    User,     ///< a user-defined conversion.
+    Ellipsis, ///< taken by a C `...`.
+}
+
 /// `k` bound to a converted temporary instead (None stays None).
 fn ref_bind_on_temp(k: RefBind) -> RefBind {
     if k == RefBind::ConstLRef {
@@ -563,10 +624,16 @@ fn ref_bind_on_temp(k: RefBind) -> RefBind {
     return k
 }
 
-/// How one argument of a candidate was judged, for the tiebreaks and the
-/// ambiguity diagnostic (Candidate::judged). All four are written while the
-/// argument is ranked (_judge) and read only after every candidate is.
+/// How one argument of a candidate was judged, for the argument by argument
+/// comparison, the tiebreaks and the ambiguity diagnostic
+/// (Candidate::judged). All are written while the argument is ranked (_judge)
+/// and read only after every candidate is.
 pub struct ArgJudgment {
+    /// CAND_EXACT to CAND_USER_CONV, or CAND_UNRANKED. Read only by
+    /// _args_better, as cxx is.
+    pub var rank: u8 = CAND_UNRANKED
+    /// The same conversion as C++ ranks it; written for an imported candidate.
+    pub var cxx: CxxRank = CxxRank::Identity
     /// The reference kind it bound AT EXACT, or (a Temp kind) to a
     /// converted temporary. Read only by the reference tiebreak.
     pub var bind: RefBind = RefBind::None
@@ -617,19 +684,23 @@ pub enum Verdict derives u8 {
 pub class Candidate {
     pub var  f:        *FunctionDecl? = null
     priv var _verdict: Verdict        = Verdict::Viable
-    pub var  rank:     u8             = CAND_EXACT ///< CAND_EXACT / CAND_CONVERTED / CAND_USER_CONV.
+    pub var  rank:     u8             = CAND_EXACT ///< CAND_EXACT / CAND_CONVERTED / CAND_USER_CONV / CAND_LAST.
     pub var  generic:  bool           = false
     pub var  free:     bool           = false ///< from resolve_mixed's free list: judged with no receiver.
     /// Rejected because the object or an `@inout` argument is const.
     pub var const_reject: bool = false
-    /// Viable only because a bound, not an argument, gave one of its generic
-    /// parameters (ConformanceChecking::deduce_from_bounds): it is set aside
-    /// whenever a candidate without that is viable.
-    pub var bound_deduced: bool = false
+    /// Viable only because a bound or a default, not an argument, gave one of
+    /// its generic parameters (ConformanceChecking::deduce_from_bounds,
+    /// GenericArgs::fill_defaults): it is set aside whenever a candidate
+    /// without that is viable.
+    pub var supplied: bool = false
     /// Judged in defer mode: a dependent parameter or argument is viable and
     /// unranked instead of unified. Set before _judge, read by it.
     pub var defer:  bool   = false
     pub var reason: string = ""
+    /// Rejected on the number of arguments alone: the call's arguments were
+    /// never judged against its parameters.
+    pub var bad_count: bool = false
     /// An edit that would make this candidate viable, inserted at `fix_at`;
     /// "" for none. Set for a C string parameter: the reinterpretation of
     /// a byte pointer, or `.c_str()` on a string that is no literal.
@@ -670,6 +741,12 @@ pub class Candidate {
     /// The implicit object parameter's own cv (QUAL_CONST / QUAL_VOLATILE),
     /// for the [over.ics.rank]/3.2.6 tie-break; set with recv_bind.
     pub var recv_quals: u8 = 0
+    /// The method is the receiver's own type's (or its extension's), so the
+    /// object binds with no derived-to-base conversion; set with recv_bind.
+    pub var recv_own: bool = false
+    /// An argument is an array its deduced parameter cannot take
+    /// (_refuses_array): the call is an error when this candidate wins.
+    pub var refuses_array: bool = false
     /// Arguments that reached an `@inout` parameter WITHOUT the marker.
     /// Viable (migration tolerance); CallTyping warns after selection. The
     /// two are parallel: arg index, the parameter it landed on.
@@ -697,6 +774,9 @@ pub class Candidate {
     /// _clang_substitute's deduction found them; null when it was not asked.
     pub var cxx_spec:     unsafe *void = &null
     pub var cxx_spec_set: unsafe *void = &null
+    /// The parameter an imported template was rejected at because only C++ can
+    /// read its type (`typename X<T>::type`); null for any other candidate.
+    pub var unread: *ParamDecl? = null
     /// InstanceDeferred, and the dependent argument is a dereference (`*slot`
     /// on `slot: *T`): see OvlResult::deref_dep.
     pub var deref_dep: bool = false
@@ -711,6 +791,31 @@ pub class Candidate {
 
     pub fn viable(const self) -> bool {
         return self._verdict != Verdict::Rejected
+    }
+
+    /// The worst argument as C++ ranks it, on the scale of `rank`. A `rank`
+    /// that keeps the candidate below every other one keeps it there.
+    pub fn cxx_rank(const self) -> u8 {
+        var worst: u8 = if (self.rank >= CAND_USER_CONV) => (self.rank) else => CAND_EXACT
+        for var i: usize = 0; i < self.judged.size(); ++i {
+            var k = self.judged[i].cxx
+            var r =      if ((k as u8) >= (CxxRank::User as u8)) => (CAND_USER_CONV)
+                    else if ((k as u8) >= (CxxRank::Promotion as u8)) => (CAND_CONVERTED)
+                    else => CAND_EXACT
+            if r > worst {
+                worst = r
+            }
+        }
+
+        return worst
+    }
+
+    /// Argument `i` binds at `r`, a CAND_ rank.
+    pub fn rank_arg(self, i: usize, r: u8) {
+        self.judged[i].rank = r
+        if self.rank < r {
+            self.rank = r
+        }
     }
 
     /// Out, whatever it was: the one transition from every verdict.
@@ -756,8 +861,12 @@ pub class OvlResult {
     /// parameter, so the backend ranks the set again from the call as
     /// written: an integer literal is an int to it, and ties every other
     /// integer, `bool` and pointer parameter (IntegerLiteralExpr::cxx_exact).
-    pub var type_rival: bool      = false
-    pub var ded:        Deduction
+    pub var type_rival: bool = false
+    /// The winner's places another candidate takes an `@inout` at, passed
+    /// over for want of the marker, which the backend, ranking the set again,
+    /// does not know of. Copied onto the node (Expr::inout_rivals).
+    pub var inout_rivals: u8        = 0
+    pub var ded:          Deduction
     /// The type the call was made THROUGH, stripped of nullable and pointer:
     /// `obj.m(x)`'s `obj`. Filled by the caller after resolution, alongside
     /// `ded.bind_from_record`, because it answers a question deduction cannot:
@@ -896,10 +1005,19 @@ pub class OverloadResolution {
     /// expression being typed; a function body starts at 0.
     pub var unsafe_depth: u32 = 0
     /// The innermost body being typed is an unsafe fn's.
-    pub var unsafe_fn: bool         = false
-    pub var sc:        *SemaContext = unset_ptr<SemaContext>()
-    pub var conv:      *Conversion?
-    pub var tu:        TypeUtil
+    pub var unsafe_fn: bool = false
+    /// The innermost function whose body is being typed, null outside one: the
+    /// use site of the access rule. A closure's is the function around it.
+    pub var use_fn: *FunctionDecl? = null
+    /// What the call being resolved reaches its members through.
+    priv var _through: *Type? = null
+    /// _judge passes over a parameter only C++ can read (Candidate::unread)
+    /// and leaves its argument unranked: _reject_unread_rival's second look.
+    priv var _past_unread: bool = false
+
+    pub var sc:   *SemaContext = unset_ptr<SemaContext>()
+    pub var conv: *Conversion?
+    pub var tu:   TypeUtil
 
     /// Every list literal's element shapes, for this TU. Append-only, and
     /// indices into it are stable for exactly that reason: an ArgInfo names
@@ -941,6 +1059,9 @@ pub class OverloadResolution {
     /// _trial_call): an integer literal the guessed type cannot hold is no
     /// match, where for the only expected type it is reported as the literal.
     pub var trial: bool = false
+    /// ExprTyper::eval_conds, for _branch_tiebreak; null where no body is
+    /// being typed.
+    pub var eval_conds: *[*Expr]? = null
 
     fn OverloadResolution(self) {
         self.conv = &null
@@ -1313,6 +1434,34 @@ pub class OverloadResolution {
         return f"'{self._callee_name(f)}' is not const; it cannot be called on a const object"
     }
 
+    /// Why the `self` of `f` cannot take `receiver`, whose qualifiers it
+    /// lacks.
+    priv fn _self_reason(self, f: *FunctionDecl, receiver: *Type?) -> string {
+        if canon_has_atomic(receiver) {
+            return f"'{self._callee_name(f)}' may write through its 'self'; an atomic is loaded into a const value, which only a 'const self' takes"
+        }
+
+        return self.not_const_reason(f)
+    }
+
+    /// Why no atomic is passed as an `@inout` parameter of type `pt`.
+    fn atomic_inout_reason(self, pt: *Type?) -> string {
+        return f"an atomic cannot be passed as '@{LangAttrs::param_inout()} {self.tu.str(pt)}': the callee would read and write it as a plain value"
+    }
+
+    /// Argument `a`, marked with `&` or not, names an atomic place.
+    priv fn _names_atomic(self, a: *ArgInfo) -> bool {
+        return if (a->marked) => (canon_has_atomic(a->inner_ty))
+               else => a->expr != &null && canon_has_atomic(unwrap!(a->expr)->type_)
+    }
+
+    /// Why argument `a` does not take the pointer `to` when `atomic` is all
+    /// that differs, as the rest of a reason.
+    priv fn _atomic_hint(self, a: *ArgInfo, to: *Type?) -> string {
+        var why = self.tu.atomic_mismatch(a->ty, to)
+        return if (why.size() > 0) => ("; " + why) else => ""
+    }
+
     /// The name a candidate's diagnostics spell: an operator's symbol
     /// (`op +=`), since its name token is empty.
     priv fn _callee_name(self, f: *FunctionDecl) -> string {
@@ -1400,21 +1549,24 @@ pub class OverloadResolution {
         }
 
         self._requires_filter(&cs)
-        self._prefer_argument_deduced(&cs)
+        self._prefer_unsupplied(&cs)
         if self._unsafe_axis(&cs, at, name) {
             out.outcome = OvlOutcome::NoViable
             return out
         }
 
-        // best rank among viable
-        var best: u8 = CAND_NO_VIABLE
-        for var i: usize = 0; i < cs.size(); ++i {
-            if cs[i].viable() && cs[i].rank < best {
-                best = cs[i].rank
+        self._through = receiver
+        var winners = self._winners(&cs, false, defer, margs, fargs)
+        // Between C++ functions C++'s ranks decide. Where they leave a tie,
+        // Kairo's own choice stands: its casts make the call unambiguous.
+        if winners.size() > 0 && self._cxx_set(cs) {
+            var by_cxx = self._winners(&cs, true, defer, margs, fargs)
+            if by_cxx.size() == 1 {
+                winners = by_cxx
             }
         }
 
-        if best == CAND_NO_VIABLE {
+        if winners.is_empty() {
             // An argument already diagnosed (poisoned) is no candidate's
             // fault: "no matching overload" for it only repeats that error.
             var any_poisoned = false
@@ -1440,93 +1592,6 @@ pub class OverloadResolution {
 
             out.outcome = OvlOutcome::NoViable
             return out
-        }
-
-        var winners: [usize]
-        for var i: usize = 0; i < cs.size(); ++i {
-            if cs[i].viable() && cs[i].rank == best {
-                winners.push(i)
-            }
-        }
-
-        // An assumed candidate's rank is a lower bound, so it can tie an
-        // Exact winner at best and never beats one. Only at Exact: a firm
-        // Converted winner could still tie an assumed one at the instance.
-        if defer && winners.size() > 1 && best == 0 {
-            var firm: [usize]
-            for var i: usize = 0; i < winners.size(); ++i {
-                if cs[winners[i]].verdict() != Verdict::Assumed {
-                    firm.push(winners[i])
-                }
-            }
-
-            if firm.size() > 0 {
-                winners = firm
-            }
-        }
-
-        // A soft-rejected template (Verdict::SoftRejected) yields to any
-        // winner clang did not reject: `make_unique<Cp>(4)` keeps the
-        // single-object overload over the array ones, whose conditions the
-        // stand-in for `Cp` answers truly. Alone, it stands: the concept a
-        // Kairo record meets through its methods is not one a stand-in can.
-        if winners.size() > 1 {
-            var firm: [usize]
-            for var i: usize = 0; i < winners.size(); ++i {
-                if cs[winners[i]].verdict() != Verdict::SoftRejected {
-                    firm.push(winners[i])
-                }
-            }
-
-            if firm.size() > 0 {
-                winners = firm
-            }
-        }
-
-        // Reference kind, BEFORE the generic tiebreak for the reason C++
-        // orders them so ([over.match.best]: better conversion sequences
-        // first, templates after): see _ref_better.
-        if winners.size() > 1 {
-            winners = self._ref_tiebreak(&cs, winners, margs, fargs)
-        }
-
-        // Integer spelling, also a conversion-sequence ordering: see _int_better.
-        if winners.size() > 1 {
-            winners = self._int_tiebreak(&cs, winners)
-        }
-
-        // Pointer conversions, the same ordering for a pointer parameter: see _ptr_better.
-        if winners.size() > 1 {
-            winners = self._ptr_tiebreak(&cs, winners, margs, fargs)
-        }
-
-        // A float literal is C++'s double: see _flit_better.
-        if winners.size() > 1 {
-            winners = self._flit_tiebreak(&cs, winners)
-        }
-
-        // non-generic beats generic.
-        if winners.size() > 1 {
-            var nongen: [usize]
-            for var i: usize = 0; i < winners.size(); ++i {
-                if !self._is_generic(&cs[winners[i]]) {
-                    nongen.push(winners[i])
-                }
-            }
-
-            if nongen.size() > 0 {
-                winners = nongen
-            }
-        }
-
-        if winners.size() > 1 {
-            winners = self._partial_order(&cs, winners)
-        }
-
-        // enable_if, clang's last tiebreak before the ambiguity: see
-        // _enable_if_tiebreak.
-        if winners.size() > 1 {
-            winners = self._enable_if_tiebreak(&cs, winners)
         }
 
         if defer && self._undecided(cs, winners) {
@@ -1574,6 +1639,10 @@ pub class OverloadResolution {
         }
 
         if winners.size() > 1 {
+            winners = self._branch_tiebreak(&cs, winners, receiver)
+        }
+
+        if winners.size() > 1 {
             self._report_ambiguous(&cs, &winners, margs, fargs, at, name)
 
             out.outcome = OvlOutcome::Ambiguous
@@ -1599,10 +1668,31 @@ pub class OverloadResolution {
             return out
         }
 
-        out.outcome        = OvlOutcome::Selected
-        out.decl           = w->f
-        out.overloaded     = cs.size() > 1
-        out.type_rival     = self._type_rival(cs, w)
+        if self._reject_unread_rival(
+            &cs,
+            w,
+            if (w->free) => (fargs) else => margs,
+            has_receiver && !w->free,
+            if (!w->free) => (receiver) else => &null,
+            if (!w->free) => (qualifier) else => &null,
+            at,
+            name,
+        ) {
+            out.outcome = OvlOutcome::NoViable
+            return out
+        }
+
+        out.outcome    = OvlOutcome::Selected
+        out.decl       = w->f
+        out.overloaded = cs.size() > 1
+        out.type_rival = self._type_rival(cs, w)
+        out.inout_rivals = self._inout_rivals(
+            cs,
+            w,
+            if (w->free) => (fargs) else => margs,
+            has_receiver && !w->free,
+        )
+
         out.arg_to_param   = w->arg_to_param.copy()
         out.pack_elems     = w->pack_elems.copy()
         out.via_free       = w->free
@@ -1617,6 +1707,273 @@ pub class OverloadResolution {
         out.cxx_spec_set   = w->cxx_spec_set
         out.deref_dep      = w->deref_dep
         return out
+    }
+
+    /// The viable candidates whose worst argument ranks best (as C++ ranks
+    /// it: `cxx`), cut down to those no other beats. Empty when none is viable.
+    priv fn _winners(self,
+                     cs:    *[Candidate],
+                     cxx:   bool,
+                     defer: bool,
+                     margs: unsafe *[ArgInfo],
+                     fargs: unsafe *[ArgInfo]) -> [usize] {
+        var best: u8 = CAND_NO_VIABLE
+        for var i: usize = 0; i < cs->size(); ++i {
+            if (*cs)[i].viable() && self._worst(&(*cs)[i], cxx) < best {
+                best = self._worst(&(*cs)[i], cxx)
+            }
+        }
+
+        var winners: [usize]
+        for var i: usize = 0; i < cs->size(); ++i {
+            if (*cs)[i].viable() && self._worst(&(*cs)[i], cxx) == best {
+                winners.push(i)
+            }
+        }
+
+        // An assumed candidate's rank is a lower bound, so it can tie an
+        // Exact winner at best and never beats one. Only at Exact: a firm
+        // Converted winner could still tie an assumed one at the instance.
+        if defer && winners.size() > 1 && best == 0 {
+            var firm: [usize]
+            for var i: usize = 0; i < winners.size(); ++i {
+                if (*cs)[winners[i]].verdict() != Verdict::Assumed {
+                    firm.push(winners[i])
+                }
+            }
+
+            if firm.size() > 0 {
+                winners = firm
+            }
+        }
+
+        // A soft-rejected template (Verdict::SoftRejected) yields to any
+        // winner clang did not reject: `make_unique<Cp>(4)` keeps the
+        // single-object overload over the array ones, whose conditions the
+        // stand-in for `Cp` answers truly. Alone, it stands: the concept a
+        // Kairo record meets through its methods is not one a stand-in can.
+        if winners.size() > 1 {
+            var firm: [usize]
+            for var i: usize = 0; i < winners.size(); ++i {
+                if (*cs)[winners[i]].verdict() != Verdict::SoftRejected {
+                    firm.push(winners[i])
+                }
+            }
+
+            if firm.size() > 0 {
+                winners = firm
+            }
+        }
+
+        // One argument taken better and none worse is C++'s better function
+        // ([over.match.best]), whatever the tiebreaks would say.
+        if winners.size() > 1 {
+            var better = self._tiebreak(
+                cs,
+                self._unbeaten(TieOrder::Arguments, cs, winners, margs, fargs),
+                margs,
+                fargs,
+            )
+
+            // of (T, i32?), (i32?, i32?) and (i32?, T) the first and the last
+            // both beat the middle one and tie each other, then the tiebreaks
+            // over all three pick the middle one
+            winners = if (better.size() == 1) => (better)
+                      else => self._tiebreak(cs, winners, margs, fargs)
+        }
+
+        return winners
+    }
+
+    /// SC517E, and true, when C++ would never call the winner `w`: a template
+    /// _judge dropped for a parameter only C++ can read (Candidate::unread) is
+    /// viable there and takes an argument better, and the best viable function
+    /// takes none worse than another viable one ([over.match.best]). Judged
+    /// again past that parameter, the template counts only when clang deduces
+    /// it and converts every argument to it; anything less is no proof, and
+    /// `w` stands. Neither is an enable_if clang decides only at the call, or
+    /// an argument clang is shown otherwise than `w` is passed it: `&x`, a
+    /// string literal, and a MOVE variable, an xvalue that `w` may borrow.
+    priv fn _reject_unread_rival(self,
+                                 cs:           *[Candidate],
+                                 w:            *Candidate,
+                                 args:         unsafe *[ArgInfo],
+                                 has_receiver: bool,
+                                 receiver:     *Type?,
+                                 qualifier:    *Type?,
+                                 at:           SourceRange,
+                                 const name:   string) -> bool {
+        if args == &null
+            || w->f == &null
+            || !unwrap!(w->f)->is_imported()
+            || w->verdict() != Verdict::Viable {
+            return false
+        }
+
+        for var i: usize = 0; i < cs->size(); ++i {
+            var *c = &(*cs)[i]
+            if c->unread == &null || c->free != w->free {
+                continue
+            }
+
+            var r = Candidate()
+            r.f       = c->f
+            r.free    = c->free
+            r.generic = true
+            r.ded     = Deduction(self.sc, self.conv)
+            if !self._bind_explicit(&r) {
+                continue
+            }
+
+            self._past_unread = true
+            self._judge(&r, args, has_receiver, receiver, qualifier)
+            self._past_unread = false
+            if r.viable() {
+                self._enable_if(&r)
+            }
+
+            if r.verdict() != Verdict::Viable
+                || r.enable_if != EnableIfState::None as u8
+                    && r.enable_if != EnableIfState::Satisfied as u8 {
+                continue
+            }
+
+            var better            = usize::MAX
+            var as_passed         = true
+            var every:    [usize]
+            for var k: usize = 0; k < args->size(); ++k {
+                var *a = &(*args)[k]
+                if a->marked || a->pass_moves || self.tu.c_string_literal(a->expr) != &null {
+                    as_passed = false
+                }
+
+                every.push(k)
+                if better == usize::MAX && self._arg_order(&r.judged[k], &w->judged[k], true) > 0 {
+                    better = k
+                }
+            }
+
+            if better == usize::MAX || !as_passed {
+                continue
+            }
+
+            r.clang_convs = std::move(every)
+            self._clang_substitute(&r, args, has_receiver, true)
+            if r.cxx_spec == &null || r.verdict() != Verdict::Viable {
+                continue
+            }
+
+            self._report_unread_rival(w, &r, better, &(*args)[better], at, name)
+            return true
+        }
+
+        return false
+    }
+
+    /// `r` takes argument `k` (`a`) better than the winner `w`. Which of the
+    /// two C++ calls, or neither, depends on the parameter that is not read,
+    /// so the text claims only that it is not `w`.
+    priv fn _report_unread_rival(self,
+                                 w:          *Candidate,
+                                 r:          *Candidate,
+                                 k:          usize,
+                                 a:          *ArgInfo,
+                                 at:         SourceRange,
+                                 const name: string) {
+        var b = self.sc->diag->report(
+            DiagID::SC517E,
+            at.start,
+            f"C++ does not call the overload of '{name}' that this call selects: a template takes argument {k + 1} better",
+        )
+
+        b.first(a->range)
+        var *p  = unwrap!(r->unread)
+        var *rf = unwrap!(r->f)
+        b.note(
+            DiagCode(DiagID::SC517N),
+            rf->range.start,
+            f"this template is not callable from Kairo: only C++ knows its parameter type '{self.tu.str(unwrap!(p->type_)->canonical)}'",
+        )->child_first(rf->range)
+
+        var *wf = unwrap!(w->f)
+        b.note(
+            DiagCode(DiagID::SC517N),
+            wf->range.start,
+            f"the selected overload converts argument {k + 1} to '{self.tu.str(w->judged[k].target)}'",
+        )->child_first(wf->range)
+
+        b.note(
+            at.start,
+            "to call the selected overload, convert the arguments to its parameter types with 'as'; to call the template, call it from a C++ function in the header",
+        )
+
+        b.emit()
+    }
+
+    priv fn _worst(self, c: *Candidate, cxx: bool) -> u8 {
+        return if (cxx) => (c->cxx_rank()) else => c->rank
+    }
+
+    /// Several viable candidates, all C++ functions, with nothing open: none
+    /// waits for an instance or was removed by clang over a stand-in.
+    priv fn _cxx_set(self, const cs: [Candidate]) -> bool {
+        var n: usize = 0
+        for var i: usize = 0; i < cs.size(); ++i {
+            if !cs[i].viable() {
+                continue
+            }
+
+            n += 1
+            if !unwrap!(cs[i].f)->is_imported() || cs[i].verdict() != Verdict::Viable {
+                return false
+            }
+        }
+
+        return n > 1
+    }
+
+    /// `among` cut down by each tiebreak in turn, C++'s order.
+    priv fn _tiebreak(self,
+                      cs:          *[Candidate],
+                      const among: [usize],
+                      margs:       unsafe *[ArgInfo],
+                      fargs:       unsafe *[ArgInfo]) -> [usize] {
+        var winners = among.copy()
+
+        // The orders between conversions, BEFORE the generic tiebreak for the
+        // reason C++ orders them so ([over.match.best]: better conversion
+        // sequences first, templates after).
+        for by in CONVERSION_TIES {
+            if winners.size() > 1 {
+                winners = self._unbeaten(by, cs, winners, margs, fargs)
+            }
+        }
+
+        // non-generic beats generic.
+        if winners.size() > 1 {
+            var nongen: [usize]
+            for var i: usize = 0; i < winners.size(); ++i {
+                if !self._is_generic(&(*cs)[winners[i]]) {
+                    nongen.push(winners[i])
+                }
+            }
+
+            if nongen.size() > 0 {
+                winners = nongen
+            }
+        }
+
+        if winners.size() > 1 {
+            winners = self._partial_order(cs, winners)
+        }
+
+        // enable_if, clang's last tiebreak before the ambiguity: see
+        // _enable_if_tiebreak.
+        if winners.size() > 1 {
+            winners = self._enable_if_tiebreak(cs, winners)
+        }
+
+        return winners
     }
 
     /// `unsafe` on a function is its own overload axis, orthogonal to the
@@ -1804,12 +2161,12 @@ pub class OverloadResolution {
         b->insert(at.start, "unsafe ", msg)
     }
 
-    /// A bound supplies a parameter only to a call that no candidate takes
-    /// from its arguments alone, so it never outranks or ties one.
-    priv fn _prefer_argument_deduced(self, cs: *[Candidate]) {
+    /// A bound or a default supplies a parameter only to a call that no
+    /// candidate takes without it, so it never outranks or ties one.
+    priv fn _prefer_unsupplied(self, cs: *[Candidate]) {
         var plain = false
         for var i: usize = 0; i < cs->size(); ++i {
-            plain = plain || (*cs)[i].viable() && !(*cs)[i].bound_deduced
+            plain = plain || (*cs)[i].viable() && !(*cs)[i].supplied
         }
 
         if !plain {
@@ -1818,16 +2175,17 @@ pub class OverloadResolution {
 
         for var i: usize = 0; i < cs->size(); ++i {
             var *c = &(*cs)[i]
-            if c->viable() && c->bound_deduced {
+            if c->viable() && c->supplied {
                 c->reject()
-                c->reason = "its generic arguments come from a bound, so a candidate the arguments decide is taken"
+                c->reason = "a bound or a default gives a generic argument, so a candidate needing neither is taken"
             }
         }
     }
 
     /// A generic candidate whose `requires` clause is known false for its
-    /// deduced arguments is not viable (requires.mdx: the clause is a
-    /// compile-time gate), so overloads with complementary clauses never
+    /// deduced arguments, or a member whose clause is known false for the
+    /// instance it is called on, is not viable (requires.mdx: the clause is
+    /// a compile-time gate), so overloads with complementary clauses never
     /// tie. Inline bounds are clause conjuncts (RequiresDesugar), so a
     /// failed `<T impl I>` counts the same, and so does a failed bound of
     /// the extension a member comes from. A clause that cannot be decided
@@ -1857,7 +2215,9 @@ pub class OverloadResolution {
             var cc   = ConformanceChecking(self.sc)
             var r    = ClauseFalse{}
             var what = "its 'requires' clause"
-            if c->generic && c->ded.is_complete(c->f) {
+            if cc.clause_of(c->f) != &null
+                && c->ded.is_complete(c->f)
+                && (c->generic || self._at_known_instance(c)) {
                 r = cc.clause_false(c->f, &c->ded)
             }
 
@@ -1969,6 +2329,41 @@ pub class OverloadResolution {
 
         var *ext? = decl_extension_of(f)
         return ext != &null && decl_generic_params(ext).size() > 0
+    }
+
+    /// Why the call `ded` binds cannot take `gap`'s default, "" when it can.
+    /// C++ is never given the default, so the call writes every argument out.
+    /// One that depends on its body's own parameters cannot (EmitIR,
+    /// _spells_dep_args) beside a pack of `f`'s, or where an argument is the
+    /// type of a pack's element.
+    priv fn _default_unwritten(self,
+                               f:   *FunctionDecl,
+                               ded: *Deduction,
+                               gap: *GenericParamDecl) -> string {
+        var *ext?         = decl_extension_of(f)
+        var none: [*Type]
+        if (ext == &null || ded->bound_args(unwrap!(ext), &none)) && ded->bound_args(f, &none) {
+            return ""
+        }
+
+        var name = self.sc->ctx->get_spelling(gap->name)
+        var gps  = decl_generic_params(f)
+        for var i: usize = 0; i < gps.size(); ++i {
+            if is_null_addr(gps[i]) {
+                continue
+            }
+
+            if gps[i]->is_pack {
+                return f"in a generic body '{name}' takes no default beside the parameter pack '{self.sc->ctx->get_spelling(gps[i]->name)}'; write the arguments ahead of the pack, '{self.tu.decl_name(f)}<...>'"
+            }
+
+            var *b? = ded->lookup(f, gps[i]->index)
+            if b != &null && pack_pattern(unwrap!(b)) != &null {
+                return f"'{name}' takes no default where an argument is an element of a parameter pack"
+            }
+        }
+
+        return ""
     }
 
     /// [temp.func.order]/2-6: `a` is more specialized than `b` when it is
@@ -2201,6 +2596,121 @@ pub class OverloadResolution {
         return false
     }
 
+    /// OvlResult::inout_rivals for winner `w`, called with `args`, `bound` as
+    /// receiver_bound. A rival is any candidate, viable or not (the missing
+    /// marker may be the one reason), that takes the arguments the backend is
+    /// given, every default written and a type pack's elements each its own,
+    /// with Kairo's `@inout` where an unmarked one goes. A C++ `T&` is none:
+    /// unmarked, it was ranked as C++ ranks it (cxx_lref_inout).
+    priv fn _inout_rivals(self,
+                          const cs: [Candidate],
+                          w:        *Candidate,
+                          args:     unsafe *[ArgInfo],
+                          bound:    bool) -> u8 {
+        var *wf? = w->f
+        if wf == &null || args == &null {
+            return 0
+        }
+
+        var ws:  usize = if (wf->is_method()) => (1) else => 0
+        var pack       = usize::MAX
+        for var k: usize = ws; k < wf->params.size(); ++k {
+            if param_is_type_pack(wf->params[k]) {
+                pack = k - ws
+            }
+        }
+
+        var run: usize = 0
+        for var i: usize = 0; pack != usize::MAX && i < w->arg_to_param.size(); ++i {
+            run += if (w->arg_to_param[i] == ARG_PACK_TAIL) => (1) else => 0
+        }
+
+        var given = wf->params.size() - ws
+        if pack != usize::MAX {
+            given = given + run - 1
+        }
+
+        var out:  u8    = 0
+        var elem: usize = 0
+        for var i: usize = 0; i < args->size() && i < w->arg_to_param.size(); ++i {
+            var *a = &(*args)[i]
+            // `of`: the winner's place; `at`: the argument the backend sees
+            var of = w->arg_to_param[i]
+            var at = of
+            if of == ARG_PACK_TAIL && pack != usize::MAX {
+                of = pack
+                at = pack + elem
+                elem += 1
+            } else if of >= wf->params.size() || !bound && of < ws {
+                continue
+            } else {
+                of = if (bound) => (of) else => of - ws
+                at = if (pack != usize::MAX && of > pack) => (of + run - 1) else => of
+            }
+
+            for var c: usize = 0; !a->marked && c < cs.size(); ++c {
+                var *rf? = cs[c].f
+                if rf != &null
+                    && rf != wf
+                    && !rf->is_imported()
+                    && self._inout_takes(unwrap!(rf), at, given, a->ty) {
+                    out = out | Expr::rival_bit(of)
+                }
+            }
+        }
+
+        return out
+    }
+
+    /// Kairo function `f` takes `given` arguments, the one at `at` by an
+    /// `@inout` that a `t` could bind. Not when either is a record and they
+    /// are neither one record, derived nor converted by C++; every doubt is a
+    /// yes.
+    priv fn _inout_takes(self, f: *FunctionDecl, at: usize, given: usize, t: *Type?) -> bool {
+        var s:    usize = if (f->is_method()) => (1) else => 0
+        var need: usize = 0
+        var most: usize = 0
+        for var k: usize = s; k < f->params.size(); ++k {
+            var *p = f->params[k]
+            need += if (p->default_val == &null && !p->is_pack) => (1) else => 0
+            most = if (p->is_pack || most == usize::MAX) => (usize::MAX) else => most + 1
+        }
+
+        if given < need || given > most || at + s >= f->params.size() {
+            return false
+        }
+
+        var *p = f->params[at + s]
+        if p->mode != ParamMode::Inout {
+            return false
+        }
+
+        // an imported call's `T&` result is the `T` place it names
+        var *x? = if (p->type_ != &null) => (self.tu.as_value(unwrap!(p->type_)->canonical)) else => &null
+        var *y? = self.tu.as_value(t)
+        if x == &null || y == &null || x->is_dependent() || y->is_dependent() {
+            return true
+        }
+
+        if !isa<RecordType>(x) && !isa<RecordType>(y) {
+            return true
+        }
+
+        // an imported class converts itself, to a reference too
+        if self.conv != &null && unwrap!(self.conv)->cxx_conversion_op(y, unwrap!(x)) != &null {
+            return true
+        }
+
+        if !isa<RecordType>(x) || !isa<RecordType>(y) {
+            return false
+        }
+
+        var *xd? = cast<RecordType>(unwrap!(x))->decl
+        return xd == cast<RecordType>(unwrap!(y))->decl
+            || isa_and_present<InterfaceDecl>(xd)
+            || Substitution(self.sc).derives_from(y, x)
+    }
+
     /// defer mode: whether `winners` leave the choice to the instance. A tie
     /// with an assumed candidate in it is not an ambiguity anyone can see
     /// yet. A lone assumed winner is a choice only when it is the ONLY viable
@@ -2250,31 +2760,185 @@ pub class OverloadResolution {
         return all && winners.size() > 1
     }
 
-    /// The winners no other winner beats on reference kind.
-    priv fn _ref_tiebreak(self,
-                          cs:            *[Candidate],
-                          const winners: [usize],
-                          margs:         unsafe *[ArgInfo],
-                          fargs:         unsafe *[ArgInfo]) -> [usize] {
+    /// `x` takes every argument at least as well as `y` and one better, by
+    /// rank: CxxRank between two imported functions, Kairo's own otherwise,
+    /// which orders no two conversions. A set of both kinds is compared pair
+    /// by pair, so adding a Kairo overload changes nothing between two C++
+    /// ones. An argument `y` takes better by a tiebreak between conversions
+    /// (`f64` for `1.0`, `T&&` for a temporary) is not taken as well by `x`.
+    ///
+    /// The object of an operator is its first operand: a member is compared
+    /// with a free operator on it too. Among members it decides nothing here,
+    /// a base's method being the derived class's own (_ref_better).
+    ///
+    /// `x` must be a call that can be made (_surely_callable).
+    priv fn _args_better(self,
+                         x:     *Candidate,
+                         y:     *Candidate,
+                         margs: unsafe *[ArgInfo],
+                         fargs: unsafe *[ArgInfo]) -> bool {
+        var mixed = x->free != y->free
+        var n     = self._operands(x, mixed)
+        if n != self._operands(y, mixed) {
+            return false
+        }
+
+        var cxx    = unwrap!(x->f)->is_imported() && unwrap!(y->f)->is_imported()
+        var better = false
+        for var k: usize = 0; k < n; ++k {
+            var jx = self._operand(x, k, mixed)
+            var jy = self._operand(y, k, mixed)
+            // no whole-candidate tiebreak below compares these two
+            if mixed && self._ref_prefers(&(*fargs)[k], jy.bind, jx.bind) {
+                return false
+            }
+
+            var o = self._arg_order(&jx, &jy, cxx)
+            if o < 0 {
+                return false
+            }
+
+            better = better || o > 0
+        }
+
+        if !better || !self._surely_callable(x) {
+            return false
+        }
+
+        for by in CONVERSION_TIES {
+            if self._better(by, y, x, margs, fargs) {
+                return false
+            }
+        }
+
+        return true
+    }
+
+    /// How many operands `c` is compared on: its arguments, and for a member
+    /// beside a free operator (`mixed`) the object ahead of them.
+    priv fn _operands(self, c: *Candidate, mixed: bool) -> usize {
+        return if (mixed && !c->free) => (c->judged.size() + 1) else => c->judged.size()
+    }
+
+    /// How `c` took operand `k` of _operands. An object reached as a base is
+    /// unranked: only the class knows whether a using-declaration makes the
+    /// method its own.
+    priv fn _operand(self, c: *Candidate, k: usize, mixed: bool) -> ArgJudgment {
+        if !mixed || c->free {
+            return c->judged[k]
+        }
+
+        if k > 0 {
+            return c->judged[k - 1]
+        }
+
+        var j = ArgJudgment{}
+        j.bind = c->recv_bind
+        j.rank = if (c->recv_own) => (CAND_EXACT) else => CAND_UNRANKED
+        return j
+    }
+
+    /// One argument as `x` and as `y` took it: 1 `x` better, 0 alike, -1
+    /// `y` better or not known. The best rank by value is as good as an
+    /// unknown one, and an unknown one is as good as nothing.
+    priv fn _arg_order(self, x: *ArgJudgment, y: *ArgJudgment, cxx: bool) -> i32 {
+        if x->rank == CAND_UNRANKED {
+            return -1
+        }
+
+        var rx = if (cxx) => (x->cxx as u8) else => x->rank
+        if y->rank == CAND_UNRANKED {
+            return if (rx == 0 && x->bind == RefBind::None) => (0) else => -1
+        }
+
+        var ry = if (cxx) => (y->cxx as u8) else => y->rank
+        if rx == ry {
+            return 0
+        }
+
+        return if (rx < ry) => (1) else => -1
+    }
+
+    /// `c` can be called at every instance, so it may beat another candidate
+    /// however the tiebreaks would order the two: nothing in its judgment
+    /// waits for an instance, its clauses are known to hold, it is not
+    /// deleted, the use site may name it, and it can take each argument: none
+    /// lacks the `&` it asks for or is an array it would copy.
+    priv fn _surely_callable(self, c: *Candidate) -> bool {
+        if c->verdict() != Verdict::Viable && c->verdict() != Verdict::SoftRejected {
+            return false
+        }
+
+        if unwrap!(c->f)->body_kind == FnBodyKind::Delete
+            || c->refuses_array
+            || (self.call_syntax && !c->inout_unmarked.is_empty()) {
+            return false
+        }
+
+        return unwrap!(c->f)->is_imported()
+            || (!self._clause_open(c)
+                && !AccessCheck(self.sc).refuses(
+                    unwrap!(c->f),
+                    self._through,
+                    self.use_fn,
+                    decl_is_ctor(c->f),
+                ))
+    }
+
+    /// Argument `a` of `c` gives parameter `p`, ranked at `pt`, an array type
+    /// that is refused on a deduced parameter: SC045E by value, SC413E for a
+    /// runtime array.
+    priv fn _refuses_array(self, c: *Candidate, a: *ArgInfo, p: *ParamDecl, pt: *Type?) -> bool {
+        if a->lit != LitKind::List
+            && !isa_and_present<FixedArrayType>(
+                canon_unqual(self.tu.as_value(a->ty)),
+            ) {
+            return false
+        }
+
+        var *dt? = if (p->type_ != &null) => (unwrap!(p->type_)->canonical) else => &null
+        if dt == &null || !(dt->is_dependent() || dt->in_generic_owner()) {
+            return false
+        }
+
+        var *st? = c->ded.substitute(pt)
+        return runtime_array_of(st) != &null || self.array_by_value(unwrap!(c->f), p, st)
+    }
+
+    /// `p`, a Kairo parameter whose declared type is generic, takes `pt`,
+    /// a fixed array, by value: the case SC045E rejects on a declared
+    /// `[T; N]`. A declared array type was reported at the declaration.
+    fn array_by_value(self, f: *FunctionDecl, p: *ParamDecl, pt: *Type?) -> bool {
+        if pt == &null || p->is_self || p->is_pack || p->is_const || p->mode != ParamMode::Value {
+            return false
+        }
+
+        if decl_is_imported(unsafe (f as *Decl))
+            || (!isa_and_present<FixedArrayType>(canon_unqual(pt))) {
+            return false
+        }
+
+        var *dt? = if (p->type_ != &null) => (unwrap!(p->type_)->canonical) else => &null
+        return dt != &null && !isa_and_present<FixedArrayType>(canon_unqual(dt))
+    }
+
+    /// The winners no other winner beats on `by`.
+    priv fn _unbeaten(self,
+                      by:            TieOrder,
+                      cs:            *[Candidate],
+                      const winners: [usize],
+                      margs:         unsafe *[ArgInfo],
+                      fargs:         unsafe *[ArgInfo]) -> [usize] {
         var keep: [usize]
         for var i: usize = 0; i < winners.size(); ++i {
-            var *ci    = &(*cs)[(((winners)[i]))]
+            var *ci    = &(*cs)[winners[i]]
             var beaten = false
-            for var j: usize = 0; j < winners.size(); ++j {
-                if i == j {
-                    continue
-                }
-
-                var        *cj   = &(*cs)[(((winners)[j]))]
-                var unsafe *args = if (cj->free) => (fargs) else => margs
-                if self._ref_better(cj, ci, args) {
-                    beaten = true
-                    break
-                }
+            for var j: usize = 0; j < winners.size() && !beaten; ++j {
+                beaten = i != j && self._better(by, &(*cs)[winners[j]], ci, margs, fargs)
             }
 
             if !beaten {
-                keep.push((winners)[i])
+                keep.push(winners[i])
             }
         }
 
@@ -2283,6 +2947,29 @@ pub class OverloadResolution {
         }
 
         return keep
+    }
+
+    /// `x` beats `y` on `by`.
+    priv fn _better(self,
+                    by:    TieOrder,
+                    x:     *Candidate,
+                    y:     *Candidate,
+                    margs: unsafe *[ArgInfo],
+                    fargs: unsafe *[ArgInfo]) -> bool {
+        var unsafe *args = if (x->free) => (fargs) else => margs
+        match by {
+            case TieOrder::Arguments {
+                return self._args_better(x, y, margs, fargs)
+            } case TieOrder::Reference {
+                return self._ref_better(x, y, args)
+            } case TieOrder::Integer {
+                return self._int_better(x, y)
+            } case TieOrder::Pointer {
+                return self._ptr_better(x, y, args)
+            } default {
+                return self._flit_better(x, y)
+            }
+        }
     }
 
     /// `x` beats `y` on reference kind: on no argument does `y` bind
@@ -2362,35 +3049,6 @@ pub class OverloadResolution {
         }
 
         return better
-    }
-
-    /// The winners no other winner beats on integer spelling.
-    priv fn _int_tiebreak(self, cs: *[Candidate], const winners: [usize]) -> [usize] {
-        var keep: [usize]
-        for var i: usize = 0; i < winners.size(); ++i {
-            var *ci    = &(*cs)[(((winners)[i]))]
-            var beaten = false
-            for var j: usize = 0; j < winners.size(); ++j {
-                if i == j {
-                    continue
-                }
-
-                if self._int_better(&(*cs)[(((winners)[j]))], ci) {
-                    beaten = true
-                    break
-                }
-            }
-
-            if !beaten {
-                keep.push((winners)[i])
-            }
-        }
-
-        if keep.size() == 0 { // defensive, as _ref_tiebreak.
-            return winners.copy()
-        }
-
-        return keep
     }
 
     /// `x` beats `y` on integer spelling: on no argument does `y` bind
@@ -2475,41 +3133,6 @@ pub class OverloadResolution {
         return held
     }
 
-    /// The winners no other winner beats on a pointer conversion.
-    priv fn _ptr_tiebreak(self,
-                          cs:            *[Candidate],
-                          const winners: [usize],
-                          margs:         unsafe *[ArgInfo],
-                          fargs:         unsafe *[ArgInfo]) -> [usize] {
-        var keep: [usize]
-        for var i: usize = 0; i < winners.size(); ++i {
-            var *ci    = &(*cs)[(((winners)[i]))]
-            var beaten = false
-            for var j: usize = 0; j < winners.size(); ++j {
-                if i == j {
-                    continue
-                }
-
-                var        *cj   = &(*cs)[(((winners)[j]))]
-                var unsafe *args = if (cj->free) => (fargs) else => margs
-                if self._ptr_better(cj, ci, args) {
-                    beaten = true
-                    break
-                }
-            }
-
-            if !beaten {
-                keep.push((winners)[i])
-            }
-        }
-
-        if keep.size() == 0 { // defensive, as _ref_tiebreak.
-            return winners.copy()
-        }
-
-        return keep
-    }
-
     /// `x` beats `y` on the pointer conversions both make at the Converted
     /// rank: on no argument is `x`'s worse, on at least one it is better
     /// (_ptr_order). Same alignment rule as _ref_better.
@@ -2544,10 +3167,18 @@ pub class OverloadResolution {
     }
 
     /// How a pointer argument `a` converted to `tx` compares with the same
-    /// argument converted to `ty`: 1 better, -1 worse, 0 unordered. Two
-    /// orderings of [over.ics.rank], both between conversions Kairo ranks
-    /// alike at Converted:
+    /// argument converted to `ty`: 1 better, -1 worse, 0 unordered. Three
+    /// orderings of [over.ics.rank], each between conversions Kairo ranks
+    /// alike:
     ///
+    /// - Function pointers (3.2.1): `@unwind(never) unsafe fn` beats
+    ///   `unsafe fn` for an argument that reaches both, a function that
+    ///   cannot unwind. C++ takes its `noexcept` parameter for it, so the
+    ///   other choice would run another function than the one checked. An
+    ///   argument that is no raw pointer (`&null`) orders only two types of
+    ///   one signature. An `@unwind(never)` pointer converts to `unsafe fn`
+    ///   and to a `fn` value, where a plain one is exact at the first: the
+    ///   raw type beats the value for it too.
     /// - Pointee cv (3.2.1): `*B` beats `*const B`, the first a subsequence
     ///   of the second plus a qualification conversion. A derived pointer
     ///   reaches both, so `cast(p)` with `cast(*Stmt)` beside `cast(*const
@@ -2577,6 +3208,41 @@ pub class OverloadResolution {
             if tx == &null || ty == &null || tx == ty {
                 return 0
             }
+        }
+
+        var *fx? = dyn_cast_if_present<FunctionPointerType>(canon_unqual(tx))
+        var *fy? = dyn_cast_if_present<FunctionPointerType>(canon_unqual(ty))
+        if fx != &null && fy != &null {
+            var at: *Type? = null
+            if a != &null && unwrap!(a)->ty != &null {
+                at = canon_unqual(
+                    self.tu.strip_nullable(self.tu.as_value(unwrap!(a)->ty)),
+                )
+            }
+
+            var *fa? = dyn_cast_if_present<FunctionPointerType>(at)
+            var raw  = fa != &null && fa->is_raw
+            if fa != &null && fa->is_noexcept && fx->is_raw != fy->is_raw {
+                return if (fx->is_raw) => (1) else => -1
+            }
+
+            if fx->is_noexcept != fy->is_noexcept {
+                var never  = fx->is_noexcept
+                var *may?  = if (never) => (ty) else => tx
+                var *held? = if (never) => (tx) else => ty
+                if !raw
+                    && self.sc->types->fn_with_raw(
+                        canon_unqual(may),
+                        true,
+                        true,
+                    ) != canon_unqual(held) {
+                    return 0
+                }
+
+                return if (never) => (1) else => -1
+            }
+
+            return 0
         }
 
         var *px? = dyn_cast_if_present<PointerType>(canon_unqual(tx))
@@ -2617,44 +3283,15 @@ pub class OverloadResolution {
             return 0
         }
 
-        if (qx & ~qy) == 0 {
+        if quals_fit(px->pointee, py->pointee) {
             return 1
         }
 
-        if (qy & ~qx) == 0 {
+        if quals_fit(py->pointee, px->pointee) {
             return -1
         }
 
         return 0
-    }
-
-    /// The winners no other winner beats on a float literal's type.
-    priv fn _flit_tiebreak(self, cs: *[Candidate], const winners: [usize]) -> [usize] {
-        var keep: [usize]
-        for var i: usize = 0; i < winners.size(); ++i {
-            var *ci    = &(*cs)[(((winners)[i]))]
-            var beaten = false
-            for var j: usize = 0; j < winners.size(); ++j {
-                if i == j {
-                    continue
-                }
-
-                if self._flit_better(&(*cs)[(((winners)[j]))], ci) {
-                    beaten = true
-                    break
-                }
-            }
-
-            if !beaten {
-                keep.push((winners)[i])
-            }
-        }
-
-        if keep.size() == 0 { // defensive, as _ref_tiebreak.
-            return winners.copy()
-        }
-
-        return keep
     }
 
     /// `x` beats `y` on untyped float literals: on no argument does `y`
@@ -2724,18 +3361,16 @@ pub class OverloadResolution {
                else => ExactFit::Alias
     }
 
-    /// ArgJudgment::flit_kind code for an int literal ranked Exact against an
-    /// imported `pt`: Natural the literal's own C type, Alias any other type
-    /// (a conversion to C++). Dependent: not judged. The literal's C type is
-    /// `nat` with alias bit `nat_alias`: (I32, false) for a plain literal,
-    /// C's `int` (i32 spelled `int`, not LLP64's `long` alias); a C macro's
-    /// own type otherwise, so a `long` one takes `f(long)` over `f(long
-    /// long)` although both are i64 on LP64.
-    priv fn _ilit_code(self,
-                       pt:        *Type?,
-                       alias:     bool,
-                       nat:       BuiltinKind,
-                       nat_alias: bool) -> ExactFit {
+    /// ArgJudgment::flit_kind code for int literal `a` ranked Exact against
+    /// `pt`, parameter `p` of an imported function: Natural the literal's own C
+    /// type, Alias any other type (a conversion to C++). Dependent: not judged,
+    /// the identity.
+    ///
+    /// A C macro has the type it was defined with. A plain literal is an
+    /// `int` (i32 spelled `int`, not LLP64's `long` alias), past it a `long`,
+    /// or `long long` where `long` is 32 bits. From 2^31 to 2^32 - 1 a hex one
+    /// is an `unsigned`, and `-2147483648` is a `long`: C++ negates the long.
+    priv fn _ilit_code(self, a: *ArgInfo, pt: *Type?, p: *ParamDecl) -> ExactFit {
         if pt == &null || pt->is_dependent() {
             return ExactFit::Unjudged
         }
@@ -2752,11 +3387,59 @@ pub class OverloadResolution {
             return ExactFit::Unjudged
         }
 
-        if alias == nat_alias && self.tu.kind_of(t) == nat {
-            return ExactFit::Natural
+        var nat   = BuiltinKind::I32
+        var alias = a->lit_nat_alias
+        if a->lit_nat != 255 {
+            nat = a->lit_nat as BuiltinKind
+        } else {
+            nat = self.tu.kind_of(self._literal_default(a, pt))
+            if !a->lit_big && a->lit_hi == 0 && a->lit_lo >> 31 == 1 {
+                if !a->lit_based {
+                    nat = BuiltinKind::I64
+                } else if !a->lit_neg { // a negated one is written exactly typed.
+                    nat = BuiltinKind::U32
+                }
+            }
+
+            // Darwin's `long` is the alias of its `long long` i64.
+            alias = (nat == BuiltinKind::I64 || nat == BuiltinKind::U64)
+                && self.tu.pointer_width() == 64
+                && !self.tu.size_is_fixed(nat == BuiltinKind::I64)
         }
 
-        return ExactFit::Alias
+        return if (p->cxx_int_alias == alias && self.tu.kind_of(t) == nat) => (ExactFit::Natural)
+               else => ExactFit::Alias
+    }
+
+    /// ArgJudgment::cxx for argument `a` at parameter `p` of an imported
+    /// function, from what the rest of `j` recorded: where Kairo's rank and
+    /// C++'s differ, int_kind and flit_kind already hold C++'s answer.
+    priv fn _cxx_rank(self, j: *ArgJudgment, a: *ArgInfo, p: *ParamDecl) -> CxxRank {
+        if j->int_kind == ExactFit::Alias || j->flit_kind == ExactFit::Alias {
+            return CxxRank::Conversion
+        }
+
+        if j->rank == CAND_EXACT || j->int_kind == ExactFit::Natural {
+            return CxxRank::Identity
+        }
+
+        var *from? = self.tu.as_value(a->ty)
+        var *to?   = self.tu.as_value(j->target)
+        if a->lit != LitKind::None || from == &null || to == &null {
+            return CxxRank::Conversion
+        }
+
+        if unwrap!(self.conv)->qualification(from, to) {
+            return CxxRank::Qualification
+        }
+
+        // `long` where it is as wide as `int` is no promotion, nor is a
+        // `long double` as wide as `double`.
+        if !p->cxx_int_alias && !p->cxx_float_alias && unwrap!(self.conv)->cxx_promotes(from, to) {
+            return CxxRank::Promotion
+        }
+
+        return CxxRank::Conversion
     }
 
     /// `Base::Base(self, other)` in a derived `@copy`/`@move` constructor:
@@ -3014,11 +3697,69 @@ pub class OverloadResolution {
         return t
     }
 
+    /// Requirements of interfaces that bound the receiver type `t`, tied: in
+    /// the taken branch of an `eval if t impl I` the witness is that of I, so
+    /// the innermost condition in force that gives one of `winners` keeps
+    /// those it gives. Two of one condition, or of the declared bounds, stay
+    /// tied.
+    priv fn _branch_tiebreak(self, cs: *[Candidate], const winners: [usize], t: *Type?) -> [usize] {
+        var *head? = self.tu.as_value(t)
+        if self.eval_conds == &null || head == &null {
+            return winners.copy()
+        }
+
+        var homes: [*Decl]
+        for var i: usize = 0; i < winners.size(); ++i {
+            var *f?  = (*cs)[winners[i]].f
+            var *dc? = if (f != &null) => (f->semantic_dc) else => &null
+            var *d?  = if (dc != &null) => (dc->owner_decl()) else => &null
+            if !isa_and_present<InterfaceDecl>(d) {
+                return winners.copy()
+            }
+
+            homes.push(unwrap!(NameLookup::representative(d)))
+        }
+
+        var sub = Substitution(self.sc)
+        var n   = self.eval_conds->size()
+        while n > 0 {
+            n -= 1
+            var ks: [*ConstraintExpr]
+            self.tu.branch_conjuncts((*self.eval_conds)[n], &ks)
+            var given: [usize]
+            for var i: usize = 0; i < winners.size(); ++i {
+                for var j: usize = 0; j < ks.size(); ++j {
+                    // a condition whose branch this is not (an `else`) has
+                    // no conjunct in force
+                    if ks[j] in self.sc->clause_bounds
+                        && !is_null_addr(ks[j]->rhs)
+                        && self.tu.clause_names(ks[j], unwrap!(head))
+                        && sub.iface_reaches(ks[j]->rhs->canonical, homes[i], 0) {
+                        given.push(winners[i])
+                        break
+                    }
+                }
+            }
+
+            if given.size() > 0 {
+                return given
+            }
+        }
+
+        return winners.copy()
+    }
+
     /// The record `f` is a member of, as its pattern's representative (an
     /// instance's members and the pattern's are one class for this
     /// question), an extension's member of the class it extends; null for
     /// a free function or an interface requirement.
     priv fn _method_owner(self, f: *FunctionDecl?) -> *Decl? {
+        var *owner? = self._declaring_type(f)
+        return if (isa_and_present<ClassDecl>(owner)) => (owner) else => &null
+    }
+
+    /// _method_owner for a member of any type, a struct's too.
+    priv fn _declaring_type(self, f: *FunctionDecl?) -> *Decl? {
         if f == &null || f->semantic_dc == &null {
             return &null
         }
@@ -3034,7 +3775,7 @@ pub class OverloadResolution {
             owner = self.tu.extended_record(ext)
         }
 
-        if owner == &null || !isa<ClassDecl>(owner) {
+        if owner == &null {
             return &null
         }
 
@@ -3313,7 +4054,13 @@ pub class OverloadResolution {
     /// implicit object is not one of them (no explicit object parameters
     /// are imported), so a `Type::m(obj, ...)` call drops `obj`. Anything
     /// clang cannot be shown leaves the candidate as Kairo judged it.
-    priv fn _clang_substitute(self, c: *Candidate, args: unsafe *[ArgInfo], has_receiver: bool) {
+    ///
+    /// `proof` is deduce_call's: only a certain answer sets `cxx_spec`.
+    priv fn _clang_substitute(self,
+                              c:            *Candidate,
+                              args:         unsafe *[ArgInfo],
+                              has_receiver: bool,
+                              proof:        bool = false) {
         if self.sc->foreign == &null || args == &null {
             return
         }
@@ -3502,6 +4249,7 @@ pub class OverloadResolution {
             fid,
             alt,
             unsafe &conv_at,
+            proof,
         )
 
         if keep == 1 {
@@ -3629,6 +4377,8 @@ pub class OverloadResolution {
                 return true
             }
 
+            // SemaContext::pack_argument, which no parameter but a pack is.
+            a = argument_value_type(a)
             if GenericArgs::is_value(a) != gp->is_const_param {
                 c->reject()
                 var nm = self.sc->ctx->get_spelling(gp->name)
@@ -3687,6 +4437,29 @@ pub class OverloadResolution {
 
         var *owner? = unwrap!(dc)->owner_decl()
         return owner != &null && decl_spec_kind(owner) == SpecKind::Partial
+    }
+
+    /// `c` is a member whose types' parameters are all bound to concrete
+    /// arguments, those of the types around them included. In a generic body
+    /// one is open or unbound, and the bounds answer for the clause.
+    priv fn _at_known_instance(self, c: *Candidate) -> bool {
+        var *dc? = unwrap!(c->f)->semantic_dc
+        if dc == &null || !unwrap!(dc)->is_type_scope() {
+            return false
+        }
+
+        while dc != &null && unwrap!(dc)->is_type_scope() {
+            var *owner?         = unwrap!(dc)->owner_decl()
+            var args:   [*Type]
+            if owner == &null
+                || !c->ded.bound_args(unwrap!(NameLookup::representative(owner)), &args) {
+                return false
+            }
+
+            dc = unwrap!(dc)->dc_parent
+        }
+
+        return true
     }
 
     /// `f` is declared in the body of the pattern `receiver` is a
@@ -3770,10 +4543,10 @@ pub class OverloadResolution {
             sq = sq | QUAL_CONST
         }
 
-        var oq = canon_quals(receiver)
+        var oq = self_quals(receiver)
         if (oq & ~sq) != 0 {
             c->reject()
-            c->reason = self.not_const_reason(unwrap!(c->f))
+            c->reason = self._self_reason(unwrap!(c->f), receiver)
             c->const_reject = true
             return
         }
@@ -3781,6 +4554,10 @@ pub class OverloadResolution {
         c->recv_bind  = if ((sq & QUAL_CONST) != 0) => (RefBind::ConstLRef) else => RefBind::LRef
         c->recv_const = (oq & QUAL_CONST) != 0
         c->recv_quals = sq & (QUAL_CONST | QUAL_VOLATILE)
+        c->recv_own = self._declaring_type(c->f) == NameLookup::representative(
+            self.tu.pattern_of(self.tu.record_decl(receiver)),
+        )
+
         // A ref-qualified method's implicit object parameter IS a reference
         // ([over.match.funcs]/4) and binds like one: `q() &` an lvalue
         // only (`const &` anything), `q() &&` an rvalue only. Without a
@@ -3824,6 +4601,8 @@ pub class OverloadResolution {
             if is_null_addr(els[i]) || pack_pattern(els[i]) != &null {
                 return false
             }
+
+            els[i] = argument_value_type(els[i])
         }
 
         c->pack_elems = std::move(els)
@@ -4036,7 +4815,8 @@ pub class OverloadResolution {
                 }
 
                 c->reject()
-                c->reason = f"expects {nparams} argument(s), {args->size()} given"
+                c->bad_count = true
+                c->reason    = f"expects {nparams} argument(s), {args->size()} given"
                 return
             }
 
@@ -4065,6 +4845,7 @@ pub class OverloadResolution {
             var *kg? = param_type_pack_param(params[pack_at])
             if kg != &null && self._known_pack(c, unwrap!(kg)) && pack_n != c->pack_elems.size() {
                 c->reject()
+                c->bad_count = true
                 c->reason = f"'{self.tu.param_name(params[pack_at])}' takes {c->pack_elems.size()} argument(s), one for each type given for its pack, and {pack_n} were passed"
                 return
             }
@@ -4091,7 +4872,8 @@ pub class OverloadResolution {
             var pn = self.tu.param_name(params[j])
             c->reason_code = DiagID::SC021E
             c->reject()
-            c->reason = f"missing argument for parameter '{pn}'"
+            c->bad_count = true
+            c->reason    = f"missing argument for parameter '{pn}'"
             return
         }
 
@@ -4187,6 +4969,7 @@ pub class OverloadResolution {
             order.push(later[i])
         }
 
+        c->ded.given = c->ded.bindings.size()
         // for each binding, the argument that made it; usize::MAX: none did
         var from: [usize]
         for var oi: usize = 0; oi < order.size(); ++oi {
@@ -4198,10 +4981,8 @@ pub class OverloadResolution {
             var *a = &(*args)[i]
             var pi = c->arg_to_param[i]
             if pi == ARG_C_VARARG { // Converted, unchecked.
-                if c->rank < CAND_CONVERTED {
-                    c->rank = CAND_CONVERTED
-                }
-
+                c->rank_arg(i, CAND_CONVERTED)
+                c->judged[i].cxx = CxxRank::Ellipsis
                 continue
             }
 
@@ -4453,20 +5234,33 @@ pub class OverloadResolution {
                         ))) {
                 c->user_convs.push(i)
                 c->clang_convs.push(i)
-                if c->rank < CAND_USER_CONV {
-                    c->rank = CAND_USER_CONV
-                }
-
+                c->rank_arg(i, CAND_USER_CONV)
+                c->judged[i].cxx = CxxRank::User
                 continue
             }
 
             if uvia != "" && cxx_conv {
                 c->user_convs.push(i)
-                if c->rank < CAND_USER_CONV {
-                    c->rank = CAND_USER_CONV
+                c->rank_arg(i, CAND_USER_CONV)
+                c->judged[i].cxx = CxxRank::User
+                continue
+            }
+
+            if r == ImplicitRank::None
+                && mode != ParamMode::Inout
+                && pi != ARG_PACK_TAIL
+                && c->generic
+                && unwrap!(f)->is_imported()
+                && (!a->marked)
+                && has_opaque_ffi(pt) {
+                if c->unread == &null {
+                    c->unread = p
                 }
 
-                continue
+                if self._past_unread {
+                    c->judged[i].rank = CAND_UNRANKED
+                    continue
+                }
             }
 
             if r == ImplicitRank::None {
@@ -4489,6 +5283,11 @@ pub class OverloadResolution {
                     var *ca? = dyn_cast_if_present<UnaryOperatorExpr>(a->expr)
                     if ca != &null && ca->const_addr {
                         c->reason = f"parameter '{pn}' is {LangAttrs::quoted(LangAttrs::param_inout())} and writes its argument; 'const &' makes a pointer to const, not the '&' marker"
+                    }
+
+                    if self._names_atomic(a) {
+                        c->reason       = self.atomic_inout_reason(pt)
+                        c->const_reject = false
                     }
 
                     // `&x[k]` where the type's `op []=` is only the setter
@@ -4528,6 +5327,7 @@ pub class OverloadResolution {
 
                 c->reject()
                 c->reason = f"cannot convert argument of type '{got}' to parameter '{pn}' of type '{self.tu.str_apart(shown, a->ty)}'"
+                c->reason += self._atomic_hint(a, shown)
                 var *g? = dyn_cast_if_present<GenericParamType>(shown)
                 for var k: usize = 0; g != &null && k < from.size(); ++k {
                     var *b = &c->ded.bindings[k]
@@ -4631,9 +5431,10 @@ pub class OverloadResolution {
                 r = ImplicitRank::Converted
             }
 
-            if r == ImplicitRank::Converted && c->rank < CAND_CONVERTED {
-                c->rank = CAND_CONVERTED
-            }
+            c->rank_arg(
+                i,
+                if (r == ImplicitRank::Exact) => (CAND_EXACT) else => CAND_CONVERTED,
+            )
 
             // An `@inout` binding IS a `T&` binding for the reference tiebreak.
             if r == ImplicitRank::Exact {
@@ -4722,22 +5523,21 @@ pub class OverloadResolution {
             }
 
             // An imported overload set is ranked as C++ ranks it (docs:
-            // c-cpp.mdx, Overloading), and to C++ an unsuffixed `7` is an
-            // int: the identity to `int`, a conversion to everything else.
+            // c-cpp.mdx, Overloading), and to C++ an unsuffixed `7` is the
+            // identity to its own C type, a conversion to everything else.
             // Kairo's literal takes any integer or float it fits (§5), so
             // without this `f(int)` / `f(unsigned)` / `f(double)` all rank
             // Exact and `f(7)` would be ambiguous. Same code space and
             // tiebreak as a float literal. Kairo's own overloads keep the
             // documented closed list of tiebreaks: none orders an int literal.
             if r == ImplicitRank::Exact && a->lit == LitKind::Int && unwrap!(f)->is_imported() {
-                var nat = if (a->lit_nat == 255) => (BuiltinKind::I32)
-                          else => (a->lit_nat as BuiltinKind)
-                c->judged[i].flit_kind = self._ilit_code(
-                    pt,
-                    p->cxx_int_alias,
-                    nat,
-                    a->lit_nat_alias,
-                )
+                c->judged[i].flit_kind = self._ilit_code(a, pt, p)
+            }
+
+            if unwrap!(f)->is_imported() {
+                c->judged[i].cxx = self._cxx_rank(&c->judged[i], a, p)
+            } else if self._refuses_array(c, a, p, pt) {
+                c->refuses_array = true
             }
 
             if mode == ParamMode::Inout && !a->marked {
@@ -4757,10 +5557,12 @@ pub class OverloadResolution {
             return
         }
 
-        // A parameter no argument mentions comes from the bounds. Not for an
-        // operator, a constructor, a call through a dependent type or one
-        // whose home is a generic record or extension left unnamed: such a
-        // call names no generic arguments and C++ cannot deduce this one.
+        // A parameter no argument mentions comes from the bounds, then from its
+        // default, as a construction's does (_inferred_gap). Not for an
+        // operator, a constructor or a call whose home is a generic record or
+        // extension left unnamed: such a call names no generic arguments and
+        // C++ cannot deduce this one. A bound through a dependent type has no
+        // instance to read.
         var open_home = receiver == &null
             && qualifier == &null
             && (self._of_generic_extension(f)
@@ -4771,11 +5573,24 @@ pub class OverloadResolution {
             && !unwrap!(f)->is_imported()
             && !unwrap!(f)->is_operator
             && !decl_is_ctor(f)
-            && (receiver == &null || !receiver->is_dependent())
-            && (qualifier == &null || !qualifier->is_dependent())
             && !c->ded.is_complete(f) {
-            bound_why       = ConformanceChecking(self.sc).deduce_from_bounds(unwrap!(f), &c->ded)
-            c->bound_deduced = c->ded.is_complete(f)
+            if (receiver == &null || !receiver->is_dependent())
+                && (qualifier == &null || !qualifier->is_dependent()) {
+                bound_why = ConformanceChecking(self.sc).deduce_from_bounds(unwrap!(f), &c->ded)
+            }
+
+            var *gap? = c->ded.first_unbound(f)
+            var ga    = GenericArgs(self.sc)
+            ga.report = false
+            ga.fill_defaults(unwrap!(f), &c->ded)
+            c->supplied = c->ded.is_complete(f)
+            if c->supplied && gap != &null {
+                c->reason = self._default_unwritten(unwrap!(f), &c->ded, gap)
+                if c->reason.size() > 0 {
+                    c->reject()
+                    return
+                }
+            }
         }
 
         if c->generic && !c->ded.is_complete(f) {
@@ -4823,6 +5638,22 @@ pub class OverloadResolution {
     /// (_judge's order).
     priv fn _lit_waits(self, a: *ArgInfo, pt: *Type?, imported: bool) -> bool {
         return a->lit != LitKind::None && !imported && pt != &null && unwrap!(pt)->is_dependent()
+    }
+
+    /// Literal `a` at a parameter `pt` of an imported template whose T another
+    /// argument bound: C++ deduces T from the literal as well, and drops the
+    /// template where the two disagree. A T that the call wrote, or that the
+    /// receiver gives, is not deduced: the literal converts to it.
+    priv fn _lit_deduces(self, c: *Candidate, a: *ArgInfo, pt: *Type?) -> bool {
+        return c->f != &null
+            && unwrap!(c->f)->is_imported()
+            && self._plain_lit(a)
+            && c->ded.from_argument(pt)
+    }
+
+    /// An untyped number or a null.
+    priv fn _plain_lit(self, a: *ArgInfo) -> bool {
+        return a->lit == LitKind::Int || a->lit == LitKind::Float || a->lit == LitKind::NullPtr
     }
 
     /// A construction inferring its record's arguments: what its seed
@@ -4875,7 +5706,7 @@ pub class OverloadResolution {
                     && !gp->ffi_has_default
                     && gp->default_type == &null
                     && c->ded.lookup(owner, gp->index) == &null {
-                    c->bound_deduced = true
+                    c->supplied = true
                 }
             }
 
@@ -5241,7 +6072,10 @@ pub class OverloadResolution {
         var cxx = c->f != &null && unwrap!(c->f)->is_imported()
         // A parameter the receiver already decided ranks as the type it is: a
         // literal takes it (§5), an argument converts to it, nothing re-deduces it.
-        if c->ded.seeded && pt != &null && (pt->is_dependent() || pt->in_generic_owner()) {
+        if c->ded.seeded
+            && pt != &null
+            && (pt->is_dependent() || pt->in_generic_owner())
+            && !self._lit_deduces(c, a, pt) {
             var *s? = c->ded.substitute(pt)
             if s != &null {
                 pt = s
@@ -5269,7 +6103,7 @@ pub class OverloadResolution {
                 return ImplicitRank::None
             }
 
-            if ty == &null {
+            if ty == &null || self._names_atomic(a) {
                 return ImplicitRank::None
             }
 
@@ -5440,6 +6274,13 @@ pub class OverloadResolution {
                     }
                 }
 
+                // A number or a null is a prvalue: it binds no `T &`.
+                if self._plain_lit(a)
+                    && isa_and_present<CXXLValueRefType>(canon_unqual(pt))
+                    && !canon_has_const(cast<CXXLValueRefType>(unwrap!(canon_unqual(pt)))->referee) {
+                    return ImplicitRank::None
+                }
+
                 // A literal is a prvalue: it binds a deduced `T&&` as its
                 // referee matched.
                 if ur != ImplicitRank::None && isa_and_present<CXXRValueRefType>(canon_unqual(pt)) {
@@ -5472,6 +6313,17 @@ pub class OverloadResolution {
                 lvalue,
                 a->is_const,
             )
+
+            if u == ImplicitRank::None {
+                var *nt? = self._never_arg(a, pt)
+                if nt != &null {
+                    u = c->ded.unify_call_arg(c->f, pt, nt, lvalue, a->is_const)
+                    // as good as the name's own way to the deduced type
+                    if u == ImplicitRank::Exact {
+                        u = unwrap!(self.conv)->noexcept_value(a->expr, a->ty, nt)
+                    }
+                }
+            }
 
             if u == ImplicitRank::None {
                 // a view of the argument (`[T; 4]` as `[T;]`, `[T;]` or
@@ -5541,6 +6393,13 @@ pub class OverloadResolution {
             r = ImplicitRank::Converted
         }
 
+        // A function's name at an `@unwind(never)` parameter: the value as it
+        // is, as to C++, when no exception leaves the function (_ptr_order),
+        // a conversion when its C++ name does not say so.
+        if r == ImplicitRank::None {
+            r = unwrap!(self.conv)->noexcept_value(a->expr, a->ty, pt)
+        }
+
         return r
     }
 
@@ -5569,6 +6428,8 @@ pub class OverloadResolution {
             }
         }
 
+        var cxx     = c->f != &null && unwrap!(c->f)->is_imported()
+        var deduced = want == &null && self._lit_deduces(c, a, pt)
         if want == &null && (c->ded.seeded || a->lit != LitKind::None) {
             want = c->ded.substitute(pt)
         }
@@ -5577,13 +6438,25 @@ pub class OverloadResolution {
             return ImplicitRank::None
         }
 
+        // `f(l, 1)` on a C++ `f(T, T)` with l: i64: to C++ T is both a long
+        // and an int, and the template no candidate; so is a `T *` given a
+        // null. Kept viable below every other one: alone, `f(d, 1)` with d: f64
+        // takes the literal at f64.
+        if deduced {
+            c->rank = CAND_LAST
+        }
+
         want = canon_unqual(want)
         if a->lit != LitKind::None {
-            var cxx = c->f != &null && unwrap!(c->f)->is_imported()
             return self._rank_literal_arg(a, want, cxx)
         }
 
-        return unwrap!(self.conv)->implicit_arg(a->ty, want, a->cat, a->is_const)
+        var r = unwrap!(self.conv)->implicit_arg(a->ty, want, a->cat, a->is_const)
+        if r == ImplicitRank::None {
+            r = unwrap!(self.conv)->noexcept_value(a->expr, a->ty, want)
+        }
+
+        return r
     }
 
     /// A literal is a PRVALUE of whatever type it takes. Against a reference
@@ -5990,13 +6863,22 @@ pub class OverloadResolution {
     }
 
     /// The type a range literal has where nothing asks for one: its record
-    /// over the join of its bounds' own defaults, `usize` for `..`.
+    /// over the join of its bounds' defaults or types, `usize` for `..`. Null
+    /// when a bound is typed only per instance (fewer shapes than written
+    /// bounds): the range has no type of its own to deduce from.
     priv fn _range_default(self, a: *ArgInfo) -> *Type? {
+        var written = (a->lit_bits & RANGE_HAS_BEGIN) + (a->lit_bits & RANGE_HAS_END) / RANGE_HAS_END
+        if a->elems_n < written as usize {
+            return &null
+        }
+
         var e: *Type? = null
         for var i: usize = 0; i < a->elems_n; ++i {
-            var *el = &self.list_shapes[a->elems_lo + i]
-            var sub = el->literal_arg()
-            var *t? = self._literal_default(&sub, &null)
+            var *t? = self._shape_default(
+                &self.list_shapes[a->elems_lo + i],
+                &null,
+            )
+
             if t == &null {
                 return &null
             }
@@ -6026,7 +6908,10 @@ pub class OverloadResolution {
         }
 
         if el->ty != &null {
-            return unwrap!(self.conv)->implicit(el->ty, elem)
+            var r = unwrap!(self.conv)->implicit(el->ty, elem)
+            return if (r == ImplicitRank::None) => (
+                unwrap!(self.conv)->noexcept_value(el->expr, el->ty, elem)
+            ) else => r
         }
 
         return ImplicitRank::None
@@ -6280,6 +7165,21 @@ pub class OverloadResolution {
         }
 
         return self.tu.is_c_string_param(canon_unqual(rr))
+    }
+
+    /// The `@unwind(never)` form of `a`'s type, which the parameter `pt` of
+    /// that form deduces from, when `a` goes there by name
+    /// (Conversion::noexcept_value); null otherwise.
+    priv fn _never_arg(self, a: *ArgInfo, pt: *Type?) -> *Type? {
+        var *pf? = never_raw_fn(self.tu.strip_nullable(self.tu.as_value(pt)))
+        var *af? = dyn_cast_if_present<FunctionPointerType>(canon_unqual(a->ty))
+        if pf == &null || !pf->is_noexcept || af == &null || !af->is_raw {
+            return &null
+        }
+
+        var *nt? = self.sc->types->fn_with_raw(af, true, true)
+        return if (unwrap!(self.conv)->noexcept_value(a->expr, a->ty, nt) != ImplicitRank::None) => (nt)
+               else => &null
     }
 
     /// The type a by-value parameter of an imported template deduces from
@@ -6727,8 +7627,19 @@ pub class OverloadResolution {
 
         var shown: usize = 0
         var fixed        = utargets.size() > 1
-        for var i: usize = 0; i < cs->size() && shown < 6; ++i {
-            var *c = &(*cs)[i]
+        // Where some candidates are left out, those that take this many
+        // arguments go first: the one the call meant is among them.
+        var order: [usize]
+        for var late: usize = 0; late < 2; ++late {
+            for var i: usize = 0; i < cs->size(); ++i {
+                if (cs->size() > 6 && (*cs)[i].bad_count) == (late == 1) {
+                    order.push(i)
+                }
+            }
+        }
+
+        for var i: usize = 0; i < order.size() && shown < 6; ++i {
+            var *c = &(*cs)[order[i]]
             b.note(unwrap!(c->f)->range.start, f"candidate not viable: {c->reason}")->child_first(
                 unwrap!(c->f)->range,
             )
@@ -6876,7 +7787,7 @@ pub class OverloadResolution {
     }
 
     /// `margs` / `fargs` are the argument lists the winners were judged
-    /// against, chosen per winner by Candidate::free as in _ref_tiebreak.
+    /// against, chosen per winner by Candidate::free as in _better.
     /// SC320E for a tie among `winners` when at least one has a clause
     /// conjunct that tests an open parameter (a parameter of the generic
     /// whose body makes the call) and its bounds leave undecided
@@ -7059,13 +7970,14 @@ pub fn literal_shape_of(ctx: *ASTContext, e_in: *Expr, a: *ArgInfo) -> bool {
             return false
         }
 
-        a->lit      = LitKind::Int
-        a->lit_lo   = n->get_value_lo()
-        a->lit_hi   = n->get_value_hi()
-        a->lit_big  = n->is_big()
-        a->lit_bits = n->big_bits()
-        a->lit_neg  = neg
-        a->lit_text = n->imm->float_text()
+        a->lit       = LitKind::Int
+        a->lit_lo    = n->get_value_lo()
+        a->lit_hi    = n->get_value_hi()
+        a->lit_big   = n->is_big()
+        a->lit_bits  = n->big_bits()
+        a->lit_neg   = neg
+        a->lit_based = n->imm->base != 10
+        a->lit_text  = n->imm->float_text()
         // A resolved C macro is untyped like any literal, but its C type
         // is what C++ ranks an imported overload set by.
         if n->foreign != u32::MAX && n->is_pinned() {
@@ -7137,6 +8049,23 @@ pub fn literal_expr_shape_of(e_in: *Expr, a: *ArgInfo) -> bool {
     return true
 }
 
+/// `a` as the untyped integer that `e`, untyped integer literals or arithmetic
+/// over them, comes to, negative steps included; false for anything else.
+pub fn literal_result_of(e: *Expr, a: *ArgInfo) -> bool {
+    var v: i64 = 0
+    if !_fold_lit_int(e, &v, 0, true) {
+        return false
+    }
+
+    a->lit      = LitKind::Int
+    a->lit_neg  = v < 0
+    a->lit_lo   = (if (v < 0) => (-v) else => v) as u64
+    a->lit_hi   = 0
+    a->lit_big  = false
+    a->lit_bits = 0
+    return true
+}
+
 /// The rank of the arms `arms` when each folds (_fold_lit_int) or is a
 /// folded one negated; a block or typed arm does not. `out` is the
 /// magnitude that decides what fits: the largest arm, or with a negative
@@ -7182,8 +8111,9 @@ priv fn _fold_arms(arms: *[*Expr?], out: *i64, neg: *bool) -> bool {
 /// Fold `e_in` into `out` when it is untyped integer literals under
 /// builtin binary integer operators, every step non-negative and below
 /// 2^62, so no step overflows i64; anything else is not folded (and
-/// stays the i32 arithmetic it was).
-priv fn _fold_lit_int(e_in: *Expr, out: *i64, depth: u32) -> bool {
+/// stays the i32 arithmetic it was). With `neg` a step may be negative, by
+/// a minus or a `~` too.
+priv fn _fold_lit_int(e_in: *Expr, out: *i64, depth: u32, neg: bool = false) -> bool {
     if depth > 32 {
         return false
     }
@@ -7209,6 +8139,19 @@ priv fn _fold_lit_int(e_in: *Expr, out: *i64, depth: u32) -> bool {
         return true
     }
 
+    if neg && isa_and_present<UnaryOperatorExpr>(e) {
+        var u    = cast_present<UnaryOperatorExpr>(e)
+        var flip = u->op_token.kind == TokenKind::OpTilde
+        if u->resolved_op != &null
+            || !flip && u->op_token.kind != TokenKind::OpMinus
+            || !_fold_lit_int(u->operand, out, depth + 1, neg) {
+            return false
+        }
+
+        *out = if (flip) => (-*out - 1) else => -*out
+        return *out > -lim
+    }
+
     if !isa_and_present<BinaryOperatorExpr>(e) {
         return false
     }
@@ -7220,7 +8163,7 @@ priv fn _fold_lit_int(e_in: *Expr, out: *i64, depth: u32) -> bool {
 
     var l: i64 = 0
     var r: i64 = 0
-    if !_fold_lit_int(b->lhs, &l, depth + 1) || !_fold_lit_int(b->rhs, &r, depth + 1) {
+    if !_fold_lit_int(b->lhs, &l, depth + 1, neg) || !_fold_lit_int(b->rhs, &r, depth + 1, neg) {
         return false
     }
 
@@ -7245,18 +8188,19 @@ priv fn _fold_lit_int(e_in: *Expr, out: *i64, depth: u32) -> bool {
 
         res = if (k == TokenKind::OpSlash) => (l / r) else => l % r
     } else if k == TokenKind::OpLessLess || k == TokenKind::OpGreaterGreater {
-        if r < 0 || r > 62 || l < 0 {
+        if r < 0 || r > 62 || l < 0 && !neg {
             return false
         }
 
         if k == TokenKind::OpGreaterGreater {
             res = l >> r
         } else {
-            if l >= lim >> r {
+            var m = if (l < 0) => (-l) else => l
+            if m >= lim >> r {
                 return false
             }
 
-            res = l << r
+            res = if (l < 0) => (-(m << r)) else => m << r
         }
     } else if k == TokenKind::OpAmp {
         res = l & r
@@ -7271,7 +8215,7 @@ priv fn _fold_lit_int(e_in: *Expr, out: *i64, depth: u32) -> bool {
     // Never negative: each leaf takes the parameter's type once
     // selected, so an unsigned one would see a value its ranking never
     // saw (`-(4) + 8` at a usize is SC075E at the `4`).
-    if res >= lim || res < 0 {
+    if res >= lim || res <= -lim || !neg && res < 0 {
         return false
     }
 
@@ -7279,44 +8223,126 @@ priv fn _fold_lit_int(e_in: *Expr, out: *i64, depth: u32) -> bool {
     return true
 }
 
-/// The value arms of an `if`, `match` or `try` expression in source
-/// order (null: a block arm); false for any other expression. The one
-/// list the three typers and literal_expr_shape's ranking read.
-pub fn value_arms_of(e: *Expr, arms: *[*Expr?]) -> bool {
-    var ie: *IfExpr? = dyn_cast_if_present<IfExpr>(e)
-
-    if ie != &null {
-        arms->push(unwrap!(ie)->then_expr)
-        for var i: usize = 0; i < unwrap!(ie)->else_ifs.size(); ++i {
-            arms->push(unwrap!(ie)->else_ifs.get(i)->body)
-        }
-
-        arms->push(unwrap!(ie)->else_expr)
-        return true
-    }
-
-    var me: *MatchExpr? = dyn_cast_if_present<MatchExpr>(e)
-
-    if me != &null {
-        for var i: usize = 0; i < unwrap!(me)->cases.size(); ++i {
-            arms->push(unwrap!(me)->cases.get(i)->expression)
-        }
-
-        return true
-    }
-
-    var te: *TryCatchExpr? = dyn_cast_if_present<TryCatchExpr>(e)
-
-    if te == &null {
+/// The arms of choice `e` that give a value.
+pub fn giving_arms_of(e: *Expr, out: *[*Expr?]) -> bool {
+    var arms: [*Expr?]
+    if !value_arms_of(e, &arms) {
         return false
     }
 
-    arms->push(unwrap!(te)->try_expr)
-    for var i: usize = 0; i < unwrap!(te)->catch_arms.size(); ++i {
-        arms->push(unwrap!(te)->catch_arms.get(i)->body)
+    for var i: usize = 0; i < arms.size(); ++i {
+        if !isa_and_present<PanicOpExpr>(given_value(arms[i], false)) {
+            out->push(arms[i])
+        }
     }
 
     return true
+}
+
+/// The builtin operator `k` on numbers, as the K of LowerTargets::memberwise_op:
+/// `+ - * / % & | ^` are 0 to 7, `<< >>` 10 and 11. -1 for any other.
+pub fn number_operator(k: TokenKind) -> i32 {
+    match k {
+        case TokenKind::OpPlus {
+            return 0
+        } case TokenKind::OpMinus {
+            return 1
+        } case TokenKind::OpStar {
+            return 2
+        } case TokenKind::OpSlash {
+            return 3
+        } case TokenKind::OpPercent {
+            return 4
+        } case TokenKind::OpAmp {
+            return 5
+        } case TokenKind::OpPipe {
+            return 6
+        } case TokenKind::OpCaret {
+            return 7
+        } case TokenKind::OpLessLess {
+            return 10
+        } case TokenKind::OpGreaterGreater {
+            return 11
+        } default {
+            return -1
+        }
+    }
+}
+
+/// The values the number `e` is worked out from, into `leaves`: its literals and
+/// its typed numbers, through operators, parentheses, blocks and the arms of an
+/// `if`, a `match` or a `try`. True where the type of `e` can be that of the field
+/// it was written for and says nothing of another field: `e` is an operator,
+/// whose leaves do. A call is a leaf of the type it has, one of a generic function
+/// typed by the field too: that function runs in the one type.
+///
+/// Left out are the count of a shift, which no field has to take, and a value
+/// lowering made. The check of braces against a specialization
+/// (ExtentInstanceCheck::_value_fits) and the marks EmitIR writes for the same
+/// braces (_operator_marks) both read it, before lowering and after.
+pub fn number_leaves(ctx: *ASTContext, e: *Expr?, leaves: *[*Expr]) -> bool {
+    var *x? = given_value(e, false)
+    var a   = ArgInfo()
+    if x == &null {
+        return false
+    }
+
+    if literal_shape_of(ctx, unwrap!(x), &a) {
+        leaves->push(unwrap!(x))
+        return false
+    }
+
+    var *u? = dyn_cast_if_present<UnaryOperatorExpr>(x)
+    if u != &null
+        && u->is_prefix()
+        && u->resolved_op == &null
+        && (u->op_token.kind == TokenKind::OpMinus || u->op_token.kind == TokenKind::OpTilde) {
+        number_leaves(ctx, u->operand, leaves)
+        return true
+    }
+
+    var *b? = dyn_cast_if_present<BinaryOperatorExpr>(x)
+    if b != &null && b->resolved_op == &null && number_operator(b->op_token.kind) >= 0 {
+        number_leaves(ctx, b->lhs, leaves)
+        if number_operator(b->op_token.kind) < 10 {
+            number_leaves(ctx, b->rhs, leaves)
+        }
+
+        return true
+    }
+
+    var arms: [*Expr?]
+    if value_arms_of(unwrap!(x), &arms) {
+        for var i: usize = 0; i < arms.size(); ++i {
+            number_leaves(ctx, arms[i], leaves)
+        }
+
+        return false
+    }
+
+    var *s? = dyn_cast_if_present<StmtExpr>(x)
+    if s != &null {
+        return number_leaves(ctx, s->tried, leaves)
+    }
+
+    var *n? = dyn_cast_if_present<NamedIdentExpr>(x)
+    var *v? = if (n != &null) => (dyn_cast_if_present<VariableDecl>(n->resolved_decl)) else => &null
+    if v != &null {
+        var nm = decl_name(v, ctx)
+        if LowerTargets::holds_operand(nm) {
+            return number_leaves(ctx, v->init, leaves)
+        }
+
+        if nm.starts_with(LowerTargets::reserved_prefix()) {
+            return false
+        }
+    }
+
+    if !isa<PanicOpExpr>(unwrap!(x)) {
+        leaves->push(unwrap!(x))
+    }
+
+    return false
 }
 
 /// The one type untyped number literals `arms` meet at with nothing expected

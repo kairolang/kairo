@@ -628,7 +628,6 @@ extend EmitIR {
 
         var base = OperatorFacts::compound_base(k)
         var mask = v->is_mask
-        var sh   = base == TokenKind::OpLessLess || base == TokenKind::OpGreaterGreater
         var vop  = Speller::eval_op(base)
         if vop >= 0 && (self._eval_lanes(unwrap!(v)) || n->lane_scalar) {
             self._cg->out()->spell(n->range, "(")
@@ -645,7 +644,7 @@ extend EmitIR {
             return true
         }
 
-        if !mask && !sh {
+        if !OperatorFacts::lane_update_binds(mask, base) {
             // `+= -= *= /= &= |= ^=`: the backend's own on the vector.
             var *s = self._cg->out()
             s->spell(n->range, "(")

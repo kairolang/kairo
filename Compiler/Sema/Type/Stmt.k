@@ -35,6 +35,7 @@ ffi "c++" import "vector"
 ffi "c++" import "llvm/ADT/SmallVector.h"
 
 import AST::ASTSupport::FrozenList
+import AST::AttrFacts::AttrFacts
 import AST::Context::DeclContext::DeclContext
 import AST::Context::InstantiationRegistry::InstanceEntry
 import AST::Context::SymbolTable::DeclName
@@ -46,7 +47,6 @@ import AST::DeclFacts::{
     decl_is_imported,
     decl_is_instance,
     is_global_storage,
-    param_is_type_pack,
     peel_ref,
     place_has_const_root,
 }
@@ -57,6 +57,7 @@ import AST::EnumNiche::{
 import AST::ExprFacts::{
     callee_decl,
     expr_instance_typed,
+    for_by_pointer,
     runtime_array_of,
     strip_parens,
     subscript_of,
@@ -75,12 +76,14 @@ import AST::Node::Base::{
 }
 import AST::Node::CanonicalNodes::{
     BuiltinKind,
+    QUAL_ATOMIC,
     QUAL_CONST,
-    QUAL_VOLATILE,
     RecordType,
+    canon_has_atomic,
     canon_has_const,
     canon_unqual,
     is_c_character,
+    written_quals,
 }
 import AST::Node::Casting::{
     cast,
@@ -175,14 +178,20 @@ import Sema::Type::ArrayConvert::{
     to_array_cast,
     to_array_name,
 }
-import Sema::Type::Conversion::ImplicitRank
+import Sema::Type::Conversion::{
+    Conversion,
+    ImplicitRank,
+}
 import Sema::Type::Member::{
     SUB_BIND,
     SUB_RECV,
     SUB_SOFT,
     SUB_STORE,
 }
-import Sema::Type::NullnessFlow::null_env_copy
+import Sema::Type::NullnessFlow::{
+    NullFall,
+    null_env_copy,
+}
 import Sema::Type::OverloadResolution::{
     ArgInfo,
     OvlOutcome,
@@ -247,6 +256,9 @@ pub class TyperFrame {
     /// SemaContext::clause_bounds as the enclosing body had it, put back
     /// when this frame is popped.
     pub var outer_clauses: [*ConstraintExpr]
+    /// SemaContext::pack_loops as the enclosing body had it, put back when this
+    /// frame is popped: a body typed on demand stands in none of its loops.
+    pub var outer_loops: [*Type]
     fn TyperFrame(self) { }
 }
 
@@ -292,10 +304,15 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
         var clauses: [*ConstraintExpr] = self.dyn()->tu.enter_body(unwrap!(f))
 
         fr.outer_clauses = clauses
-        var frames: *[TyperFrame] = &self.dyn()->frames
+        var loops: *[*Type] = &self.dyn()->sc->pack_loops
+        fr.outer_loops = (*loops).copy()
+        *loops         = []
+        var *yields?               = fr.yield_elem
+        var frames:  *[TyperFrame] = &self.dyn()->frames
         frames->push(fr)
         self._sync_unsafe_fn()
-        self.dyn()->flow.enter() // a body starts knowing nothing about any nullable.
+        // A body starts knowing nothing about any nullable.
+        self.dyn()->flow.enter(&null, yields)
     }
 
     fn push_closure_frame(self, c: *ClosureExpr?, declared: *Type?) {
@@ -345,6 +362,8 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
                 var same: *[*Type] = &self.dyn()->sc->same_types
                 // The frame is popped below: what it saved is handed back, not copied.
                 *same = std::move(fr->outer_same)
+                var loops: *[*Type] = &self.dyn()->sc->pack_loops
+                *loops = std::move(fr->outer_loops)
                 self.dyn()->tu.leave_body(std::move(fr->outer_clauses))
             }
 
@@ -392,10 +411,19 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
     }
 
     /// ovl.unsafe_fn follows the innermost frame: an unsafe fn's body is
-    /// unsafe scope, a closure's frame is not.
+    /// unsafe scope, a closure's frame is not. ovl.use_fn is the innermost
+    /// function's, around any closure.
     priv fn _sync_unsafe_fn(self) {
         var fr: *TyperFrame? = self.cur_frame()
         self.dyn()->ovl.unsafe_fn = fr != &null && fr->fn_decl != &null && unwrap!(fr->fn_decl)->is_unsafe()
+
+        var frames: *[TyperFrame]  = &self.dyn()->frames
+        var use_fn: *FunctionDecl? = null
+        for var i = frames->size(); i > 0 && use_fn == &null; --i {
+            use_fn = (*frames)[i - 1].fn_decl
+        }
+
+        self.dyn()->ovl.use_fn = use_fn
     }
 
     /// # return type on demand
@@ -625,7 +653,8 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
         }
 
         if et == &null || tt->expr->is_poisoned() {
-            if !tt->expr->is_poisoned() {
+            // an overloaded or generic function's name has no one type
+            if !tt->expr->is_poisoned() && !self.dyn()->reject_callable_value(tt->expr) {
                 self.dyn()->sc->diag->report(
                     DiagID::SC270E,
                     t->range.start,
@@ -638,16 +667,9 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
             return &null
         }
 
-        var c: *Type? = self.dyn()->tu.typeof_operand_type(et)
-        var q: u8     = 0
-        if t->is_const() {
-            q = q | QUAL_CONST
-        }
-
-        if t->is_volatile() {
-            q = q | QUAL_VOLATILE
-        }
-
+        var ft: *Type? = self.fn_value_decay(tt->expr, unwrap!(et))
+        var c:  *Type? = self.dyn()->tu.typeof_operand_type(ft)
+        var q          = written_quals(t)
         if q != 0 {
             c = self.dyn()->sc->types->qualified(c, q)
         }
@@ -700,13 +722,13 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
     }
 
     /// The inferred slot of `var g = f` (a named function) or `var g = fn
-    /// (...) {...}` (a closure that captures nothing): the `fn` value, not
-    /// the raw `unsafe fn` the expression is typed as (ExprTyper::
-    /// fn_pointer_type, ControlTyping::type_closure). Nobody wrote `unsafe`,
-    /// and `g = <a capturing closure>` later must still be legal. A value
-    /// that IS raw by its declaration (a C struct's callback field, an
-    /// `unsafe fn` variable) keeps its type.
-    priv fn _fn_value_decay(self, init: *Expr, t: *Type) -> *Type? {
+    /// (...) {...}` (a closure that captures nothing), and what `typeof f`
+    /// names: the `fn` value, not the raw `unsafe fn` the expression is typed
+    /// as (ExprTyper::fn_pointer_type, ControlTyping::type_closure). Nobody
+    /// wrote `unsafe`, and `g = <a capturing closure>` later must still be
+    /// legal. A value that IS raw by its declaration (a C struct's callback
+    /// field, an `unsafe fn` variable) keeps its type.
+    fn fn_value_decay(self, init: *Expr, t: *Type) -> *Type? {
         var *c? = canon_unqual(t)
         if c == &null || (!isa<FunctionPointerType>(c)) || !cast<FunctionPointerType>(c)->is_raw {
             return t
@@ -1451,90 +1473,51 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
         }
     }
 
-    /// Whether the function is spelled `noexcept` (FunctionDecl::no_unwind),
-    /// decided once for the whole redeclaration chain, because C++ requires
-    /// every declaration of a function to agree and an attribute may be
-    /// written on only one of them:
-    ///   - `@no_unwind` on any link: noexcept, even under -funwind;
-    ///   - else `@unwind` on any link, or -funwind: not noexcept, so a C++
-    ///     exception from a callee passes through this frame;
-    ///   - else noexcept: a C++ exception reaching the frame terminates.
-    /// An out-of-line definition of a header's function takes the header's
-    /// specification instead, over both attributes and -funwind. A function
-    /// with ffi linkage, or one imported from a header, is C/C++'s own
-    /// declaration: `noexcept` when the header that declares it says so
-    /// (ffi_noexcept), and never by default. Both attributes on one function
-    /// is SC267E. Names probed, never interned: a name this file never
-    /// spelled is on no decl.
+    /// Writes FunctionDecl::no_unwind, whether the function is spelled
+    /// `noexcept` (Conversion::spelled_noexcept), on the whole redeclaration
+    /// chain, because C++ requires every declaration of a function to agree
+    /// and an attribute may be written on only one of them. `@unwind` and
+    /// `@unwind(never)` (or `@no_unwind`) on one function is SC267E.
     priv fn _stamp_no_unwind(self, n: *FunctionDecl) {
+        var spell = self.dyn()->conv.spelled_noexcept(n)
         if n->has_ffi_linkage() || n->clang_decl != &null {
-            // `@no_unwind` on a definition no header declares is the whole
-            // spec; on a header's twin the header's (or EmitIR's terminate
-            // frame) already is.
-            var no_id = self.dyn()->sc->imm_table()->find_ident(
-                LangAttrs::no_unwind(),
-            )
-
-            n->no_unwind = n->ffi_noexcept
-                || n->clang_decl == &null
-                    && !n->ffi_header_twin
-                    && n->has_body()
-                    && no_id != u32::MAX
-                    && n->has_attribute_named(no_id)
+            n->no_unwind = spell
             return
         }
 
-        var no_unwind_id = self.dyn()->sc->imm_table()->find_ident(
-            LangAttrs::no_unwind(),
-        )
-
-        var unwind_id = self.dyn()->sc->imm_table()->find_ident(
-            LangAttrs::unwind(),
-        )
-
+        var ring:  [*Decl]
         var no_at: *FunctionDecl? = null
         var un_at: *FunctionDecl? = null
-        var ring:  [*Decl]
-        NameLookup::collect_chain(unsafe (n as *Decl), &ring)
-        for var i: usize = 0; i < ring.size(); ++i {
-            var *cur = cast<FunctionDecl>(ring[i])
-            if no_unwind_id != u32::MAX
-                && cur->has_attribute_named(no_unwind_id)
-                && no_at == &null {
-                no_at = cur
-            }
-
-            if unwind_id != u32::MAX && cur->has_attribute_named(unwind_id) && un_at == &null {
-                un_at = cur
-            }
-        }
+        // Typed: an `@inout` argument binds only where the callee is known.
+        var conv: *Conversion = &self.dyn()->conv
+        conv->unwind_links(n, &ring, &no_at, &un_at)
 
         // Reported once, from the link that carries `@unwind`.
-        if no_at != &null && un_at == n {
-            var nm = self.dyn()->tu.decl_name(n)
+        var *off? = no_at
+        if off != &null && un_at == n {
+            var nm  = self.dyn()->tu.decl_name(n)
+            var tbl = self.dyn()->sc->imm_table()
+            var old = AttrFacts::find(off, LangAttrs::no_unwind(), tbl) != &null
+            var word = if (old) => (LangAttrs::no_unwind())
+                       else => LangAttrs::unwind() + "(" + LangAttrs::unwind_never() + ")"
+            var never_ = LangAttrs::quoted(word)
             var b = self.dyn()->sc->diag->report(
                 DiagID::SC267E,
                 n->range.start,
-                f"'{nm}' is marked both {LangAttrs::quoted(LangAttrs::unwind())} and {LangAttrs::quoted(LangAttrs::no_unwind())}",
+                f"'{nm}' is marked both {LangAttrs::quoted(LangAttrs::unwind())} and {never_}",
             )
 
             b.first(n->range)
             b.note(
                 DiagCode(DiagID::SC267N),
-                no_at->range.start,
-                LangAttrs::quoted(
-                    LangAttrs::no_unwind(),
-                ) + " is here; it wins: the function is 'noexcept'",
-            )->child_first(no_at->range)
+                off->range.start,
+                never_ + " is here; it wins: the function is 'noexcept'",
+            )->child_first(off->range)
             b.emit()
         }
 
-        // A definition of a header's function is C++'s declaration with a
-        // body: the header's specification holds, whatever the definition says.
-        var spell = no_at != &null || un_at == &null && !self.dyn()->sc->unwind_all_on()
         var unsafe *head = n->first_decl()
         if decl_is_imported(unsafe (head as *FunctionDecl?)) {
-            spell = head->ffi_noexcept
             n->ffi_header_twin = ForeignInstantiate::decl_c_unspecified(
                 unsafe (head as *FunctionDecl?),
             )
@@ -2075,6 +2058,8 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
     /// conversion or a run-time length's test stands for (ArrayConvert).
     /// Already typed; type_block_stmts places them.
     prot var _lead: [*Stmt]
+    /// The statement being typed that has another before it in its block.
+    priv var _follows: *Stmt? = null
     /// How many arrays took statements of their own, for their names.
     prot var _arrays: usize = 0
     /// _build_array gave a fixed array the repeat literal of a conversion.
@@ -2351,6 +2336,18 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
         var need_n: u64 = 0
         if known && self._known_length(t->size_expr, &need_n) {
             if have_n == need_n {
+                // nothing tests the list against a second read of a volatile
+                // length, so the array has the length compared here
+                var ce = ConstEval(self.dyn()->sc)
+                if !ce.eval_int(t->size_expr).ok || ce.reads_volatile {
+                    t->size_expr = ArrayConvert(
+                        self.dyn()->sc,
+                        l->range,
+                        self._arrays,
+                    ).number(need_n)
+                    self.type_runtime_extents(n->type_)
+                }
+
                 return true
             }
 
@@ -2829,7 +2826,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
 
             n->type_ = self._shorthand_type( // inferred slot := the value's type (a copy has no cv), `?` applied.
                 unsafe (n as *VariableDecl),
-                self._fn_value_decay(unwrap!(n->init), unwrap!(t)),
+                self.fn_value_decay(unwrap!(n->init), unwrap!(t)),
             )
 
             if self.dyn()->reject_const_vector(unwrap!(n->init), unwrap!(t)) {
@@ -2857,6 +2854,8 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
             return n
         }
 
+        // Read before `n` is typed: a block inside it sets its own.
+        var follows = self._follows == unsafe (n as *Stmt)
         self._mark_store(n->expr)
         self._whole_call(n->expr)
         var t: *Type? = self.dyn()->type_of(n->expr, &null)
@@ -2880,10 +2879,12 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
             )
 
             b.first(n->expr->range)
-            b.note(
-                n->expr->range.start,
-                "a newline ends a statement: an operator that continues the line above belongs at the end of that line",
-            )
+            if follows && self._opens_as_continuation(n->expr) {
+                b.note(
+                    n->expr->range.start,
+                    "a newline ends a statement: an operator that continues the line above belongs at the end of that line",
+                )
+            }
 
             b.emit()
         } else if t != &null && !n->has_attribute() {
@@ -2891,6 +2892,58 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
         }
 
         return n
+    }
+
+    /// Whether the statement `e` reads as the rest of the line above: it
+    /// opens its line with an operator or `(`, and that line holds code.
+    priv fn _opens_as_continuation(self, e: *Expr) -> bool {
+        var *sm = self.dyn()->sc->ctx->sm
+        var at  = sm->get_line_col(e->range.start)
+        if at.line < 2 || at.column < 1 {
+            return false
+        }
+
+        var fid   = sm->resolve(e->range.start).fid as u32
+        var above = sm->get_line_text(fid, (at.line - 1) as u32)
+        var j     = self._indent_of(above)
+        if j == above.size()
+            || j + 1 < above.size()
+                && above[j] == ('/' as u8)
+                && (above[j + 1] == ('/' as u8) || above[j + 1] == ('*' as u8)) {
+            return false
+        }
+
+        var line  = sm->get_line_text(fid, at.line as u32)
+        var first = self._indent_of(line)
+        var col   = (at.column - 1) as usize
+        if first > col || col >= line.size() {
+            return false
+        }
+
+        // the statement's own range starts inside its parentheses
+        for var k: usize = first; k < col; ++k {
+            if line[k] != ('(' as u8) {
+                return false
+            }
+        }
+
+        var opens = "+-*/%&|^~!<>=?.("
+        for var k: usize = 0; k < opens.size(); ++k {
+            if line[first] == opens[k] {
+                return true
+            }
+        }
+
+        return false
+    }
+
+    priv fn _indent_of(self, const line: string) -> usize {
+        var i: usize = 0
+        while i < line.size() && (line[i] == (' ' as u8) || line[i] == ('\t' as u8)) {
+            ++i
+        }
+
+        return i
     }
 
     /// The statement `e` is a call (through `await` or `!`) of a function
@@ -3064,8 +3117,10 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
             return n
         }
 
-        // The loop's head already assumes whatever the back edge brings.
-        self.dyn()->flow.diverge()
+        self.dyn()->flow.on_continue(
+            if (n->has_label) => (self.dyn()->sc->ctx->get_spelling(n->label)) else => "",
+        )
+
         return n
     }
 
@@ -3395,8 +3450,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
             self.dyn()->dispatch_stmt(n->body)
         }
 
-        var brk = self.dyn()->flow.loop_leave()
-        self.dyn()->flow.env = self.dyn()->flow.join(&c.f, &brk)
+        self.dyn()->flow.env = self.dyn()->flow.loop_leave(&c.f)
         return n
     }
 
@@ -3411,7 +3465,8 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
             self.dyn()->dispatch_stmt(n->body)
         }
 
-        self.dyn()->flow.env = self.dyn()->flow.loop_leave()
+        var never = self.dyn()->flow.dead_env()
+        self.dyn()->flow.env = self.dyn()->flow.loop_leave(&never)
         return n
     }
 
@@ -3438,6 +3493,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
         if !is_null_addr(n->update) {
             self._mark_store(n->update)
             self.dyn()->type_of(n->update, &null)
+            self.dyn()->flow.loop_updated()
         }
 
         self.dyn()->flow.env = null_env_copy(c.t)
@@ -3445,8 +3501,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
             self.dyn()->dispatch_stmt(n->body)
         }
 
-        var brk = self.dyn()->flow.loop_leave()
-        self.dyn()->flow.env = self.dyn()->flow.join(&c.f, &brk)
+        self.dyn()->flow.env = self.dyn()->flow.loop_leave(&c.f)
         return n
     }
 
@@ -4227,6 +4282,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
             return
         }
 
+        vd->loaded = canon_has_atomic(t) && !b->shorthand.has(Statements::BindingShorthand::Pointer)
         var *shaped? = if (t != &null) => (self._shape_binder(b, t, const_elem)) else => &null
         self._type_binder(b, vd, shaped)
     }
@@ -4295,7 +4351,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
 
     /// The type a binder takes from element type `t` before any written
     /// type applies: `*x` the element's address (to const when the element
-    /// is reached read-only), `x?` the nullable.
+    /// is reached read-only, to an atomic when it is one), `x?` the nullable.
     priv fn _shape_binder(self, b: *Statements::Binding, t: *Type, const_elem: bool) -> *Type? {
         var *shaped? = canon_unqual(t)
         if b->shorthand.has(Statements::BindingShorthand::Pointer) {
@@ -4304,6 +4360,10 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
             // refuses the `const T*` into a `T*`.
             if const_elem {
                 shaped = self.dyn()->sc->types->qualified(shaped, QUAL_CONST)
+            }
+
+            if canon_has_atomic(t) {
+                shaped = self.dyn()->sc->types->qualified(shaped, QUAL_ATOMIC)
             }
 
             shaped = self.dyn()->sc->types->pointer(
@@ -4428,15 +4488,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
         // there takes its place form on a mutable container. By
         // value, the iterable is the receiver of its `op in`: the place form
         // is taken provisionally and settled once that `op in` is chosen.
-        var by_ptr = false
-        for var bi: usize = 0; bi < n->bindings.size(); ++bi {
-            var *b = n->bindings.get(bi)
-            if !is_null_addr(b) && b->shorthand.has(Statements::BindingShorthand::Pointer) {
-                by_ptr = true
-                break
-            }
-        }
-
+        var by_ptr = for_by_pointer(n)
         self.dyn()->mark_subscript_use(
             unwrap!(n->iterable),
             if (by_ptr) => (SUB_SOFT) else => SUB_RECV,
@@ -4466,8 +4518,8 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
         // `for x in xs` over a type pack: one copy of the body per element,
         // each with its own type, so `x` is typed as the pack (dependent,
         // like any generic body) and C++ unrolls it (EmitIR::_pack_for).
-        var pk: *ParamDecl? = self._type_pack_ref(n->iterable)
-        if pk != &null && !n->is_eval {
+        var pk: *ParamDecl? = self.dyn()->tu.type_pack_ref(n->iterable)
+        if pk != &null {
             n->iter_kind = Statements::IterKind::Pack
             n->iter_elem = canon_unqual(unwrap!(pk->type_)->canonical)
             elem = n->iter_elem
@@ -4522,16 +4574,29 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
 
         self._binder_modes(n)
 
+        self.dyn()->flow.iterated(
+            unwrap!(n->iterable),
+            if (n->iter_op != &null) => (n->iter_op) else => n->cxx_begin_fn,
+            n->range,
+        )
+
         // No condition refines it; it may run zero times, so after it is
         // the head's state joined with each `break`.
         self.dyn()->flow.loop_enter(n->body, &null)
+        self.dyn()->flow.still_bound(n->iterable)
         var head = null_env_copy(self.dyn()->flow.env)
         if !is_null_addr(n->body) {
+            if n->iter_kind == Statements::IterKind::Pack {
+                self.dyn()->sc->pack_loops.push(unwrap!(n->iter_elem))
+            }
+
             self.dyn()->dispatch_stmt(n->body)
+            if n->iter_kind == Statements::IterKind::Pack {
+                self.dyn()->sc->pack_loops.pop()
+            }
         }
 
-        var brk = self.dyn()->flow.loop_leave()
-        self.dyn()->flow.env = self.dyn()->flow.join(&head, &brk)
+        self.dyn()->flow.env = self.dyn()->flow.loop_leave(&head)
         return n
     }
 
@@ -5470,20 +5535,6 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
         }
     }
 
-    /// `e` names a type pack parameter (`xs` of `...xs: T`), or null.
-    priv fn _type_pack_ref(self, e: *Expr?) -> *ParamDecl? {
-        var u: *Expr? = self.dyn()->tu.strip_parens(e)
-        if u == &null || !isa<NamedIdentExpr>(u) {
-            return &null
-        }
-
-        var *p? = dyn_cast_if_present<ParamDecl>(
-            cast<NamedIdentExpr>(u)->resolved_decl,
-        )
-
-        return if (param_is_type_pack(p)) => (p) else => &null
-    }
-
     /// `(a, b) = e` needs a tuple `e` with a part for each place: SC028E
     /// otherwise, its hidden binders poisoned.
     priv fn _assign_arity(self, n: *Statements::DestructuringDeclStmt, t: *Type?) -> bool {
@@ -5629,8 +5680,10 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
             )
         }
 
-        var bad_null = self.dyn()->match_null_missed(n->null_arm, st)
-        var acc      = self.dyn()->flow.dead_env()
+        self.dyn()->flow.match_enter(n->scrutinee, &n->cases, &entry)
+        var fell:    [NullFall]
+        var bad_null            = self.dyn()->match_null_missed(n->null_arm, st)
+        var acc                 = self.dyn()->flow.dead_env()
         for var i: usize = 0; i < n->cases.size(); ++i {
             var *mc = n->cases.get(i)
             var col: *Type? = self.dyn()->match_arm_enter(
@@ -5651,7 +5704,8 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
                 self.dyn()->type_pattern(mc->patterns[j], col)
             }
 
-            self.dyn()->match_guard(mc)
+            self.dyn()->match_bind(n->scrutinee, &n->cases, i, &entry, &fell)
+
             if mc->body != &null {
                 self.dyn()->dispatch_stmt(unwrap!(mc->body))
             }
@@ -5711,12 +5765,19 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
         }
 
         var entry = null_env_copy(self.dyn()->flow.env)
+        var since = self.dyn()->flow.mark()
         if !is_null_addr(n->try_body) {
             self.dyn()->dispatch_stmt(n->try_body)
         }
 
-        var acc       = null_env_copy(self.dyn()->flow.env)
-        var arm_entry = self.dyn()->flow.try_entry(&entry, n->try_body, &null)
+        var acc = null_env_copy(self.dyn()->flow.env)
+        var arm_entry = self.dyn()->flow.try_entry(
+            &entry,
+            n->try_body,
+            &null,
+            since,
+        )
+
         for var i: usize = 0; i < n->arms.size(); ++i {
             var *arm = n->arms.get(i)
             self.type_catch_binder(arm->decl, arm->filter)
@@ -5780,6 +5841,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
             var *s = *n->body.get(i)
             if !isa<Statements::FinallyStmt>(s) {
                 var mark = self._lead.size()
+                self._follows = if (i > 0) => (s) else => null
                 self.dyn()->dispatch_stmt(s) // discard
                 for var k: usize = mark; k < self._lead.size(); ++k {
                     lead.push(self._lead[k])
@@ -5793,12 +5855,11 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
                 continue
             }
 
-            var here = self.dyn()->flow.finally_enter(n, i + 1)
+            var open = self.dyn()->flow.finally_enter(n, i + 1)
             self.dyn()->dispatch_stmt(s) // discard
             self.dyn()->flow.finally_leave(
-                n,
                 cast<Statements::FinallyStmt>(s)->body,
-                here,
+                open,
             )
         }
 
@@ -5980,6 +6041,12 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
 
         var *elem? = fr->yield_elem
         self.dyn()->type_of(n->value, elem)
+        // No instance yields this nullable as the element, so it is judged
+        // here, where every other dependent value is the instance's question.
+        if elem != &null && elem->is_dependent() && self.dyn()->drops_null(n->value->type_, elem) {
+            self.dyn()->check_convertible(n->value, elem)
+        }
+
         // The backing array of `[1, 2]` as a slice dies at the suspension.
         if self.dyn()->reject_slice_literal(
             n->value,
@@ -5990,17 +6057,13 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
             return n
         }
 
-        if elem == &null {
-            return n
-        }
-
         // Either side dependent is the instance's question.
         var *vt? = n->value->type_
-        if elem->is_dependent() || vt != &null && vt->is_dependent() {
-            return n
+        if elem != &null && !elem->is_dependent() && !(vt != &null && vt->is_dependent()) {
+            self.dyn()->check_convertible(n->value, elem)
         }
 
-        self.dyn()->check_convertible(n->value, elem)
+        self.dyn()->flow.suspended(n->value, n->range)
         return n
     }
 }

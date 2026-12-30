@@ -16,7 +16,7 @@ fn main() -> i32 { return 0 }
 //
 // Seeds: a file with a RUN line and a file under inputs/ are runnable; a file with neither, and
 // the trees that are not suites (clang/, bugs/triage/), are skipped.
-// RUN: python3 %S/../../Scripts/sema_fuzz.py --kairo %t/ok.sh --corpus %t/c --out %t/out-ok --seeds-only -j 2 2>&1 | %FileCheck %s --check-prefix=SEEDS
+// RUN: %if !host-windows %{ python3 %S/../../Scripts/sema_fuzz.py --kairo %t/ok.sh --corpus %t/c --out %t/out-ok --seeds-only -j 2 2>&1 | %FileCheck %s --check-prefix=SEEDS %}
 // SEEDS: seeds   2 runnable
 // SEEDS: skipped: no RUN line and not a fixture: 1, not in a suite: 2
 // SEEDS: hits per oracle: none

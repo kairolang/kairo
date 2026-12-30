@@ -94,6 +94,7 @@ import AST::DeclFacts::{
     decl_is_cxx_instance,
     decl_is_imported,
     decl_is_instance,
+    decl_name_tok,
     decl_pattern,
     decl_written_type,
     derives_comparisons,
@@ -101,12 +102,12 @@ import AST::DeclFacts::{
 import AST::ExprFacts::{
     callee_decl,
     callee_expr_decl,
-    compares_typeof,
     runtime_array_of,
     setter_store_target,
     subscript_of,
     subscript_prefix,
     typeof_side,
+    written_root,
 }
 import AST::Kind::DeclKind::to_string
 import AST::Kind::ExprKind::{
@@ -126,6 +127,7 @@ import AST::Node::CanonicalNodes::{
     BuiltinKind,
     QUAL_CONST,
     RecordType,
+    canon_has_atomic,
     canon_has_const,
     canon_quals,
     canon_unqual,
@@ -188,6 +190,10 @@ import Location::SourceRange::SourceRange
 import Sema::Check::ConstEval::ConstEval
 import Sema::Resolve::ConversionHop::ConversionHop
 import Sema::Resolve::NameLookup::SemaLookupResult
+import Sema::Type::ArrayConvert::{
+    reads_place,
+    same_read,
+}
 import Sema::Type::BinderBorrow::{
     borrowed_binder_of,
     note_borrowed_binder,
@@ -205,9 +211,11 @@ import Sema::Type::Member::{
 import Sema::Type::NullnessFlow::{
     NULL_READ_NARROWED,
     NullCond,
+    Nullness,
     null_env_copy,
     null_flow_type_is_nullable,
     null_literal_of,
+    null_param_at,
     null_place_of,
 }
 import Sema::Type::OverloadResolution::{
@@ -305,7 +313,7 @@ pub class <T: type> OperatorTyping {
 
     /// The count of a builtin shift on integer `lt`, checked once its
     /// operands are typed. A count that evaluates at compile time must be in
-    /// [0, W): past the width it is SC001E here, though at run time it would
+    /// [0, W): past the width it is SC262E here, though at run time it would
     /// be taken modulo the register width; a constant that large is a
     /// mistake, not a request for the modulo. Returns whether the count is
     /// proven in [0, W), which the caller records as no_wrap so EmitIR
@@ -326,42 +334,24 @@ pub class <T: type> OperatorTyping {
         var ce = ConstEval(self.dyn()->sc)
         var c  = ce.eval_int(rhs)
         if c.ok {
-            if !c.neg && !c.overflow && c.mag < (w as u64) {
-                return true
-            }
-
-            var tn  = self.dyn()->tu.str(lv)
-            var val = ce.str(c)
-            var msg = f"shift count {val} is not below the width of '{tn}' ({w} bits)"
-            if c.neg {
-                msg = f"shift count {val} is negative; a constant count of a '{tn}' shift must be in 0..{w}"
-            }
-
-            var b = self.dyn()->sc->diag->report(
-                DiagID::SC262E,
-                rhs->range.start,
-                msg.copy(),
-            )
-
-            b.first(rhs->range, f"this count is {val}")
             var named: *NamedIdentExpr? = dyn_cast_if_present<NamedIdentExpr>(
                 self.dyn()->tu.strip_parens(rhs),
             )
 
-            if named != &null
-                && named->resolved_decl != &null
-                && unwrap!(named->resolved_decl)->range.is_valid() {
-                b.note(
-                    unwrap!(named->resolved_decl)->range.start,
-                    named_declared_here(
-                        self.dyn()->tu.decl_name(named->resolved_decl),
-                    ),
-                )
+            if !ce.shift_count_in_range(
+                n,
+                unwrap!(rhs),
+                unwrap!(lv),
+                w,
+                c,
+                if (named != &null) => (named->resolved_decl) else => &null,
+            ) {
+                return false
             }
 
-            b.emit()
-            n->poison()
-            return false
+            // the count shifted by is the one the run time computes
+            var v = ce.value_of(rhs)
+            return v.ok && !v.neg && !v.overflow && v.mag < (w as u64)
         }
 
         var m: *BinaryOperatorExpr? = dyn_cast_if_present<BinaryOperatorExpr>(
@@ -374,9 +364,9 @@ pub class <T: type> OperatorTyping {
 
         var mk = m->op_token.kind
         if mk == TokenKind::OpAmp || mk == TokenKind::KwBitand {
-            var kr = ConstEval(self.dyn()->sc).eval_int(m->rhs)
+            var kr = ConstEval(self.dyn()->sc).value_of(m->rhs)
             if !kr.ok {
-                kr = ConstEval(self.dyn()->sc).eval_int(m->lhs)
+                kr = ConstEval(self.dyn()->sc).value_of(m->lhs)
             }
 
             return kr.ok && !kr.neg && !kr.overflow && kr.mag < (w as u64)
@@ -388,7 +378,7 @@ pub class <T: type> OperatorTyping {
                 return false
             }
 
-            var kp = ConstEval(self.dyn()->sc).eval_int(m->rhs)
+            var kp = ConstEval(self.dyn()->sc).value_of(m->rhs)
             return kp.ok && !kp.neg && !kp.overflow && kp.mag >= (1 as u64) && kp.mag <= (w as u64)
         }
 
@@ -1098,6 +1088,7 @@ pub class <T: type> OperatorTyping {
     priv fn _record(self, n: *Expr, r: *OvlResult, via_free: bool) {
         var *d?                 = r->decl
         var iv: *InstanceEntry? = r->instance
+        n->inout_rivals = r->inout_rivals
         match n->kind {
             case ExprKind::BinaryOperatorExpr {
                 var *b = cast<BinaryOperatorExpr>(n)
@@ -1335,6 +1326,7 @@ pub class <T: type> OperatorTyping {
             self.dyn()->sc->implicit_convs[key]        = unwrap!(conv)
             self.dyn()->sc->implicit_conv_targets[key] = unwrap!(hop.target)
             self.dyn()->sc->hop_operands.insert(key)
+            self.dyn()->flow.implied_call(conv, recv, n->range)
             self.dyn()->sc->conversion_hops += 1
         }
 
@@ -1546,11 +1538,11 @@ pub class <T: type> OperatorTyping {
             return self._type_pow(n, expected)
         }
 
-        // `typeof T == U` (Compiler/Spec/Eval.md "Type-based branching"): two types
-        // compared, a compile-time bool. Asked before the operands are typed
-        // as values: each would be "a type, not a value" (SC094E) and `typeof`
-        // the TypeInfo value that does not exist yet (U001E).
-        if compares_typeof(n) {
+        // `typeof T == U`, `T == U` (Compiler/Spec/Eval.md "Type-based branching"):
+        // two types compared, a compile-time bool. Asked before the operands
+        // are typed as values: each would be "a type, not a value" (SC094E)
+        // and `typeof` the TypeInfo value that does not exist yet (U001E).
+        if self.dyn()->tu.compares_types(n) {
             var lo: *Expr? = typeof_side(n->lhs)
             var ro: *Expr? = typeof_side(n->rhs)
             var lt: *Type? = self.dyn()->denoted_type(lo)
@@ -1657,8 +1649,8 @@ pub class <T: type> OperatorTyping {
         // read (`v[0] - 1` with `v[0]: u32&`) is a u32, and handed the
         // reference the literal stayed i32 and the pair did not unify.
         if l_lit && !r_lit {
-            var next_rt: *Type? = self.dyn()->type_of(
-                n->rhs,
+            var next_rt: *Type? = self._type_right(
+                n,
                 self.cast_operand_expected(n->rhs, pass_down),
             )
 
@@ -1707,8 +1699,8 @@ pub class <T: type> OperatorTyping {
 
             lt = next_lt
 
-            var next_rt: *Type? = self.dyn()->type_of(
-                n->rhs,
+            var next_rt: *Type? = self._type_right(
+                n,
                 if (numeric_ctx) => (self._ref_value(lt))
                 else => self._coalesce_down(k, lt, pass_down),
             )
@@ -1722,8 +1714,8 @@ pub class <T: type> OperatorTyping {
 
             lt = next_lt
 
-            var next_rt: *Type? = self.dyn()->type_of(
-                n->rhs,
+            var next_rt: *Type? = self._type_right(
+                n,
                 self.cast_operand_expected(
                     n->rhs,
                     if (numeric_ctx && pass_down == &null) => (lt)
@@ -1987,64 +1979,12 @@ pub class <T: type> OperatorTyping {
             }
         }
 
-        // `x in xs` with xs a dependent record (`v in self` in `class <T>
-        // Bag`): a viable `op in` taking x is found as on any record. C++ has
-        // no `in`, so it cannot be left to clang. One that takes no argument
-        // (`[T]`'s iteration) is no membership test, and the use defers.
-        if k == TokenKind::KwIn
-            && self._is_dependent(rt)
-            && self.dyn()->tu.record_decl(rt) != &null {
-            var in_found         = false
-            var in_args: [*Expr]
-            in_args.push(n->lhs)
-            var *in_t? = self.resolve_user_op(
-                n,
-                TokenKind::KwIn,
-                TokenKind::TkUnknown,
-                n->rhs,
-                rt,
-                lt,
-                in_args,
-                -1,
-                "op in",
-                &in_found,
-                true,
-            )
-
-            if in_found {
-                return in_t
-            }
-
-            // No `op in` is declared at all, member or free: the instance
-            // would reach clang with an `in` token, so it is the concrete
-            // form's error.
-            var in_cands: [*Decl]
-            var in_frees: [*Decl]
-            self._gather(
-                DeclName::op_name(TokenKind::KwIn, TokenKind::TkUnknown),
-                rt,
-                lt,
-                -1,
-                &in_cands,
-                &in_frees,
-            )
-
-            if in_cands.size() == 0 && in_frees.size() == 0 {
-                self.dyn()->fail(
-                    n,
-                    DiagID::SC066E,
-                    f"'in' needs an 'op in' on '{self.dyn()->tu.str(rt)}' taking a '{self.dyn()->tu.str(lt)}'",
-                )
-
-                return &null
-            }
-        }
-
         var own_op  = self._is_own_op(k)
         var bounded = own_op && self._bounded(lt)
         // clang has no `in` and no `??` so an instance cannot answer them.
-        // `x in xs` is xs's own (a T has what its bounds declare), and a
-        // left side that is never null is the whole `??`
+        // `x in xs` is xs's own (a T has what its bounds declare, a
+        // `Bag<T>` what Bag does), and a left side that is never null is
+        // the whole `??`
         var settled = k == TokenKind::KwIn && self._never_null(rt)
             || k == TokenKind::OpQuestionQuestion && self._never_null(lt)
         // `[T; 4]` declares no operator: its slice view's apply, found below
@@ -2974,6 +2914,35 @@ pub class <T: type> OperatorTyping {
         self.dyn()->flow.store_cond(n, r)
     }
 
+    /// Types the right side of `n`, expected to be a `down`. That of a `??`
+    /// runs only where the left one is null: the state after it is the join
+    /// with the one that skips it, where the left side holds a value.
+    priv fn _type_right(self, n: *BinaryOperatorExpr, down: *Type?) -> *Type? {
+        if n->op_token.kind != TokenKind::OpQuestionQuestion {
+            return self.dyn()->type_of(n->rhs, down)
+        }
+
+        var skips = null_env_copy(self.dyn()->flow.env)
+        self.dyn()->flow.put_state(
+            &skips,
+            n->lhs,
+            Nullness::NonNull,
+            n->lhs->range,
+        )
+
+        var t: *Type? = self.dyn()->type_of(n->rhs, down)
+        if t != &null && self.dyn()->tu.is_never(t) { // only the path that skips it goes on.
+            self.dyn()->flow.diverge()
+        }
+
+        self.dyn()->flow.env = self.dyn()->flow.join(
+            &skips,
+            &self.dyn()->flow.env,
+        )
+
+        return t
+    }
+
     /// The ADT enum a value of `t` is: the pattern, for an instance of a
     /// generic one, as MatchLowering reaches it, or null. `t` itself, not
     /// under a nullable: `Pt?` is no ADT here.
@@ -3640,6 +3609,24 @@ pub class <T: type> OperatorTyping {
 
         var rt: *Type? = self.dyn()->call_result_type(unwrap!(r.decl), &r)
         self._record(n, &r, r.via_free)
+        // finish_call_args reports the operands of every other operator.
+        var *wf = cast<FunctionDecl>(unwrap!(r.decl))
+        if r.via_free {
+            self.dyn()->flow.passed(
+                n->lhs,
+                wf,
+                null_param_at(wf, 0, false),
+                n->range,
+            )
+        }
+
+        self.dyn()->flow.passed(
+            n->rhs,
+            wf,
+            null_param_at(wf, 1, false),
+            n->range,
+        )
+
         return rt
     }
 
@@ -4059,11 +4046,13 @@ pub class <T: type> OperatorTyping {
             return &null
         }
 
-        // `&v[i]`: a lane is no object.
+        // `&v[i]`: a lane is no object, and neither is what a write to one
+        // yields (`&(v[i] = x)`, `&++v[i]`).
+        var *lane? = subscript_of(written_root(n->operand))
         if k == TokenKind::OpAmp
             && n->is_prefix()
-            && sub != &null
-            && LaneOps(self.dyn()->sc, &self.dyn()->tu).lane_address(n, unwrap!(sub)) {
+            && lane != &null
+            && LaneOps(self.dyn()->sc, &self.dyn()->tu).lane_address(n, unwrap!(lane)) {
             self.dyn()->poison_only(n)
             return &null
         }
@@ -4308,11 +4297,7 @@ pub class <T: type> OperatorTyping {
                             f"cannot dereference nullable '{self.dyn()->tu.str(ot)}'; check for null or use '?.'",
                         )
                     } else {
-                        self.dyn()->fail(
-                            n,
-                            DiagID::SC070E,
-                            f"cannot dereference non-pointer type '{self.dyn()->tu.str(ot)}'",
-                        )
+                        self._deref_of_value(n, unwrap!(ot))
                     }
 
                     return &null
@@ -4626,6 +4611,45 @@ pub class <T: type> OperatorTyping {
         b.emit()
         n->poison()
         return false
+    }
+
+    /// SC070E for `*v` where `v` is a value and no pointer: the edit is to drop
+    /// the `*`.
+    priv fn _deref_of_value(self, n: *UnaryOperatorExpr, ot: *Type) {
+        if n->is_poisoned() {
+            return
+        }
+
+        var b = self.dyn()->sc->diag->report(
+            DiagID::SC070E,
+            n->range.start,
+            f"cannot dereference non-pointer type '{self.dyn()->tu.str(ot)}'",
+        )
+
+        b.first(n->range)
+        b.remove(
+            SourceRange(n->range.start, n->operand->range.start),
+            "remove the '*'",
+        )
+
+        var v: *NamedIdentExpr? = dyn_cast_if_present<NamedIdentExpr>(
+            self.dyn()->tu.strip_parens(n->operand),
+        )
+
+        if v != &null && v->resolved_decl != &null {
+            var at = decl_name_tok(v->resolved_decl).range
+            if at.is_valid() {
+                b.note(
+                    at.start,
+                    named_declared_here(
+                        self.dyn()->tu.decl_name(v->resolved_decl),
+                    ),
+                )->child_first(at)
+            }
+        }
+
+        b.emit()
+        n->poison()
     }
 
     priv fn _unary_bool(self, n: *UnaryOperatorExpr, ot: *Type) -> *Type? {
@@ -5154,6 +5178,51 @@ pub class <T: type> OperatorTyping {
         return true
     }
 
+    /// SC511E for `n = n + 1` on an atomic `n`: a load and a store, and what
+    /// another thread writes between them is lost. True when reported.
+    priv fn _reject_atomic_self_update(self, n: *AssignOperatorExpr) -> bool {
+        var *t? = n->lhs->type_
+        if t == &null
+            || !canon_has_atomic(t->canonical)
+            || !reads_place(self.dyn()->sc, n->rhs, n->lhs) {
+            return false
+        }
+
+        var nm = self.dyn()->tu.spelled(n->lhs)
+        var b = self.dyn()->sc->diag->report(
+            DiagID::SC511E,
+            n->range.start,
+            f"this reads '{nm}' and then writes it as two atomic operations; an update between them is lost",
+        )
+
+        b.first(n->range)
+
+        // `n = n + x` is `n += x`; no other shape has one update to offer.
+        var way = "a loop around 'compare_exchange' makes it one operation; "
+        var bin: *BinaryOperatorExpr? = dyn_cast_if_present<BinaryOperatorExpr>(
+            self.dyn()->tu.strip_parens(n->rhs),
+        )
+
+        if bin != &null
+            && OperatorFacts::compound_of(bin->op_token.kind) != TokenKind::TkUnknown
+            && same_read(self.dyn()->sc, bin->lhs, n->lhs, true)
+            && !reads_place(self.dyn()->sc, bin->rhs, n->lhs) {
+            var sym  = self.dyn()->sc->ctx->get_spelling(bin->op_token)
+            var want = f"{nm} {sym}= {self.dyn()->tu.spelled(bin->rhs)}"
+            b.fix(n->range, want.copy(), f"write '{want}'")
+            way = ""
+        }
+
+        b.note(
+            n->range.start,
+            way + "for two operations on purpose, read it into a variable first",
+        )
+
+        b.emit()
+        self.dyn()->poison_only(n)
+        return true
+    }
+
     fn type_assign(self, n: *AssignOperatorExpr, expected: *Type?) -> *Type? {
         var k = n->op_token.kind
         // The left side is written: a split subscript there takes its place
@@ -5315,6 +5384,10 @@ pub class <T: type> OperatorTyping {
 
             if ok && !self.dyn()->check_convertible(n->rhs, lt) {
                 self.dyn()->poison_only(n)
+                ok = false
+            }
+
+            if ok && self._reject_atomic_self_update(n) {
                 ok = false
             }
 

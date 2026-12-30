@@ -67,6 +67,7 @@ import AST::Context::InstantiationRegistry::InstantiationRegistry
 import AST::Context::SymbolTable::DeclName
 import AST::Context::SymbolTable::OverloadCell
 import AST::DeclFacts::{
+    argument_value_type,
     decl_extension_of,
     decl_generic_params,
     decl_has_no_instance,
@@ -74,6 +75,7 @@ import AST::DeclFacts::{
     decl_is_imported,
     decl_requires_clause,
     is_global_storage,
+    is_mutable_lref,
     pack_pattern,
     param_type_pack_param,
     peel_ref,
@@ -83,6 +85,7 @@ import AST::ExprFacts::{
     const_lvalue,
     explicit_canon_args,
     if_of_lvalues,
+    member_path,
     runtime_array_of,
     strip_parens,
 }
@@ -90,6 +93,7 @@ import AST::LangItems::{
     ALLOC_FN_OVERLOADS,
     AllocFn,
     LangAttrs,
+    PreambleHelper,
     WellKnownType,
     alloc_fn_name,
 }
@@ -103,6 +107,7 @@ import AST::Node::CanonicalNodes::{
     BuiltinKind,
     QUAL_CONST,
     RecordType,
+    canon_has_atomic,
     canon_has_const,
     canon_quals,
     canon_unqual,
@@ -201,16 +206,25 @@ import Sema::Resolve::NameLookup::NameLookup
 import Sema::Resolve::NameLookup::SemaLookupResult
 import Sema::SemaContext::SemaContext
 import Sema::Type::ArgumentDeduction::Deduction
+import Sema::Type::AtomicMethod::{
+    AtomicOrders,
+    atomic_method,
+    atomic_move_error,
+    atomic_order_arg,
+    atomic_orders,
+}
 import Sema::Type::BindingWriteScan::BindingWriteScan
 import Sema::Type::Conversion::ImplicitRank
 import Sema::Type::GenericBodyUse::{
     BodyUse,
     GenericBodyUseScan,
+    mentions,
 }
-import Sema::Type::LaneRules::{
+import Sema::Type::LaneForm::{
+    LaneForm,
     LaneFormKind,
-    LaneOps,
 }
+import Sema::Type::LaneRules::LaneOps
 import Sema::Type::Member::{
     ChainInfo,
     SUB_RECV,
@@ -219,6 +233,8 @@ import Sema::Type::Member::{
 import Sema::Type::NullnessFlow::{
     NULL_READ_NARROWED,
     NULL_READ_REFUSED,
+    NullWhy,
+    null_scan_const_method,
 }
 import Sema::Type::OverloadResolution::{
     ARG_C_VARARG,
@@ -414,6 +430,14 @@ pub class <T: type> CallTyping {
 
         a.cat      = e->value_category // set by the typer's finish (paren copies its inner).
         a.is_const = const_lvalue(e)
+        // An atomic argument is the value one load gives. The marker's view
+        // (`inner_ty`) keeps the place: `&n` names it.
+        if canon_has_atomic(a.ty) {
+            a.ty       = canon_unqual(a.ty)
+            a.cat      = Expr::ValueCategory::RValue
+            a.is_const = false
+        }
+
         // Passing a MOVE value moves it: the type decides, not the
         // expression, and no std::move is needed. So a MOVE lvalue
         // binds as the xvalue C++ would need: `v.push_back(m)` takes
@@ -751,7 +775,7 @@ pub class <T: type> CallTyping {
                 }
             }
 
-            return if elem < els.size() => els[elem] else => &null
+            return if elem < els.size() => argument_value_type(els[elem]) else => &null
         }
 
         return rs.substitute(unwrap!(p->type_)->canonical)
@@ -946,7 +970,8 @@ pub class <T: type> CallTyping {
             view.push(params[i])
         }
 
-        var elem: usize = 0 // the next argument of the pack's run is element `elem`.
+        var elem:  usize         = 0 // the next argument of the pack's run is element `elem`.
+        var given: [*ParamDecl?]
         for var i: usize = 0; i < args->size(); ++i {
             var *a = &(*args)[i]
             var pi = if (i < r->arg_to_param.size()) => (r->arg_to_param[i]) else => ARG_PACK_TAIL
@@ -975,6 +1000,8 @@ pub class <T: type> CallTyping {
                     }
                 }
             }
+
+            given.push(p)
 
             // C's `...` tail takes a literal as its static bytes, `const
             // char *` (printf("%s", "x")). Any other value it cannot carry
@@ -1075,7 +1102,7 @@ pub class <T: type> CallTyping {
                 continue
             }
 
-            if slot_deduced && self._array_by_value(f, p, pt) {
+            if slot_deduced && self.dyn()->ovl.array_by_value(f, p, pt) {
                 var pn = self.dyn()->tu.param_name(p)
                 var b = self.dyn()->sc->diag->report(
                     DiagID::SC045E,
@@ -1137,6 +1164,7 @@ pub class <T: type> CallTyping {
             // for a derived object that binds a base `T&` fine.
             if inout && !a->marked {
                 self.dyn()->flow.inout_arg(a->expr, &null)
+                given[i] = null // the write is followed.
                 continue
             }
 
@@ -1215,11 +1243,12 @@ pub class <T: type> CallTyping {
 
             // Either side dependent, only reachable through a dependent
             // constructor call, is the instance's question, as it is for
-            // an initializer field. One case is decided here: a `T?` place
+            // an initializer field. One case is decided here: a `T?`
             // handed to a parameter that is that `T` in every instance
-            // (`b.put(x)` with `x: T?` and `put(v: T)`) is a read of its
-            // value, narrowed when the place is proven non-null and the
-            // nullness error otherwise, as it is at a concrete `T`.
+            // (`b.put(x)` with `x: T?` and `put(v: T)`) is judged as an
+            // initializer is: a place is read as its value when proven
+            // non-null, and anything else is the error it is at a concrete
+            // `T`.
             if pt != &null && pt->is_dependent() {
                 if !a->marked && unwrap!(a->expr)->type_ != &null {
                     // A member's parameter is read at the receiver's own
@@ -1232,16 +1261,9 @@ pub class <T: type> CallTyping {
                         want = w
                     }
 
-                    var unsafe *din = self.dyn()->flow.narrowed_type(
-                        unwrap!(a->expr)->type_,
-                    )
-
-                    if din != &null
-                        && self.dyn()->tu.nullable_inner(
-                            self.dyn()->tu.as_value(want),
-                        ) == &null
-                        && self.dyn()->same_rigid(din, want) {
-                        self.dyn()->flow.read_value(a->expr, true)
+                    if self.dyn()->tu.nullable_inner(self.dyn()->tu.as_value(want)) == &null
+                        && self.dyn()->drops_null(unwrap!(a->expr)->type_, want) {
+                        self.dyn()->check_convertible(a->expr, want)
                     }
 
                     // The receiver, or the record a constructor builds, says
@@ -1328,6 +1350,19 @@ pub class <T: type> CallTyping {
                 }
 
                 self.dyn()->check_convertible(a->expr, pt)
+            }
+        }
+
+        // The callee runs once every argument is read. A marked one is
+        // reported where its marker is committed.
+        for var i: usize = 0; i < args->size(); ++i {
+            self.dyn()->flow.still_bound((*args)[i].expr)
+        }
+
+        for var i: usize = 0; i < args->size(); ++i {
+            var *a = &(*args)[i]
+            if !a->marked {
+                self.dyn()->flow.passed(a->expr, f, given[i], a->range)
             }
         }
 
@@ -1460,7 +1495,7 @@ pub class <T: type> CallTyping {
                     var probe = GenericBodyUseScan(r->ded.bindings, use, views)
                     hit = probe.bound_param(pt) && probe.param == scan.param
                 } else {
-                    hit = scan.mentions(pt, scan.param)
+                    hit = mentions(pt, scan.param)
                 }
 
                 if hit {
@@ -1576,23 +1611,6 @@ pub class <T: type> CallTyping {
 
         b.emit()
         return true
-    }
-
-    /// `p`, a Kairo parameter whose declared type is generic, takes `pt`,
-    /// a fixed array, by value: the case SC045E rejects on a declared
-    /// `[T; N]`. A declared array type was reported at the declaration.
-    priv fn _array_by_value(self, f: *FunctionDecl, p: *ParamDecl, pt: *Type?) -> bool {
-        if pt == &null || p->is_self || p->is_pack || p->is_const || p->mode != ParamMode::Value {
-            return false
-        }
-
-        if decl_is_imported(unsafe (f as *Decl))
-            || (!isa_and_present<FixedArrayType>(canon_unqual(pt))) {
-            return false
-        }
-
-        var *dt? = if (p->type_ != &null) => (unwrap!(p->type_)->canonical) else => &null
-        return dt != &null && !isa_and_present<FixedArrayType>(canon_unqual(dt))
     }
 
     /// `t` with an interface member's `Self` read as the receiver, BEFORE
@@ -3068,7 +3086,7 @@ pub class <T: type> CallTyping {
 
             b.note(
                 x.start,
-                f"'{pname}' is declared here; bound it '{kw} {is}' too, or by {by} that derives it",
+                f"'{pname}' is declared here; bound it '{kw} {is}' too, or by {by} that derives it (a second bound is written 'requires {pname} {kw} {is}')",
             )->child_first(x)
             b.emit()
         } else {
@@ -3445,7 +3463,7 @@ pub class <T: type> CallTyping {
             if ce->base != &null
                 && ce->steps.size() > 0
                 && ce->steps.get(ce->steps.size() - 1)->access_kind == ChainExpr::AccessKind::Dot
-                && self.dyn()->member_path(ce, ce->steps.size() - 1) {
+                && member_path(ce, ce->steps.size() - 1) {
                 self.dyn()->mark_subscript_use(unwrap!(ce->base), SUB_RECV)
             }
 
@@ -3488,6 +3506,54 @@ pub class <T: type> CallTyping {
     /// its `op ()`'s, with the value as the receiver.
     priv fn _is_object(self, t: *Type?) -> bool {
         return isa_and_present<RecordType>(canon_unqual(peel_ref(t)))
+    }
+
+    /// `n`, just resolved, calls the method `h` of an atomic through `st`, the
+    /// last step of its callee, and gives an `r`. The helper and its memory
+    /// orders go on the call here, while an order still is what was written;
+    /// callee and arguments stay for the checks that judge any call, until
+    /// AtomicLowering. False, and reported, for a call no helper does.
+    priv fn _atomic_call(self,
+                         n:  *CallExpr,
+                         st: *ChainExpr::Step,
+                         h:  PreambleHelper,
+                         r:  *Type?) -> bool {
+        for var i: usize = 0; i < n->args.size(); ++i {
+            var *v? = named_call_arg_value(n->args[i])
+            var *a  = if (v != &null) => (unwrap!(v)) else => n->args[i]
+            if a->is_poisoned() {
+                self.dyn()->poison_only(n)
+                return false
+            }
+        }
+
+        var name = self.dyn()->sc->ctx->get_spelling(unwrap!(st->name)->name)
+        if n->arg_map.size() == 0 {
+            self.dyn()->fail(
+                n,
+                DiagID::SC515E,
+                f"'{name}' of an atomic needs arguments whose types are known here, not only in an instance",
+            )
+
+            return false
+        }
+
+        var why = atomic_move_error(&self.dyn()->tu, h, name, r, &null)
+        if why.size() > 0 {
+            self.dyn()->fail(n, DiagID::SC515E, why)
+            return false
+        }
+
+        var orders: AtomicOrders = atomic_orders(&self.dyn()->tu, n, h, name)
+        if orders.bad != &null {
+            self.dyn()->fail(orders.bad, DiagID::SC515E, orders.why)
+            self.dyn()->poison_only(n)
+            return false
+        }
+
+        n->helper_call = h
+        n->helper_arg  = atomic_order_arg(&self.dyn()->tu, h, orders)
+        return true
     }
 
     /// A call whose callee is the chain `ce` (`callee`), just typed.
@@ -3552,6 +3618,14 @@ pub class <T: type> CallTyping {
             self.dyn()->ovl.recv_cat = Expr::ValueCategory::LValue
             if !n->is_poisoned() {
                 self.dyn()->settle_receiver_subscript(ce, last->resolved_decl)
+                var h = atomic_method(
+                    &self.dyn()->tu,
+                    if (last->resolved_decl != &null) => (last->resolved_decl) else => (*ccands)[0],
+                )
+
+                if h != PreambleHelper::None {
+                    return if (self._atomic_call(n, last, h, r)) => (r) else => &null
+                }
 
                 // A subscript receiver typed as its place form for the
                 // call (`v[1..3]` on a mutable `[T;]`) and moved to its
@@ -3996,7 +4070,7 @@ pub class <T: type> CallTyping {
             return &null
         }
 
-        var f               = lanes.form_of(n, id, name, &targs, n->args.size())
+        var f:     LaneForm = lanes.form_of(n, id, name, &targs, n->args.size())
         var args:  [*Expr]
         var types: [*Type?]
         var bad             = false
@@ -4073,6 +4147,11 @@ pub class <T: type> CallTyping {
         eargs->clear()
         if !explicit_canon_args(gargs, eargs) {
             eargs->clear()
+        }
+
+        for var i: usize = 0; i < eargs->size(); ++i {
+            var a: *Type? = self.dyn()->sc->pack_argument(gargs->get(i)->ty)
+            (*eargs)[i] = unwrap!(a)
         }
     }
 
@@ -4396,6 +4475,7 @@ pub class <T: type> CallTyping {
         if r.outcome == OvlOutcome::Dependent || r.outcome == OvlOutcome::Deferred {
             self._check_forwarded_pack(n, all, args)
             self._note_written_void(ident, step, all)
+            self.dyn()->flow.deferred_call(n, &all, has_receiver)
             // A range, list, set, map or tuple literal waited for its parameter
             // (range_literal_shape, list_literal_shape) and the instance
             // picks the callee. Where every candidate has one parameter at
@@ -4460,6 +4540,7 @@ pub class <T: type> CallTyping {
         // initialized from it is still typed by the instance
         if defer {
             self.finish_call_args(unwrap!(r.decl), &args, &r)
+            n->inout_rivals = r.inout_rivals
             self._warn_unmarked(&args, &r)
             self.dyn()->mark_unknown(n)
             return &null
@@ -4502,24 +4583,30 @@ pub class <T: type> CallTyping {
             step->candidate_cell = &null
         }
 
+        var winner: *Decl? = r.decl
         if functor {
             n->functor_op = r.decl
+            self.dyn()->flow.operator_call(winner, n->callee, n->range)
         }
 
         self.finish_call_args(unwrap!(r.decl), &args, &r)
+        if step != &null && r.receiver_bound {
+            self.dyn()->flow.still_bound(n->callee)
+        }
+
+        n->inout_rivals = r.inout_rivals
         // A method taking a mutable `self` may write any field of its
         // receiver (Compiler/Spec/Nullables.md#weakening); a `const self` one cannot.
         if step != &null
             && r.receiver_bound
             && unwrap!(r.decl)->is_method()
-            && !unwrap!(r.decl)->is_const()
-            && !unwrap!(r.decl)->params[0]->is_const {
+            && !null_scan_const_method(r.decl) {
             var ce = dyn_cast_if_present<ChainExpr>(
                 self.dyn()->tu.strip_parens(n->callee),
             )
 
             if ce != &null {
-                self.dyn()->flow.mutable_self_call(ce, n->range)
+                self.dyn()->flow.mutable_self_call(ce, winner, n->range)
             }
         }
 
@@ -5261,6 +5348,7 @@ pub class <T: type> CallTyping {
             }
 
             self._finish_args_unselected(args)
+            self.dyn()->flow.deferred_call(n, &cands, true)
             n->value_category = Expr::ValueCategory::RValue
             return rec
         }
@@ -5277,6 +5365,7 @@ pub class <T: type> CallTyping {
 
         r.ded.bind_from_record(rec)
         self.finish_call_args(unwrap!(r.decl), &args, &r)
+        n->inout_rivals = r.inout_rivals
         self._warn_unmarked(&args, &r)
         self._write_arg_map(n, r.decl, args, &r)
         // A generic constructor's bounds bind the caller's parameters as a
@@ -6267,6 +6356,17 @@ pub class <T: type> CallTyping {
                         view = canon_unqual(pt)
                     }
 
+                    if canon_has_atomic(target->type_) {
+                        self.dyn()->fail(
+                            target,
+                            DiagID::SC097E,
+                            self.dyn()->ovl.atomic_inout_reason(pt),
+                        )
+
+                        bad = true
+                        continue
+                    }
+
                     if r == ImplicitRank::None {
                         self.dyn()->fail(
                             target,
@@ -6332,6 +6432,14 @@ pub class <T: type> CallTyping {
             }
 
             self.dyn()->flow.pass_pointer(a, pt)
+            if is_mutable_lref(pt) {
+                self.dyn()->flow.call_writes(
+                    a,
+                    false,
+                    NullWhy::Passed,
+                    a->range,
+                )
+            }
         }
 
         if bad {

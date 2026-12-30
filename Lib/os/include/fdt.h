@@ -123,6 +123,19 @@ static inline int os_fdt_has(const struct os_fdt_at *at, const char *s) {
     return 0;
 }
 
+/* The tree a virt board's start code got in (a0, a1): a1 on riscv64 (a0 is
+ * the hart); on aarch64 a0 when a loader passed one there, else the one QEMU
+ * puts at RAM's base for a bare-metal image. Check it with os_fdt_ok. */
+static inline uintptr_t os_fdt_of_virt(uintptr_t a0, uintptr_t a1) {
+#if defined(__aarch64__)
+    (void)a1;
+    return os_fdt_ok((const void *)a0) ? a0 : (uintptr_t)0x40000000;
+#else
+    (void)a0;
+    return a1;
+#endif
+}
+
 /* the length of the string at `s`, whose terminator lies before `end`;
  * -1 when it does not */
 static inline ptrdiff_t os_fdt_strlen(const unsigned char *s, const unsigned char *end) {

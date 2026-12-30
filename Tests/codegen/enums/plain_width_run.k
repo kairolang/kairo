@@ -68,4 +68,4 @@ fn main() -> i32 {
 // CHECK-NEXT: align 1 2 4
 // CHECK-NEXT: record 2 2 1 1
 // CHECK-NEXT: cast 2 1 300 9 70001
-// CHECK-NEXT: match 111 2
+// CHECK-NEXT: match 111 Color::Blue

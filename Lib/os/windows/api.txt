@@ -25109,6 +25109,7 @@ fn PostQueuedCompletionStatus(HANDLE, DWORD, ULONG_PTR, unsafe *OVERLAPPED) -> B
 fn QueryPerformanceCounter(unsafe *LARGE_INTEGER) -> BOOL
 fn QueryPerformanceFrequency(unsafe *LARGE_INTEGER) -> BOOL
 fn RaiseException(DWORD, DWORD, DWORD, unsafe *const ULONG_PTR) -> void
+fn ReOpenFile(HANDLE, DWORD, DWORD, DWORD) -> HANDLE
 fn ReadConsoleW(HANDLE, unsafe *void, DWORD, unsafe *DWORD, unsafe *CONSOLE_READCONSOLE_CONTROL) -> BOOL
 fn ReadDirectoryChangesExW(unsafe *void, HANDLE, unsafe *void, DWORD, BOOL, DWORD, unsafe *DWORD, unsafe *OVERLAPPED, i32) -> BOOL
 fn ReadDirectoryChangesW(HANDLE, unsafe *void, DWORD, BOOL, DWORD, unsafe *DWORD, unsafe *OVERLAPPED) -> BOOL
@@ -29040,7 +29041,7 @@ type WSAPROTOCOL_INFOW
  fn RaiseCustomSystemEventTrigger DWORD (PCUSTOM_SYSTEM_EVENT_TRIGGER_CONFIG)
 +fn RaiseException void (DWORD, DWORD, DWORD, const ULONG_PTR *)
  fn RaiseFailFastException void (PEXCEPTION_RECORD, PCONTEXT, DWORD)
- fn ReOpenFile HANDLE (HANDLE, DWORD, DWORD, DWORD)
++fn ReOpenFile HANDLE (HANDLE, DWORD, DWORD, DWORD)
  fn ReadAcquire LONG (const volatile LONG *)
  fn ReadAcquire16 SHORT (const volatile SHORT *)
  fn ReadAcquire64 LONG64 (const volatile LONG64 *)

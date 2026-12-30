@@ -89,6 +89,7 @@ import AST::Node::CanonicalNodes::{
     BuiltinType,
     LaneQueryType,
     LaneVectorType,
+    QUAL_ATOMIC,
     QUAL_CONST,
     QUAL_VOLATILE,
     QualifiedType,
@@ -200,6 +201,10 @@ pub class CanonicalTypeStore {
     /// visit only the buckets holding one instead of the whole table (the
     /// count above stays nonzero while any later TU's `T?` waits).
     priv var _pending_nullables: [*NullableType]
+
+    /// A type with QUAL_ATOMIC was interned: some file of the build names an
+    /// atomic place (has_atomics).
+    priv var _atomics: bool = false
 
     /// Pointer width in bits, for usize/isize. Set by init(); 64 until then.
     priv var _ptr_bits: usize = 64
@@ -560,9 +565,9 @@ pub class CanonicalTypeStore {
             base = cast<QualifiedType>(inner)->inner
         }
 
-        if (q & ~(QUAL_CONST | QUAL_VOLATILE)) != 0 {
+        if (q & ~(QUAL_CONST | QUAL_VOLATILE | QUAL_ATOMIC)) != 0 {
             kairo::std::ice_fail(
-                "CanonicalTypeStore::qualified: bit outside const/volatile",
+                "CanonicalTypeStore::qualified: bit outside const/volatile/atomic",
             )
         }
 
@@ -591,6 +596,11 @@ pub class CanonicalTypeStore {
 
         if (q & QUAL_VOLATILE) != 0 {
             qt->add_volatile()
+        }
+
+        if (q & QUAL_ATOMIC) != 0 {
+            qt->add_atomic()
+            self._atomics = true
         }
 
         var unsafe *ty = qt
@@ -1110,6 +1120,9 @@ pub class CanonicalTypeStore {
     /// R` is the `__kairo_fn` value, three words, which holds either. Two
     /// canonicals, because the C++ spelling (an ABI) differs; a raw one
     /// widens to the value implicitly, never back (Conversion's fn rung).
+    ///
+    /// `nx` is `@unwind(never) unsafe fn`, `R(*)(A) noexcept`, another C++
+    /// type again; only a raw type has it.
     pub fn func(self,
                 params: *[*Type],
                 modes:  unsafe *[ParamMode],
@@ -1117,7 +1130,8 @@ pub class CanonicalTypeStore {
                 panics: bool = false,
                 pset:   unsafe *[*Type] = &null,
                 raw:    bool = false,
-                cc:     u8 = 0) -> *Type {
+                cc:     u8 = 0,
+                nx:     bool = false) -> *Type {
         var n: usize = 0
         if !is_null_addr(params) {
             n = params->size()
@@ -1149,6 +1163,7 @@ pub class CanonicalTypeStore {
 
         h = canon_hash_u64(h, if (raw) => (1 as u64) else => (0))
         h = canon_hash_u64(h, cc)
+        h = canon_hash_u64(h, if (raw && nx) => (1 as u64) else => (0))
 
         var lock = kairo::std::LockGuard(self._mu)
         var *hit? = self._probe_func(
@@ -1162,6 +1177,7 @@ pub class CanonicalTypeStore {
             ns,
             raw,
             cc,
+            raw && nx,
         )
 
         if hit != &null {
@@ -1175,6 +1191,7 @@ pub class CanonicalTypeStore {
         ft->is_unprototyped = false
         ft->is_raw          = raw
         ft->call_conv       = cc
+        ft->is_noexcept     = raw && nx
         ft->init_annotations(&self._arena)
         ft->init_spans(&self._arena)
 
@@ -1238,7 +1255,12 @@ pub class CanonicalTypeStore {
     /// (owner decl, index) rather than on the name: two params named `T` in two
     /// different templates are different entities, and one param referred to by
     /// twenty spellings is one entity.
-    pub fn generic_param(self, owner: *Decl?, index: u32, is_pack: bool) -> *Type? {
+    /// `element_of` is for pack_element.
+    pub fn generic_param(self,
+                         owner:      *Decl?,
+                         index:      u32,
+                         is_pack:    bool,
+                         element_of: *GenericParamType? = null) -> *Type? {
         if owner == &null {
             return &null
         }
@@ -1246,9 +1268,12 @@ pub class CanonicalTypeStore {
         var h = canon_hash_u64(0, (TypeKind::GenericParamType as u8))
         h = canon_hash_ptr(h, unsafe (owner as unsafe *void))
         h = canon_hash_u64(h, index)
+        if element_of != &null {
+            h = canon_hash_u64(h, 1)
+        }
 
         var lock  = kairo::std::LockGuard(self._mu)
-        var *hit? = self._probe_gparam(h, owner, index)
+        var *hit? = self._probe_gparam(h, owner, index, element_of)
         if hit != &null {
             return hit
         }
@@ -1260,6 +1285,7 @@ pub class CanonicalTypeStore {
         gp->param_index = index
         gp->is_pack     = is_pack
         gp->owner       = owner
+        gp->element_of  = element_of
         gp->init_annotations(&self._arena)
         gp->init_spans(&self._arena)
 
@@ -1274,6 +1300,12 @@ pub class CanonicalTypeStore {
         ty->canonical = unsafe (ty as *GenericParamType?)
         self._insert(h, unsafe (ty as *GenericParamType))
         return unsafe (ty as *GenericParamType)
+    }
+
+    /// One element of the canonical pack `pack`, for the argument list of a
+    /// pack parameter (GenericParamType::element_of).
+    pub fn pack_element(self, pack: *GenericParamType) -> *Type? {
+        return self.generic_param(pack->owner, pack->param_index, true, pack)
     }
 
     /// An associated type of `base` through interface instance `iface`
@@ -1403,8 +1435,9 @@ pub class CanonicalTypeStore {
 
     /// An opaque C++ type, keyed by its spelling. Genuinely a black box:
     /// two FFI headers naming `std::FILE` denote the same thing, and Kairo has
-    /// nothing else to compare.
-    pub fn opaque(self, const spelling: string) -> *Type {
+    /// nothing else to compare. `nameless`: OpaqueFFIType::nameless, which
+    /// the spelling decides.
+    pub fn opaque(self, const spelling: string, nameless: bool = false) -> *Type {
         var h = canon_hash_u64(0, (TypeKind::OpaqueFFIType as u8))
         var n = spelling.size()
         for var i: usize = 0; i < n; ++i {
@@ -1426,10 +1459,11 @@ pub class CanonicalTypeStore {
             buf[i] = spelling.data()[i]
         }
 
-        buf[n]     = (0)
-        ot->sp     = unsafe (buf as kairo::std::ConstPtr<u8>)
-        ot->sp_len = (n as u32)
-        ot->alias  = &null
+        buf[n]       = (0)
+        ot->sp       = unsafe (buf as kairo::std::ConstPtr<u8>)
+        ot->sp_len   = (n as u32)
+        ot->alias    = &null
+        ot->nameless = nameless
         ot->init_annotations(&self._arena)
         ot->init_spans(&self._arena)
 
@@ -1858,16 +1892,18 @@ pub class CanonicalTypeStore {
     }
 
     /// `t`'s twin with `raw` set: the same signature and effect, the
-    /// other spelling. `t` itself when it is not a canonical `fn` type or
-    /// already is that kind.
-    pub fn fn_with_raw(self, t: *Type?, raw: bool) -> *Type? {
+    /// other spelling. `nx` asks for the `@unwind(never)` raw one. `t`
+    /// itself when it is not a canonical `fn` type or already is that kind.
+    pub fn fn_with_raw(self, t: *Type?, raw: bool, nx: bool = false) -> *Type? {
         if t == &null || t->kind != TypeKind::FunctionPointerType {
             return t
         }
 
         var *f = cast<FunctionPointerType>(t)
         // A convention's type is always raw: it has no `fn` value twin.
-        if f->is_unprototyped || f->is_raw == raw || f->call_conv != 0 {
+        if f->is_unprototyped
+            || (f->is_raw == raw && (!nx || f->is_noexcept))
+            || (f->call_conv != 0 && !nx) {
             return t
         }
 
@@ -1891,6 +1927,7 @@ pub class CanonicalTypeStore {
             unsafe &pset,
             raw,
             f->call_conv,
+            nx || f->is_noexcept,
         )
     }
 
@@ -1904,7 +1941,8 @@ pub class CanonicalTypeStore {
                         pset:   unsafe *[*Type],
                         ns:     usize,
                         raw:    bool,
-                        cc:     u8) -> *Type? {
+                        cc:     u8,
+                        nx:     bool) -> *Type? {
         var *b? = self._bucket(h)
         if b == &null {
             return &null
@@ -1934,6 +1972,10 @@ pub class CanonicalTypeStore {
             }
 
             if f->call_conv != cc {
+                continue
+            }
+
+            if f->is_noexcept != nx {
                 continue
             }
 
@@ -1968,7 +2010,11 @@ pub class CanonicalTypeStore {
         return &null
     }
 
-    priv fn _probe_gparam(self, h: u64, owner: *Decl, index: u32) -> *Type? {
+    priv fn _probe_gparam(self,
+                          h:          u64,
+                          owner:      *Decl,
+                          index:      u32,
+                          element_of: *GenericParamType?) -> *Type? {
         var *b? = self._bucket(h)
         if b == &null {
             return &null
@@ -1981,7 +2027,7 @@ pub class CanonicalTypeStore {
             }
 
             var *g = cast<GenericParamType>(c)
-            if g->owner == owner && g->param_index == index {
+            if g->owner == owner && g->param_index == index && g->element_of == element_of {
                 return c
             }
         }
@@ -2094,6 +2140,14 @@ pub class CanonicalTypeStore {
                 self._unlowered_nullables -= 1
             }
         }
+    }
+
+    /// Whether the build has an atomic place at all. A file that uses one
+    /// interned its type while it was checked, whichever file declares it,
+    /// so false means AtomicLowering has nothing to find in the caller's.
+    pub fn has_atomics(self) -> bool {
+        var lock = kairo::std::LockGuard(self._mu)
+        return self._atomics
     }
 
     /// Whether some interned `T?` still has no record. False means

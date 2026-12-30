@@ -942,6 +942,7 @@ extend CompilerInstance {
             }
 
             self._discover_includes()
+            self._name_files()
         }
 
         if !with_link || self._compiles_kairo() {
@@ -998,6 +999,54 @@ extend CompilerInstance {
         if with_link && self.invocation()->plans_link() {
             var job = LinkJob(&self.invocation()->target, lk)
             job.output = self._link_output()
+            // The library, on the same gate as execute's build of it: a link
+            // with no Kairo code (no Kairo input, no .k included by a C++
+            // input, no object carrying the ABI note) does not show it. Without
+            // it, the runtime's files the link takes; an input not compiled yet
+            // may call for more.
+            var lib               = "<kairo-library>"
+            var whole             = self._links_kairo_lib()
+            var asked:   [string]
+            var offered: [string]
+            if !whole {
+                asked = self._named_runtime([], &offered)
+            }
+
+            // The handlers are in the inputs' files and objects, and the
+            // walk that finds them needs the preprocessor.
+            if whole || !asked.is_empty() {
+                self.initialize(Path::cwd())
+                self._settle_global_allocator()
+            }
+
+            var check = ResourceLayout::check_fail_stem()
+            if whole {
+                // its runtime objects; with no cache root the run builds no library
+                if !CompilerInstance::_cache_root().is_empty() {
+                    for *k in self._runtime_sources() {
+                        asked.push(Path(k->path).stem())
+                    }
+                }
+            }
+
+            if !(check in asked) && self._checks_end_in_library([]) {
+                asked.push(check.copy())
+            }
+
+            var rt: [string]
+            for const *stem in asked {
+                rt.push(ResourceLayout::rt_object(lib.copy(), stem->copy()))
+            }
+
+            self._settle_runtime(rt, &job)
+            for const *stem in asked {
+                self._place_runtime(&job, *stem, f"{lib}/{(*stem)}.o", [])
+            }
+
+            if whole {
+                job.lazy_objects = [f"{lib}/*.o"]
+            }
+
             for *k in self._inputs {
                 // objects of the command line's inputs only; a .k a C++
                 // input includes is no input of the link line
@@ -1018,36 +1067,9 @@ extend CompilerInstance {
                 }
             }
 
-            // Same gate as execute's library build: a link with no Kairo code
-            // (no Kairo input, no .k included by a C++ input, no object carrying
-            // the ABI note) does not show the library.
-            if self._links_kairo_lib() {
-                var lib = "<kairo-library>"
-                job.lazy_objects.push(lib.copy() + "/*.o")
-                if Toolchain::is_mingw(self._effective_triple()) {
-                    job.lazy_archive = lib.copy() + "/libkairo.a"
-                }
-
-                // The handlers are in the inputs' files and objects, and the
-                // walk that finds them needs the preprocessor.
-                self.initialize(Path::cwd())
-                self._settle_global_allocator()
-
-                // The library's runtime objects; with no cache root the run
-                // builds no library.
-                var rt: [string]
-                if !CompilerInstance::_cache_root().is_empty() {
-                    for *k in self._runtime_sources() {
-                        rt.push(
-                            ResourceLayout::rt_object(
-                                lib.copy(),
-                                Path(k->path).stem(),
-                            ),
-                        )
-                    }
-                }
-
-                self._settle_runtime(rt, &job)
+            // what a MinGW link takes in their place
+            if Toolchain::is_mingw(self._effective_triple()) && !job.lazy_objects.is_empty() {
+                job.lazy_archive = f"{lib}/libkairo.a"
             }
 
             var tc                  = Toolchain()

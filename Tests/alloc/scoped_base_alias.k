@@ -79,7 +79,7 @@ class Scoped {
 
 fn work(n: i32) -> usize {
     var s = "long enough to leave the small buffer of a string ....................".copy()
-    s.push_str(f"{n}")
+    s.push_string(f"{n}")
     return s.size()
 }
 
@@ -133,7 +133,7 @@ class Held derives Base {
     fn Held(self, x: i32) {
         B::Base(self, x)
         check(cur != 0, "the arena is open after the base")
-        self.text.push_str(
+        self.text.push_string(
             "long enough to leave the small buffer of a string ....................",
         )
     }

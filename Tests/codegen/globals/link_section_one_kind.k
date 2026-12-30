@@ -30,6 +30,8 @@ fn main() -> i32 {
 }
 
 // --- lit wiring -----------------------------------------------------------
+// The section names are ELF spellings; Mach-O names a segment and a section.
+// UNSUPPORTED: system-darwin
 // RUN: rm -f %t.exe
 // RUN: %kairo %s -o %t.exe
 // RUN: %t.exe

@@ -95,6 +95,16 @@ eval PUBLISH_LOCK_WAIT_NS: u64 = 90 * NS_PER_SEC
 pub
 eval MTIME_SLACK_NS: u64 = 2 * NS_PER_SEC
 
+/// How many threads look at the files below one search directory
+/// (Resolution/ImportIndex.k), and the number of files from which starting
+/// them pays. The work is system calls, which stop gaining past a few
+/// threads. Higher: faster on a wide machine with a cold disk; lower: fewer
+/// threads started per compile.
+pub
+eval IMPORT_INDEX_THREADS_MAX: usize = 8
+pub
+eval IMPORT_INDEX_PARALLEL_MIN: usize = 512
+
 /// The stack each thread-pool worker starts with (Threading/ThreadPool.k,
 /// Native/Thread.hh). Sema and the printers recurse once per level of a
 /// nested expression, so this bounds how deep a chain a worker can check.

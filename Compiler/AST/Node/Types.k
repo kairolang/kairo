@@ -80,6 +80,11 @@ pub class GenericParamType derives Type {
     pub var param_name:  *NamedIdentExpr?         ///< The declared param name, e.g. T.
     pub var param_index: u32                      ///< Index in the generic param list.
     pub var is_pack:     bool             = false ///< True if this is a variadic pack param ...T.
+    /// The pack this is one element of, in an argument list where the pack
+    /// itself would be all of them: `Seq<T>` in the body of a loop over
+    /// `...xs: T`, beside `Seq<T...>`. Canonical nodes only
+    /// (CanonicalTypeStore::pack_element); is_pack is set as well.
+    pub var element_of: *GenericParamType? = null
 
 
     pub static fn create(ctx:         *ASTContext,
@@ -728,6 +733,10 @@ pub class FunctionPointerType derives Type {
     /// Imported C/C++ function pointers are raw (TypeImport), and so are the
     /// `fn` parameters and result of an `ffi "c"` function (TypeResolve).
     pub var is_raw: bool = false
+    /// `@unwind(never) unsafe fn(A) -> R`: the pointer no exception leaves,
+    /// `R(*)(A) noexcept`. Set on a CANONICAL raw type only, and part of its
+    /// key; a syntax node says it with the attribute.
+    pub var is_noexcept: bool = false
     /// `fn(A) @preserve_most -> R`: the calling convention, as
     /// FunctionDecl::call_conv (0 the default). In the canonical key, and a
     /// type with one is always raw: a closure cannot carry a convention, so
@@ -770,6 +779,7 @@ pub class FunctionPointerType derives Type {
         node->return_type     = return_type
         node->is_unprototyped = false
         node->is_raw          = false
+        node->is_noexcept     = false
         node->call_conv       = 0
         if return_type != &null {
             propagate_flags(node, return_type)
@@ -786,6 +796,7 @@ pub class FunctionPointerType derives Type {
         node->init_spans(&ctx->ast_alloc)
         node->is_unprototyped = true
         node->is_raw          = false
+        node->is_noexcept     = false
         node->call_conv       = 0
         return node
     }
@@ -796,6 +807,7 @@ pub class FunctionPointerType derives Type {
         node->recovery_kind = TypeKind::FunctionPointerType
         node->range         = range
         node->is_raw        = false
+        node->is_noexcept   = false
         node->call_conv     = 0
         node->init_annotations(&ctx->ast_alloc)
         node->init_spans(&ctx->ast_alloc)
@@ -963,6 +975,11 @@ pub class OpaqueFFIType derives Type {
     /// target is itself keyed by a canonical spelling. Set once, by
     /// CanonicalTypeStore::alias_opaque.
     pub var alias: *Type? = null
+    /// `text` is the type's label and no spelling of it: a class with no name,
+    /// a closure's, one declared in a function's body, an instance over one
+    /// (TypeImport::_nameless), and a type keyed by a hash
+    /// (TypeImport::opaque_key). Set by CanonicalTypeStore::opaque.
+    pub var nameless: bool = false
 
     /// The original C++ spelling, e.g. "std::FILE", independent of any file.
     pub fn text(self) -> string {
@@ -979,8 +996,9 @@ pub class OpaqueFFIType derives Type {
         node->range = range
         node->init_annotations(&ctx->ast_alloc)
         node->init_spans(&ctx->ast_alloc)
-        node->name  = name
-        node->alias = &null
+        node->name     = name
+        node->alias    = &null
+        node->nameless = false
         return node
     }
 
@@ -990,6 +1008,7 @@ pub class OpaqueFFIType derives Type {
         node->recovery_kind = TypeKind::OpaqueFFIType
         node->range         = range
         node->alias         = &null
+        node->nameless      = false
         node->init_annotations(&ctx->ast_alloc)
         node->init_spans(&ctx->ast_alloc)
         return node

@@ -120,7 +120,6 @@ import Sema::SemaDump::{
 }
 import Sema::Type::TypeUtil::TypeUtil
 import Support::Ascii::{
-    copy_strings,
     has_at,
     string_less,
 }
@@ -379,6 +378,30 @@ priv fn _incr_seg(ctx: *ASTContext, d: *Decl) -> string {
     return s
 }
 
+/// The declaration `d`'s DeclId names: an implicit instance's pattern, any
+/// other `d` itself.
+priv fn _incr_named(d: *Decl?) -> *Decl? {
+    if d != &null && decl_is_instance(d) {
+        var *p? = decl_pattern(d)
+        if p != &null {
+            return p
+        }
+    }
+
+    return d
+}
+
+/// The file whose facts hold `d`'s DeclId; u32::MAX for a `d` of no file.
+pub fn incr_home_fid(d: *Decl?) -> u32 {
+    var *n? = _incr_named(d)
+    if n == &null {
+        return u32::MAX
+    }
+
+    var *ctx? = NameLookup::ctx_of(n)
+    return if (ctx != &null) => (ctx->fid) else => u32::MAX
+}
+
 /// A declaration's DeclId: `<module>#<scope>/.../<decl>`.
 ///
 /// The module is the path of the file the declaration's scope chain ends in,
@@ -387,16 +410,9 @@ priv fn _incr_seg(ctx: *ASTContext, d: *Decl) -> string {
 /// (pattern, arguments) is. A C++ declaration has no DeclId (it has a USR);
 /// `c++:<name>` only keeps a type string readable.
 pub fn incr_decl_id(d_in: *Decl?, psym: *PreprocessorSymbolTable?) -> string {
-    var *d? = d_in
+    var *d? = _incr_named(d_in)
     if d == &null {
         return "?"
-    }
-
-    if decl_is_instance(d) {
-        var *p? = decl_pattern(d)
-        if p != &null {
-            d = p
-        }
     }
 
     var *ctx? = NameLookup::ctx_of(d)
@@ -570,26 +586,6 @@ pub class FileFacts {
     /// driver fills both when it drains the TU's sink.
     pub var diag:       string   = ""
     pub var diag_files: [string]
-
-    /// A copy of every field; the strings and string vectors are not
-    /// copyable by assignment.
-    pub fn copy(const self) -> FileFacts {
-        var o = FileFacts()
-        o.fid          = self.fid
-        o.mod_path     = self.mod_path.copy()
-        o.path         = self.path.copy()
-        o.phase        = self.phase.copy()
-        o.hash         = self.hash.copy()
-        o.macros       = self.macros.copy()
-        o.decls        = copy_strings(self.decls)
-        o.scopes       = copy_strings(self.scopes)
-        o.rows         = copy_strings(self.rows)
-        o.plain_decls  = copy_strings(self.plain_decls)
-        o.plain_scopes = copy_strings(self.plain_scopes)
-        o.diag         = self.diag.copy()
-        o.diag_files   = copy_strings(self.diag_files)
-        return o
-    }
 }
 
 /// Builds one TU's FileFacts at Checked.

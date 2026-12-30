@@ -1461,9 +1461,103 @@ fn layout_(em: *Emit_, d: *const SfDigits, conv: u8, p: i32) {
     }
 }
 
+/// d laid out without an exponent with `places` digits after the point; a
+/// place d does not reach is a zero.
+fn point_(em: *Emit_, d: *const SfDigits, places: i32) {
+    var n = d->n
+    var k = d->k
+    if n == 0 || k < 0 {
+        put_(em, 48)
+    } else {
+        for var i: i32 = 0; i <= k; ++i {
+            if i < n {
+                put_(em, d->d[i])
+            } else {
+                put_(em, 48)
+            }
+        }
+    }
+
+    if places <= 0 {
+        return
+    }
+
+    put_(em, 46)
+    for var i: i32 = 1; i <= places; ++i {
+        var at = k + i
+        if at >= 0 && at < n {
+            put_(em, d->d[at])
+        } else {
+            put_(em, 48)
+        }
+    }
+}
+
+/// 'f': the shortest digits (prec < 0), or prec places after the point. At
+/// most SF_MAX_PREC significant digits, every one exact and the last rounded
+/// to even; the places past them are zeros.
+fn fixed_(em: *Emit_, f: SfFmt, x: *const SfU, prec: i32) {
+    var dg: SfDigits
+    if prec < 0 {
+        sf_digits(f, &x->m, x->e, 0, &dg)
+        point_(em, &dg, dg.n - 1 - dg.k)
+        return
+    }
+
+    // SF_MAX_PREC digits give the value's own exponent: no value of these
+    // formats is within 10^-600 of a power of ten without being it, so none
+    // carries into a new digit
+    sf_digits(f, &x->m, x->e, SF_MAX_PREC, &dg)
+    // the significant digits down to the last place
+    var n = dg.k + 1 + prec
+    if n > 0 && n < SF_MAX_PREC {
+        sf_digits(f, &x->m, x->e, n, &dg)
+    } else if n <= 0 {
+        // under one unit of the last place: that unit when above half of
+        // it, else zero (the tie goes to the even zero)
+        var up = false
+        if n == 0 {
+            up = dg.d[0] > 53
+            for var i: i32 = 1; dg.d[0] == 53 && i < dg.n; ++i {
+                if dg.d[i] != 48 {
+                    up = true
+                }
+            }
+        }
+
+        dg.n = 0
+        dg.k = 0
+        if up {
+            dg.d[0] = 49
+            dg.n    = 1
+            dg.k    = -prec
+        }
+    }
+
+    point_(em, &dg, prec)
+}
+
+/// The bytes 'f' text needs beyond its digits: the decimal places between
+/// the value and 1.
+pub fn sf_fixed_room(f: SfFmt, a: u512) -> usize {
+    var w: SfW
+    sf_load(f, &w, a)
+    var x: SfU
+    sf_unpack(f, &w, &x)
+    if x.cls != SF_FINITE {
+        return 0
+    }
+
+    // |value| is under 2^(e + prec) and at least 2^e
+    var up   = x.e + f.prec
+    var down = -x.e
+    var mag  = if up > down => up else => down
+    return ((mag as i64) * 30103 / 100000) as usize + 1
+}
+
 /// |a| as text into out[0..cap), rt/fmt.h's contract (the sign is the
-/// caller's): conv 'g' | 'e' | 'E'; prec < 0 the shortest round-trip
-/// digits, else C's precision (digits after the point for 'e',
+/// caller's): conv 'g' | 'e' | 'E' | 'f'; prec < 0 the shortest round-trip
+/// digits, else C's precision (digits after the point for 'e' and 'f',
 /// significant digits for 'g'). Returns the bytes written.
 pub fn sf_format(f:     SfFmt,
                  a:     *const SfW,
@@ -1473,7 +1567,7 @@ pub fn sf_format(f:     SfFmt,
                  conv0: u8) -> i32 {
     var em   = Emit_ { p: out, cap: cap, pos: 0 }
     var conv = conv0
-    if conv != 101 && conv != 69 {
+    if conv != 101 && conv != 69 && conv != 102 {
         conv = 103
     }
 
@@ -1504,9 +1598,16 @@ pub fn sf_format(f:     SfFmt,
                 }
             }
 
-            put_exp_(&em, 0, conv)
+            if conv != 102 {
+                put_exp_(&em, 0, conv)
+            }
         }
 
+        return (if em.pos < cap => em.pos else => cap) as i32
+    }
+
+    if conv == 102 {
+        fixed_(&em, f, &x, prec)
         return (if em.pos < cap => em.pos else => cap) as i32
     }
 

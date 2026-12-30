@@ -58,6 +58,8 @@ import Codegen::Emit::Convert
 import Codegen::Emit::Decls
 import Codegen::Emit::EmitIR::EmitIR
 import Codegen::Emit::Exprs
+import Codegen::Emit::Literals
+import Codegen::Emit::Locals
 import Codegen::Emit::Stmts
 import Codegen::Spell::Spell::Speller
 import Diagnostic::Code::DiagCode
@@ -307,6 +309,8 @@ extend EmitIR {
     /// the body of a lambda called on the spot, as a binding form is
     /// (_form_open), its value statement returned. No capture: nothing at
     /// namespace scope needs one. Inside the lambda is a function body again.
+    /// So is a block whose storage outlives it (StmtExpr::outlives), which a
+    /// statement expression would end: the lambda is given it (_outliving).
     prot fn _stmt_expr(self, se: *StmtExpr) {
         var *b? = se->body
         if b == &null {
@@ -321,7 +325,8 @@ extend EmitIR {
             self._se_value = stmt_expr_value(se, true)
         }
 
-        if !self._ns_init {
+        var ns = self._ns_init
+        if !ns && !se->outlives {
             self._cg->out()->spell(se->range, "(")
             self.emit_block(b)
             self._cg->out()->spell(se->range, ")")
@@ -329,16 +334,30 @@ extend EmitIR {
             return
         }
 
-        self._cg->out()->spell(se->range, "[]() { ")
+        var lead: usize = 0
+        var given       = ""
+        if se->outlives {
+            lead  = self._opening(b)
+            given = self._outliving(se, lead)
+        } else {
+            self._cg->out()->spell(se->range, "[]() { ")
+        }
+
         self._ns_init = false
         var n = b->body.size()
-        for var i: usize = 0; i < n; ++i {
+        // The unit is a value too: a lambda that does not return it runs off
+        // its end.
+        if self._se_value == &null && n > lead {
+            self._se_value = dyn_cast<ExpressionStmt>(b->body[n - 1])
+        }
+
+        for var i = lead; i < n; ++i {
             var *s = b->body[i]
             if i + 1 == n && self._se_value != &null {
                 var *saved_stmt? = self._stmt_node
                 self._stmt_node = &null
                 self._cg->out()->spell(s->range, "return ")
-                self.emit(cast<ExpressionStmt>(s)->expr)
+                self._block_value(cast<ExpressionStmt>(s))
                 self._cg->out()->spell(s->range, ";")
                 self._stmt_node = saved_stmt
             } else {
@@ -346,9 +365,9 @@ extend EmitIR {
             }
         }
 
-        self._ns_init  = true
+        self._ns_init  = ns
         self._se_value = saved_se
-        self._cg->out()->spell(se->range, " }()")
+        self._cg->out()->spell(se->range, " }(" + given + ")")
     }
 
     /// A binding form's brackets: a statement expression, or at namespace

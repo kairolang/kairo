@@ -35,7 +35,7 @@ fn reset() {
     gone = 0
 }
 
-fn live() -> i64 { return made + moved + copied - gone }
+fn live() -> i64 { return made + copied - gone }
 
 class Cnt {
     pub var v: u64
@@ -57,8 +57,8 @@ class Cnt {
 
     pub fn op finally(self) {
         if self.state == 0 { errors += 1 }
+        if self.state == 1 { gone += 1 }
         self.state = 0
-        gone += 1
     }
 }
 

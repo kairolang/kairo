@@ -390,7 +390,7 @@ extend MoveCheck {
         for var i: usize = 0; i < r->args.size(); ++i {
             var *a? = canon_unqual(r->args[i])
             var *g? = dyn_cast_if_present<GenericParamType>(a)
-            if g != &null && g->is_pack {
+            if g != &null && g->is_pack && g->element_of == &null {
                 continue
             }
 

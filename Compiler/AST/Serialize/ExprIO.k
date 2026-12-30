@@ -215,6 +215,7 @@ fn io_expr_base(ar: *ASTArchive, e: *Expr) {
 
         ar->sema_none<Type>(e->type_, "Expr::type_")
         ar->sema_zero(e->expr_flags.bits as u64, "Expr::expr_flags")
+        ar->sema_zero(e->inout_rivals as u64, "Expr::inout_rivals")
         if e->kind != ExprKind::RecoveryExpr {
             ar->sema_is(
                 e->recovery_kind == ExprKind::RecoveryExpr,
@@ -236,6 +237,8 @@ fn io_init_fields(ar: *ASTArchive, @inout l: FrozenList<Expressions::InitField>)
         ar->range(&f->range)
         eval if !defined!(NDEBUG) {
             ar->sema_none<Decl>(f->field_decl, "InitField::field_decl")
+            ar->sema_none<Expr>(f->typed, "InitField::typed")
+            ar->sema_zero(f->forms.size() as u64, "InitField::forms")
         }
     }
 }
@@ -502,6 +505,7 @@ fn io_call_expr(ar: *ASTArchive, n: *Expressions::CallExpr) {
         ar->sema_zero(n->lane_path as u64, "CallExpr::lane_path")
         ar->sema_zero(n->lane_path_f64 as u64, "CallExpr::lane_path_f64")
         ar->sema_false(n->lane_adapt, "CallExpr::lane_adapt")
+        ar->sema_zero((n->crash as u8) as u64, "CallExpr::crash")
     }
 }
 
@@ -548,6 +552,14 @@ fn io_init_list_expr(ar: *ASTArchive, n: *Expressions::InitListExpr) {
 fn io_stmt_expr(ar: *ASTArchive, n: *Expressions::StmtExpr) {
     ar->stmt<CompoundStmt>(&n->body)
     ar->flag(&n->is_jump)
+    eval if !defined!(NDEBUG) {
+        // S (PanicLowering).
+        ar->sema_none<Expr>(n->tried, "StmtExpr::tried")
+        // S (SequenceLowering).
+        ar->sema_is(!n->outlives, "StmtExpr::outlives")
+        // S (UnitLowering, SequenceLowering).
+        ar->sema_is(!n->unit_after, "StmtExpr::unit_after")
+    }
 }
 
 fn io_tuple_literal_expr(ar: *ASTArchive, n: *Expressions::TupleLiteralExpr) {
@@ -586,6 +598,9 @@ fn io_named_initializer_expr(ar: *ASTArchive, n: *Expressions::NamedInitializerE
 
         ar->sema_is(n->variant_pack == -1, "NamedInitializerExpr::variant_pack")
         ar->sema_false(n->raw_order, "NamedInitializerExpr::raw_order")
+        ar->sema_false(n->in_braces, "NamedInitializerExpr::in_braces")
+        ar->sema_false(n->unset_too, "NamedInitializerExpr::unset_too")
+        ar->sema_false(n->apart, "NamedInitializerExpr::apart")
     }
 }
 
@@ -597,6 +612,9 @@ fn io_anon_initializer_expr(ar: *ASTArchive, n: *Expressions::AnonInitializerExp
 
     eval if !defined!(NDEBUG) {
         ar->sema_false(n->raw_order, "AnonInitializerExpr::raw_order")
+        ar->sema_false(n->in_braces, "AnonInitializerExpr::in_braces")
+        ar->sema_false(n->unset_too, "AnonInitializerExpr::unset_too")
+        ar->sema_false(n->apart, "AnonInitializerExpr::apart")
     }
 }
 
@@ -720,6 +738,16 @@ fn io_if_expr(ar: *ASTArchive, n: *Expressions::IfExpr) {
     }
 
     ar->expr<Expr>(&n->else_expr)
+
+    // FieldForm sets these, on a node of its own
+    eval if !defined!(NDEBUG) {
+        ar->sema_none<Type>(n->field_of, "IfExpr::field_of")
+        ar->sema_none<Decl>(n->field, "IfExpr::field")
+        ar->sema_zero(n->numbers.size() as u64, "IfExpr::numbers")
+        ar->sema_none<Expr>(n->typed, "IfExpr::typed")
+        ar->sema_false(n->in_class, "IfExpr::in_class")
+        ar->sema_zero(n->open.size() as u64, "IfExpr::open")
+    }
 }
 
 /// Minted by PanicLowering; no parsed tree has one. `elem` is a type the

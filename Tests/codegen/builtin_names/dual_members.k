@@ -1,6 +1,6 @@
 // The string members that read the same on the four-word and the two-word
 // library: a range subscript, `copy`, `push` of a character and
-// `push_str`. A range is checked: it lies inside the string and cuts no
+// `push_string`. A range is checked: it lies inside the string and cuts no
 // multibyte character. `s.data()[i]` is the byte at offset i on both.
 import std::io::println
 
@@ -31,8 +31,8 @@ fn main() -> i32 {
     s.push('é')
     s.push('€')
     s.push('𝄞')
-    s.push_str("xy")
-    s.push_str(src[2..4])
+    s.push_string("xy")
+    s.push_string(src[2..4])
     println(f"{hex(s)} {s.size()} {s.codepoints()}")
     return 0
 }

@@ -444,6 +444,7 @@ pub class GenericArgs {
     static fn is_own_param(t: *Type?, rep: *Decl?, i: usize) -> bool {
         var *g? = dyn_cast_if_present<GenericParamType>(canon_unqual(t))
         return g != &null
+            && g->element_of == &null
             && g->param_index == i as u32
             && NameLookup::representative(g->owner) == NameLookup::representative(
                 rep,
@@ -540,9 +541,9 @@ pub class GenericArgs {
         )
     }
 
-    /// Binds in `ded` every parameter of record `rec` that no argument
-    /// deduced and a default fills, as a written list that stops before it
-    /// does (collect): `Vec(1)` of `class <T, A = Heap> Vec` is
+    /// Binds in `ded` every parameter of record or function `rec` that no
+    /// argument deduced and a default fills, as a written list that stops
+    /// before it does (collect): `Vec(1)` of `class <T, A = Heap> Vec` is
     /// `Vec<i32, Heap>`.
     fn fill_defaults(self, rec: *Decl, ded: *Deduction) {
         var gps             = decl_generic_params(rec)
@@ -557,6 +558,15 @@ pub class GenericArgs {
             var open = false
             if t == &null && gp->default_type != &null {
                 t = self.default_arg(rec, gp, &placed, &open)
+                if open {
+                    // it names a parameter of the home (`fn <U = T> m` in
+                    // `class <T> C`), which `ded` binds
+                    var *h? = ded->substitute(unwrap!(gp->default_type)->canonical)
+                    if h != &null {
+                        t = self.slot_value(rec, gp, unwrap!(h), &placed, unwrap!(gp->default_type)->range)
+                    }
+                }
+
                 ded->bind(rec, gp->index, t)
             }
 
@@ -679,7 +689,13 @@ pub class GenericArgs {
             }
 
             if target == pack_index {
-                pack_args.push(cty)
+                pack_args.push(
+                    if (!is_null_addr(a->ty) && cty == a->ty->canonical) => (self.sc->pack_argument(
+                        a->ty,
+                    ))
+                    else => cty,
+                )
+
                 continue
             }
 

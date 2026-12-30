@@ -64,6 +64,7 @@ import AST::Node::Types::{
     FixedArrayType,
 }
 import AST::ParamMode::ParamMode
+import AST::VisibilityFacts::decl_in_library
 import AST::Visitor::RecursiveASTVisitor::named_call_arg_value
 import Diagnostic::Registry::DiagID
 import Sema::Check::ClassLifecycle::moves_on_pass
@@ -180,6 +181,17 @@ extend MoveCheck {
             return
         }
 
+        if p != &null
+            && callee != &null
+            && !rref
+            && !wraps
+            && !p->is_const
+            && !p->is_pack
+            && !decl_is_imported(callee)
+            && !decl_in_library(callee) {
+            self._into_param = p
+        }
+
         self._transfer_checked(
             e,
                  if (rref) => ("into a " + LangAttrs::quoted(
@@ -193,6 +205,8 @@ extend MoveCheck {
             else => MoveKind::Transfer,
             if (p != &null) => (self._pass_dest(p)) else => &null,
         )
+
+        self._into_param = &null
 
         // a call that answers an xvalue may hand `x` itself back, and
         // `x = f(move(x))` would build it from what it is replacing
@@ -498,22 +512,6 @@ extend MoveCheck {
 
         var *t? = if (unwrap!(p->type_)->canonical != &null) => (unwrap!(p->type_)->canonical) else => p->type_
         return isa_and_present<CXXRValueRefType>(canon_unqual(t))
-    }
-
-    /// `obj.m(...)` / `p->m(...)` bind the receiver; `Type::m(obj, ...)` does not.
-    prot fn _callee_binds_receiver(self, callee: *Expr) -> bool {
-        var *c? = self._tu.strip_parens(callee)
-        if c == &null || !isa<ChainExpr>(c) {
-            return false
-        }
-
-        var *ce = cast<ChainExpr>(c)
-        if ce->steps.size() == 0 {
-            return false
-        }
-
-        var *last = ce->steps.get(ce->steps.size() - 1)
-        return last->access_kind != ChainExpr::AccessKind::ColonColon
     }
 
     /// (a) movability of the type; (b) the binding becomes moved-from.

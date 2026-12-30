@@ -11,7 +11,7 @@ struct ExtRepr {
 }
 
 extend ExtRepr {
-    fn repr(self) -> string {
+    pub fn repr(const self) -> string {
         return f"ER{self.n}"
     }
 }
@@ -21,7 +21,7 @@ struct ExtReprConst {
 }
 
 extend ExtReprConst {
-    fn repr(const self) -> string {
+    pub fn repr(const self) -> string {
         return f"ERC{self.n}"
     }
 }
@@ -31,7 +31,7 @@ struct ExtAs {
 }
 
 extend ExtAs {
-    fn op as(self) -> string {
+    pub fn op as(const self) -> string {
         return f"EA{self.n}"
     }
 }
@@ -43,7 +43,7 @@ class BodyRepr {
         self.n = n
     }
 
-    fn repr(const self) -> string {
+    pub fn repr(const self) -> string {
         return f"BR{self.n}"
     }
 }
@@ -57,7 +57,7 @@ class ExtClass {
 }
 
 extend ExtClass {
-    fn repr(const self) -> string {
+    pub fn repr(const self) -> string {
         return f"EC{self.n}"
     }
 }
@@ -70,7 +70,7 @@ struct BodyAsExtRepr {
 }
 
 extend BodyAsExtRepr {
-    fn repr(self) -> string {
+    pub fn repr(const self) -> string {
         return "repr"
     }
 }

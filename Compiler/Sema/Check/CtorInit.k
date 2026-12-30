@@ -121,7 +121,10 @@ import AST::Node::Base::{
     Expr,
     Stmt,
 }
-import AST::Node::CanonicalNodes::canon_unqual
+import AST::Node::CanonicalNodes::{
+    canon_has_atomic,
+    canon_unqual,
+}
 import AST::Node::Casting::{
     cast,
     dyn_cast,
@@ -155,7 +158,10 @@ import Diagnostic::BufferedDiagSink::BufferedDiagSink
 import Diagnostic::Code::DiagCode
 import Diagnostic::Registry::DiagID
 import Location::SourceRange::SourceRange
-import Sema::Check::BaseInit::base_init_stmt
+import Sema::Check::BaseInit::{
+    CtorReturnFind,
+    base_init_stmt,
+}
 import Sema::Check::ClassLifecycle::{
     ctor_init_is_ctor,
     ctor_init_is_self,
@@ -1344,28 +1350,7 @@ pub class CtorInitCheck derives RecursiveASTVisitor<CtorInitCheck> {
             } case StmtKind::ReturnStmt {
                 var *r = cast<Statements::ReturnStmt>(s)
                 self._scan_expr(r->value)
-                if !self._quiet {
-                    var b = self.sc->diag->report(
-                        DiagID::SC174E,
-                        s->range.start,
-                        self._t(
-                            "a constructor cannot return before its last const field is initialized",
-                            "a constructor cannot return before it has initialized its fields",
-                        ),
-                    )
-
-                    b.first(s->range)
-                    b.note(
-                        self._frontier.start,
-                        self._t(
-                            "the last const field is initialized here; the object exists only after it",
-                            "the last field is initialized here; the object exists only after it",
-                        ),
-                    )->child_first(self._frontier)
-                    b.emit()
-                    self._failed = true
-                }
-
+                self._on_return(s->range)
                 self._st.dead = true
             } case StmtKind::PanicStmt {
                 self._scan_stmt(s)
@@ -1555,6 +1540,11 @@ pub class CtorInitCheck derives RecursiveASTVisitor<CtorInitCheck> {
         var sc = CtorExprScan()
         sc.dispatch_expr(e)
         self._replay(&sc.events)
+        var rf = CtorReturnFind()
+        rf.dispatch_expr(e)
+        for at in rf.at {
+            self._on_return(at)
+        }
     }
 
     priv fn _scan_stmt(self, s: *Stmt?) {
@@ -1565,6 +1555,38 @@ pub class CtorInitCheck derives RecursiveASTVisitor<CtorInitCheck> {
         var sc = CtorExprScan()
         sc.dispatch_stmt(s)
         self._replay(&sc.events)
+        var rf = CtorReturnFind()
+        rf.dispatch_stmt(s)
+        for at in rf.at {
+            self._on_return(at)
+        }
+    }
+
+    /// A `return` that leaves the constructor before its object exists.
+    priv fn _on_return(self, at: SourceRange) {
+        if self._quiet {
+            return
+        }
+
+        var b = self.sc->diag->report(
+            DiagID::SC174E,
+            at.start,
+            self._t(
+                "a constructor cannot return before its last const field is initialized",
+                "a constructor cannot return before it has initialized its fields",
+            ),
+        )
+
+        b.first(at)
+        b.note(
+            self._frontier.start,
+            self._t(
+                "the last const field is initialized here; the object exists only after it",
+                "the last field is initialized here; the object exists only after it",
+            ),
+        )->child_first(self._frontier)
+        b.emit()
+        self._failed = true
     }
 
     priv fn _replay(self, ev: *[CtorEvent]) {
@@ -1701,12 +1723,13 @@ pub class CtorInitCheck derives RecursiveASTVisitor<CtorInitCheck> {
             }
         }
 
-        // unassigned on every path and outside a loop: this write builds f
+        // unassigned on every path and outside a loop: this write builds f.
+        // Every write builds an atomic f: a store into a slot no path has
+        // filled is lost, and the value it replaces has nothing to destroy.
         if node != &null && !self._quiet {
             node->ci_init = !compound
                 && i < self._own
-                && self._loops == 0
-                && self._st.fields[i] == FieldInit::No
+                && (self._is_atomic(f) || self._loops == 0 && self._st.fields[i] == FieldInit::No)
         }
 
         if self._st.fields[i] == FieldInit::No {
@@ -1714,6 +1737,10 @@ pub class CtorInitCheck derives RecursiveASTVisitor<CtorInitCheck> {
         }
 
         self._st.fields[i] = FieldInit::Yes
+    }
+
+    priv fn _is_atomic(self, f: *FieldDecl) -> bool {
+        return f->type_ != &null && canon_has_atomic(unwrap!(f->type_)->canonical)
     }
 
     /// A read of `self.f` (or `self.f.<more>`).
@@ -1856,7 +1883,7 @@ pub class CtorInitCheck derives RecursiveASTVisitor<CtorInitCheck> {
         var nm   = self.sc->ctx->get_spelling(f->name)
         var len  = self._elen[i]
         var at   = n->range
-        var c    = self._ce.eval_int(sub->index)
+        var c    = self._ce.value_or_exact(sub->index)
         var ok   = c.ok && !c.overflow && !c.neg && c.mag < (len as u64)
         var k    = if (ok) => (c.mag as usize) else => (0)
         if self._quiet {

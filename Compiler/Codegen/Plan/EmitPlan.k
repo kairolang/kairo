@@ -95,6 +95,7 @@ import AST::ExprFacts::{
     checked_array_index,
     checked_lane_index,
     lane_form_callee,
+    message_literal,
     runtime_array_of,
     strip_parens,
 }
@@ -104,6 +105,7 @@ import AST::Kind::TypeKind::TypeKind
 import AST::LangItems::{
     LowerTargets,
     PreambleHelper,
+    is_atomic_helper,
     is_runtime_array_helper,
 }
 import AST::Mixin::Annotation::VisibilityKind
@@ -140,6 +142,7 @@ import AST::Node::Expressions::{
     DeleteExpr,
     EvalExpr,
     FinalizeKind,
+    IfExpr,
     OffsetOfExpr,
     SizeOfExpr,
     SubscriptExpr,
@@ -147,6 +150,7 @@ import AST::Node::Expressions::{
     TypeCastExpr,
     TypeTraitExpr,
     UnaryOperatorExpr,
+    in_braces,
     raw_ordered,
 }
 import AST::Node::PrimaryExpressions::{
@@ -158,6 +162,7 @@ import AST::Node::Statements::{
     ConditionalStmt,
     IterKind,
     RangedForStmt,
+    RuntimeAssertStmt,
 }
 import AST::Node::Types::{
     FixedArrayType,
@@ -449,6 +454,9 @@ pub class EmitPlan derives RecursiveASTVisitor<EmitPlan> {
     /// What is admitted already, by address: _insts' members, and the
     /// member-template instances, which have no tier-3 line.
     prot var _inst_seen: llvm::DenseSet<u64>
+    /// The walk is in an arm that a field takes at some instances only
+    /// (IfExpr::field_of).
+    prot var _in_form: bool = false
     /// _rank_of's walk: fid -> this TU's order (u32::MAX: not met).
     prot var _rank:   [u32]
     prot var _ranked: bool  = false
@@ -481,6 +489,15 @@ pub class EmitPlan derives RecursiveASTVisitor<EmitPlan> {
     /// must define `::__kairo_fn` (InterfaceEmitter::_fn_value_helper).
     /// Only then, so a TU that names none keeps its text.
     pub var needs_fn_value: bool = false
+    /// Set before run(): the plan tells whether the file has a header, not
+    /// what its object holds (_declares_atomic_methods).
+    pub var for_header: bool = false
+    /// A signature C shares names a record's carrier (Speller::c_carrier),
+    /// so the preamble defines the carriers.
+    pub var needs_c_pass: bool = false
+    /// One names a record only an instance knows, so each record's answer is
+    /// written too (LowerTargets::c_trait).
+    pub var needs_c_trait: bool = false
     /// A body holds a `try`'s raw-storage slot (PanicLowering) with no Panic
     /// result in sight: a `try` with only C++ exception arms whose value is
     /// put in a slot. The preamble must define `::__kairo_raw`, which it
@@ -527,6 +544,10 @@ pub class EmitPlan derives RecursiveASTVisitor<EmitPlan> {
     /// are InterfaceEmitter::_needs_zst's). Only then, so other TUs keep
     /// their text.
     pub var needs_zst: bool = false
+    /// Braces in a generic body hand their values to more than one declaration of
+    /// a record, or are built in place for one: they name the helpers a memberwise
+    /// constructor does (InterfaceEmitter::_needs_later). Only then, as needs_zst.
+    pub var needs_later: bool = false
     /// A declaration the plan expands tests `derives` in its requires
     /// clause (Speller::names_derives), so its head may name LowerTargets::
     /// derives_concept: the preamble must define it. Only then, so other
@@ -536,6 +557,10 @@ pub class EmitPlan derives RecursiveASTVisitor<EmitPlan> {
     /// (checked_array_index): the preamble must define LowerTargets::
     /// index_check. Only then, so other TUs keep their text.
     pub var needs_index_check: bool = false
+    /// A body has an `assert` whose message is known only at run time
+    /// (EmitIR::_assert): the preamble declares LowerTargets::assert_fail, and
+    /// the link needs rt/check_fail.c (FrontendAction).
+    pub var needs_assert_fail: bool = false
     /// A runtime array is declared or named here: the preamble writes
     /// Interop::_rta_helpers (and index_check and the allocator's, which it
     /// calls).
@@ -565,6 +590,15 @@ pub class EmitPlan derives RecursiveASTVisitor<EmitPlan> {
     /// may_alias, and the Speller spells through it (CodegenContext::
     /// may_alias). Only then, so other TUs keep their text.
     pub var needs_may_alias: bool = false
+    /// A call the plan admits passes an unmarked argument where another
+    /// overload takes an `@inout` (Expr::inout_rivals): the preamble must
+    /// define LowerTargets::read_only. Only then, so other TUs keep their
+    /// text.
+    pub var needs_read_only: bool = false
+    /// A type the plan admits is an `atomic T`, or an expression calls one of
+    /// its helpers: the preamble must define LowerTargets::atomic_type and its
+    /// operations. Only then, so other TUs keep their text.
+    pub var needs_atomic: bool = false
     /// A type the plan admits holds a fixed array as a template argument,
     /// a pointee, a runtime array's element or a witness's conformer
     /// (Speller::is_array_record): the preamble must define LowerTargets::
@@ -614,6 +648,9 @@ pub class EmitPlan derives RecursiveASTVisitor<EmitPlan> {
     /// the records needing it (an entry with eval_item), and declared ahead
     /// of all of tier 1 (InterfaceEmitter); EmitIR then skips them.
     pub var early: [*Decl]
+    /// What the early bodies name at run time (EarlyNeeds::decls): those of
+    /// tier 2 are declared ahead of tier 1 instead.
+    pub var early_decls: [*Decl]
     /// Order edges among tier-1 entries that involve an early item:
     /// _eo_who[i] is written after _eo_dep[i].
     prot var _eo_who: [*Decl]
@@ -632,6 +669,8 @@ pub class EmitPlan derives RecursiveASTVisitor<EmitPlan> {
     prot var _vp_rows:   [VpNames]
     prot var _need_memo: llvm::DenseMap<u64, u64>
     prot var _need_rows: [NeedRow]
+    /// The four tables above are given back (_drop_order_memos).
+    prot var _order_memos_dropped: bool = false
 
     /// An Include plan for a C++ TU inside this TU's module (IncludeEmitter):
     /// `prot` declarations are its to see (AST/VisibilityFacts.k). A Header
@@ -724,12 +763,36 @@ pub class EmitPlan derives RecursiveASTVisitor<EmitPlan> {
         }
 
         self._order()
+        self._drop_order_memos()
         self._cg->may_alias = self.needs_may_alias
         if self.needs_heap_marks && self._mode == PlanMode::Preamble {
             self._note_heap_records()
         }
 
         self._note_empty()
+    }
+
+    /// Gives back what _order memoized: a plan lives until the build's code
+    /// generation ends, and nothing after _order asks (rehome() orders the
+    /// instances alone, which needs no layout). Fresh containers, clear()
+    /// keeps the capacity.
+    priv fn _drop_order_memos(self) {
+        self._vp_memo             = llvm::DenseMap<u64, u64>()
+        self._vp_rows             = []
+        self._need_memo           = llvm::DenseMap<u64, u64>()
+        self._need_rows           = []
+        self._order_memos_dropped = true
+    }
+
+    /// Before a table of _order's is read or filled: it still stands.
+    prot fn _require_order_memos(self) {
+        eval if !defined!(NDEBUG) {
+            if self._order_memos_dropped {
+                kairo::std::ice_fail(
+                    r"EmitPlan: a layout row asked for after _order() dropped them",
+                )
+            }
+        }
     }
 
     /// heap_records: what the plan declares at namespace scope, and what is
@@ -1105,6 +1168,34 @@ pub class EmitPlan derives RecursiveASTVisitor<EmitPlan> {
         }
     }
 
+    fn traverse_class_decl(self, n: *Declarations::ClassDecl) -> *Declarations::ClassDecl {
+        if self._declares_atomic_methods(n) {
+            return n
+        }
+
+        return RecursiveASTVisitor<EmitPlan>::traverse_class_decl(self, n)
+    }
+
+    /// An instance that only an arm of a field's choice names, and that no
+    /// instance takes, was never checked: _admit_instance gives it no line.
+    fn traverse_if_expr(self, n: *IfExpr) -> *IfExpr {
+        if n->field_of == &null {
+            return RecursiveASTVisitor<EmitPlan>::traverse_if_expr(self, n)
+        }
+
+        var outer = self._in_form
+        self.needs_later = true // EmitIR::_field_choice
+        self._in_form    = true
+        for var i: usize = 0; i < n->numbers.size(); ++i {
+            self.dispatch_expr(n->arm(i))
+        }
+
+        self._in_form = outer
+        self.dispatch_expr(n->else_expr)
+        self.visit_expr(n)
+        return n
+    }
+
     /// Every expression: its resolved links, and its TYPE. An expression of
     /// class type is a prvalue or an lvalue clang has to lay out, so a
     /// by-value record type at any expression is Complete: that is how a
@@ -1119,8 +1210,19 @@ pub class EmitPlan derives RecursiveASTVisitor<EmitPlan> {
             self._note_zst_expr(e)
         }
 
+        if !self.needs_later
+            && (e->kind == ExprKind::NamedInitializerExpr
+                || e->kind == ExprKind::AnonInitializerExpr) {
+            self.needs_later = in_braces(e)
+                || Speller::serving(e->type_, self._cg->instances).size() > 1
+        }
+
         if e->kind == ExprKind::CallExpr && cast<CallExpr>(e)->fmt_dyn {
             self.needs_fmt_dyn = true
+        }
+
+        if e->inout_rivals != 0 {
+            self.needs_read_only = true
         }
 
         // `()`, spelled as the unit class (EmitIR).
@@ -1163,6 +1265,10 @@ pub class EmitPlan derives RecursiveASTVisitor<EmitPlan> {
             self.needs_index_check   = true
         }
 
+        if e->kind == ExprKind::CallExpr && is_atomic_helper(cast<CallExpr>(e)->helper_call) {
+            self.needs_atomic = true
+        }
+
         if e->kind == ExprKind::TypeCastExpr
             && (cast<TypeCastExpr>(e)->instance_move || cast<TypeCastExpr>(e)->taker != &null) {
             self.needs_instance_move = true
@@ -1177,6 +1283,12 @@ pub class EmitPlan derives RecursiveASTVisitor<EmitPlan> {
             && unwrap!(e->type_)->canonical != &null
             && (unwrap!(unwrap!(e->type_)->canonical)->is_dependent()
                 || unwrap!(unwrap!(e->type_)->canonical)->is_instantiation_dependent()) {
+            self.needs_value_param = true
+        }
+
+        // A name at such a type may be a `::__kairo_fn_of` entry (EmitIR::_named_as).
+        if (e->kind == ExprKind::NamedIdentExpr || e->kind == ExprKind::ChainExpr)
+            && DeclFacts::never_raw_fn(e->type_) != &null {
             self.needs_value_param = true
         }
 
@@ -1197,6 +1309,7 @@ pub class EmitPlan derives RecursiveASTVisitor<EmitPlan> {
 
         if e->type_ != &null {
             self._admit_type(e->type_, PlanNeed::Complete)
+            self._admit_c_pointer(unwrap!(e->type_))
         }
 
         // A pointer to a class with bases converts to a base pointer at any
@@ -1426,6 +1539,14 @@ pub class EmitPlan derives RecursiveASTVisitor<EmitPlan> {
         return true
     }
 
+    fn visit_runtime_assert_stmt(self, n: *RuntimeAssertStmt) -> bool {
+        if n->message != &null && message_literal(n->message) == &null {
+            self.needs_assert_fail = true
+        }
+
+        return true
+    }
+
     fn visit_param_decl(self, n: *Declarations::ParamDecl) -> bool {
         var *ra? = runtime_array_of(n->type_)
         if ra != &null {
@@ -1616,8 +1737,19 @@ pub class EmitPlan derives RecursiveASTVisitor<EmitPlan> {
                     PlanNeed::Complete,
                 )
 
+                // a temporary built field by field is in union storage
+                if cast<Declarations::FunctionDecl>(d)->raw_temps {
+                    self.needs_union_local = true
+                }
+
                 if !self.needs_nopanic && plan_under_duck(d) {
                     self.needs_nopanic = true
+                }
+
+                // a borrowed temporary built field by field is held in
+                // union storage no variable names (EmitIR::_raw_temps)
+                if cast<Declarations::FunctionDecl>(d)->raw_temps {
+                    self.needs_union_local = true
                 }
             } case DeclKind::TypeAliasDecl {
                 self._admit_type(
@@ -1673,6 +1805,7 @@ pub class EmitPlan derives RecursiveASTVisitor<EmitPlan> {
                 var h = cast<CallExpr>(e)->helper_call
                 named = h != PreambleHelper::None
                     && h != PreambleHelper::IsNullable
+                    && !is_atomic_helper(h)
                     && !is_runtime_array_helper(h)
             }
             default { }

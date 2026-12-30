@@ -59,6 +59,7 @@ ffi "c++" import "vector"
 import AST::Context::ASTContext::ASTContext
 import AST::Context::CanonicalTypes::CanonicalTypeStore
 import AST::Context::DeclContext::{
+    DC_DECLS_SLAB,
     DeclContext,
     DeclContextKind,
 }
@@ -201,7 +202,7 @@ pub class TupleRecords {
             unsafe (s as *StructDecl),
         )
 
-        s->dc_decls.set_allocator(&self._arena) // NOT the root's ast_alloc: another thread's arena.
+        s->dc_decls.set_allocator(&self._arena, DC_DECLS_SLAB) // NOT the root's ast_alloc: another thread's arena.
         s->init_redecl()
         s->is_this_definition = true
         s->is_implicit        = true

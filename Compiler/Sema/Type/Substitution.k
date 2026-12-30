@@ -41,6 +41,7 @@ import AST::ASTSupport::{
 }
 import AST::Context::SymbolTable::DeclName
 import AST::DeclFacts::{
+    decl_bases,
     decl_enclosing_extension,
     decl_extension_of,
     decl_extension_pattern,
@@ -56,7 +57,9 @@ import AST::DeclFacts::{
     enum_without_zero,
     field_has_init,
     no_value_to_assume,
+    stores_default,
 }
+import AST::ExprFacts::init_fields
 import AST::Kind::TypeKind::TypeKind
 import AST::Node::Base::{
     Decl,
@@ -95,13 +98,11 @@ import AST::Node::Declarations::{
     StorageClass,
     StructDecl,
     TypeAliasDecl,
+    UnionDecl,
 }
 import AST::Node::Expressions::{
-    AnonInitializerExpr,
     CallExpr,
     ConstraintExpr,
-    InitField,
-    NamedInitializerExpr,
 }
 import AST::Node::Types::{
     CXXLValueRefType,
@@ -181,6 +182,10 @@ pub class UnsetParts {
     pub var paths:  [string]
     pub var fields: [*FieldDecl]
     pub var whys:   [string]
+    /// The braces that leave the part unset only where the specialization
+    /// declaring its field serves the instance; null for a part unset in the
+    /// declaration the value was checked against.
+    pub var by_spec: [*Expr?]
 
     fn UnsetParts(self) { }
 
@@ -194,6 +199,7 @@ pub class UnsetParts {
         self.paths.push(path.copy())
         self.fields.push(f)
         self.whys.push(why.copy())
+        self.by_spec.push(&null)
     }
 
     /// Back to its first `n` parts.
@@ -202,8 +208,28 @@ pub class UnsetParts {
             self.paths.pop()
             self.fields.pop()
             self.whys.pop()
+            self.by_spec.pop()
         }
     }
+}
+
+/// The code that building a value runs and no expression at the place
+/// shows (Substitution::add_default_runs, add_brace_runs).
+pub class DefaultRuns {
+    /// The fields whose own initializer runs.
+    pub var fields: [*FieldDecl]
+    /// The constructors called.
+    pub var ctors: [*FunctionDecl]
+    /// A C++ constructor that is not trivial runs, or the record nests too
+    /// deep to follow.
+    pub var unseen: bool = false
+    /// A part whose default none of the rules here covers: a payload enum, a
+    /// type parameter's type, a record with no body to read.
+    pub var unknown: bool = false
+
+    pub fn DefaultRuns(self) { }
+
+    @move pub fn DefaultRuns(self, other: Self) = default
 }
 
 pub class Substitution {
@@ -233,6 +259,9 @@ pub class Substitution {
     /// `_unset_prefix`.
     priv var _leave_unset:  bool   = false
     priv var _unset_prefix: string = ""
+    /// The walk is of a `const` field braces leave out, so a `const` field
+    /// inside it is judged by _why_const_left_out too.
+    priv var _const_left_out: bool = false
 
     fn Substitution(self) { }
 
@@ -526,9 +555,14 @@ pub class Substitution {
         var gps   = self.tu.generic_params_of(pat)
         for var i: usize = 0; i < args.size(); ++i {
             if i < gps.size() && !is_null_addr(gps[i]) && gps[i]->is_pack {
-                self.open_pack(pat, gps[i]->index)
-                for var k: usize = i; k < args.size(); ++k {
-                    self.push_pack(pat, gps[i]->index, args[k])
+                // A record reached twice (a receiver, then its method's own
+                // class) keeps the elements of the first, as bind() does.
+                var held: [*Type]
+                if !self.pack_elems(pat, gps[i]->index, &held) || held.size() == 0 {
+                    self.open_pack(pat, gps[i]->index)
+                    for var k: usize = i; k < args.size(); ++k {
+                        self.push_pack(pat, gps[i]->index, args[k])
+                    }
                 }
 
                 break
@@ -876,6 +910,7 @@ pub class Substitution {
                     unsafe &pset,
                     f->is_raw,
                     f->call_conv,
+                    f->is_noexcept,
                 )
             } case TypeKind::QualifiedType {
                 var *q  = cast<QualifiedType>(t)
@@ -914,9 +949,10 @@ pub class Substitution {
                     }
 
                     // `R<i32, E...>`: a pack argument is its expansion, so a
-                    // bound pack splices its elements in, none included.
+                    // bound pack splices its elements in, none included. Which
+                    // element a loop's `Seq<T>` holds nothing here says.
                     var *pg? = dyn_cast<GenericParamType>(r->args[i])
-                    if pg != &null && pg->is_pack {
+                    if pg != &null && pg->is_pack && pg->element_of == &null {
                         var els: [*Type]
                         if !self.pack_elems(pg->owner, pg->param_index, &els) {
                             return &null
@@ -1299,6 +1335,7 @@ pub class Substitution {
                            unsafe &pset,
                            f->is_raw,
                            f->call_conv,
+                           f->is_noexcept,
                        )
             } case TypeKind::AssocType {
                 // `Self::Node` read through a receiver: only the BASE is
@@ -2300,7 +2337,7 @@ pub class Substitution {
                 continue
             }
 
-            if self._iface_reaches(canon_unqual(e->base->canonical), want, 0) {
+            if self.iface_reaches(canon_unqual(e->base->canonical), want, 0) {
                 return true
             }
         }
@@ -2309,7 +2346,7 @@ pub class Substitution {
     }
 
     /// Interface type `t` is `want` or derives it.
-    priv fn _iface_reaches(self, t: *Type?, want: *Decl?, depth: u32) -> bool {
+    fn iface_reaches(self, t: *Type?, want: *Decl?, depth: u32) -> bool {
         if depth > 32 {
             return false
         }
@@ -2337,7 +2374,7 @@ pub class Substitution {
                 continue
             }
 
-            if self._iface_reaches(
+            if self.iface_reaches(
                 canon_unqual(e->base->canonical),
                 want,
                 depth + 1,
@@ -2560,19 +2597,9 @@ pub class Substitution {
         while at < work.size() && work.size() < 256 {
             var *cur = work[at]
             at += 1
-            var *body? = self.sc->record_body(cur)
-            if body == &null {
-                continue
-            }
-
-            var bases = self._bases_of(NameLookup::representative(body))
+            var bases = self.direct_bases(cur)
             for var i: usize = 0; i < bases.size(); ++i {
-                var *c? = self.base_through(cur, bases.get(i))
-
-                if c == &null {
-                    continue
-                }
-
+                var *c  = bases[i]
                 var dup = false
                 for var k: usize = 0; k < work.size(); ++k {
                     if self._same_record(work[k], c) {
@@ -2585,10 +2612,30 @@ pub class Substitution {
                     continue
                 }
 
-                work.push_back(unwrap!(c))
+                work.push_back(c)
                 out.push(c)
             }
         }
+    }
+
+    /// The base records record type `of` names itself, in declaration
+    /// order, each read through `of` (base_through).
+    pub fn direct_bases(self, of: *Type) -> [*Type] {
+        var out:   [*Type]
+        var *body?         = self.sc->record_body(of)
+        if body == &null {
+            return out
+        }
+
+        var bases = self._bases_of(NameLookup::representative(body))
+        for var i: usize = 0; i < bases.size(); ++i {
+            var *c? = self.base_through(of, bases.get(i))
+            if c != &null {
+                out.push(unwrap!(c))
+            }
+        }
+
+        return out
     }
 
     /// The record edge `e` of record type `of` names, read through `of`'s
@@ -2840,10 +2887,7 @@ pub class Substitution {
     /// The fields of `rd` the brace initializer `e` leaves out, matched by
     /// name as EmitIR matches a record's fields to the braces.
     fn omitted_fields(self, e: *Expr, rd: *Decl) -> [*FieldDecl] {
-        var given: FrozenList<InitField> = if (isa<NamedInitializerExpr>(
-                                               e,
-                                           )) => (cast<NamedInitializerExpr>(e)->fields)
-                                           else => cast<AnonInitializerExpr>(e)->fields
+        var given                       = init_fields(e)
         var names: llvm::StringMap<u64>
         for var j: usize = 0; j < given.size(); ++j {
             names.try_emplace(
@@ -2875,11 +2919,11 @@ pub class Substitution {
     /// is a record that declares no constructor). Nothing for a field built
     /// another way (an initializer, `const`, static).
     fn collect_unset_field(self, of: *Type?, f: *FieldDecl, const path: string) {
-        if !self._built_from_nothing(f) || f->storage == StorageClass::Const {
+        if !self.built_from_nothing(f) || f->storage == StorageClass::Const {
             return
         }
 
-        var *st? = self._field_through(of, f)
+        var *st? = self.field_through(of, f)
         if st == &null || !self.can_leave_unset(st) {
             return
         }
@@ -2942,7 +2986,7 @@ pub class Substitution {
     }
 
     /// Field `f`'s type read through the record type `of`'s arguments.
-    priv fn _field_through(self, of: *Type?, f: *FieldDecl) -> *Type? {
+    fn field_through(self, of: *Type?, f: *FieldDecl) -> *Type? {
         if f->type_ == &null || unwrap!(f->type_)->canonical == &null {
             return &null
         }
@@ -3010,7 +3054,10 @@ pub class Substitution {
 
         var *xd? = self.tu.record_decl(t)
         var *xl? = decl_layout(xd)
-        if decl_is_imported(xd) && xl != &null && xl->known && xl->no_default_ctor {
+        // the braces build a left-out C++ aggregate from `{}`, which gives a
+        // `const` number its 0 where the default constructor is deleted
+        var braced = self._const_left_out && xl != &null && xl->empty_list_init
+        if decl_is_imported(xd) && xl != &null && xl->known && xl->no_default_ctor && !braced {
             var xn = self.tu.decl_name(xd)
             return f"'{xn}' has no default constructor"
         }
@@ -3051,7 +3098,9 @@ pub class Substitution {
     /// nothing, so it exists exactly when each of them can be: a field with
     /// an initializer, or whose type has a default. A `const` field without
     /// an initializer cannot (a constructor must give it its one value,
-    /// classes.mdx), nor can a C++ value-initialization of one. Empty when
+    /// classes.mdx), unless braces leave out the `const` field that holds the
+    /// record: they build it with no constructor, and _why_const_left_out
+    /// judges the field by its type. Empty when
     /// it exists; otherwise why not, naming the first base or field that
     /// stops it. `rd` is the body that serves the unqualified record type
     /// `of` (TypeUtil::default_record): `of` itself, or the pattern of the
@@ -3118,12 +3167,13 @@ pub class Substitution {
         var fs = decl_fields(rd)
         for var i: usize = 0; i < fs.size(); ++i {
             var *f = fs[i]
-            if !self._built_from_nothing(f) {
+            if !self.built_from_nothing(f) {
                 continue
             }
 
-            var fnm = self.sc->ctx->get_spelling(f->name)
-            if f->storage == StorageClass::Const {
+            var fnm      = self.sc->ctx->get_spelling(f->name)
+            var is_const = f->storage == StorageClass::Const
+            if is_const && !self._const_left_out {
                 return f"'{nm}' has no default constructor: the implicit one cannot give const field '{fnm}' a value, and it has no initializer"
             }
 
@@ -3135,10 +3185,15 @@ pub class Substitution {
                 self._unset_prefix = pre.copy() + fnm + "."
             }
 
-            var fw = self._why_field_through(of, rd, f, depth + 1)
+            var fw = if (is_const) => (self._why_const_left_out(
+                         of,
+                         f,
+                         depth + 1,
+                     ))
+                     else => self._why_field_through(of, rd, f, depth + 1)
             self._unset_prefix = pre.copy()
             if !fw.is_empty() && self._leave_unset && !self.tu.is_tuple_decl(rd) {
-                var *st? = self._field_through(of, f)
+                var *st? = self.field_through(of, f)
                 if st != &null && self._unset_leaf(st, depth + 1) {
                     self.unset.cut(n0)
                     self.unset.add(pre.copy() + fnm, f, fw)
@@ -3169,7 +3224,7 @@ pub class Substitution {
     /// changes is the same at every instance. So of such a record only a
     /// field a generic parameter decides is judged here, at an instance.
     priv fn _why_field_through(self, of: *Type?, rd: *Decl, f: *FieldDecl, depth: u32) -> string {
-        if !self._built_from_nothing(f) || f->type_ == &null || unwrap!(f->type_)->canonical == &null {
+        if !self.built_from_nothing(f) || f->type_ == &null || unwrap!(f->type_)->canonical == &null {
             return ""
         }
 
@@ -3205,7 +3260,7 @@ pub class Substitution {
     /// default.
     fn why_field_has_no_default(self, f: *FieldDecl) -> string {
         if f->storage == StorageClass::Const
-            || !self._built_from_nothing(f)
+            || !self.built_from_nothing(f)
             || f->type_ == &null
             || unwrap!(f->type_)->canonical == &null {
             return ""
@@ -3221,12 +3276,17 @@ pub class Substitution {
     /// Why a brace initializer of the record type `of` that leaves field
     /// `f` out cannot build it: the field then starts from its type's
     /// default, as the implicit default constructor would build it, and
-    /// its type there has none (_why_field_through). Empty for a `const`
-    /// field, as why_field_has_no_default is.
+    /// its type there has none (_why_field_through). A `const` field may not
+    /// stay unset either: nothing can set it after the braces, and the
+    /// record's declaration does not judge it (why_field_has_no_default).
     fn why_omitted_field_has_no_default(self, of: *Type?, f: *FieldDecl) -> string {
         var *rd? = self.tu.default_record(of)
-        if rd == &null || f->storage == StorageClass::Const {
+        if rd == &null {
             return ""
+        }
+
+        if f->storage == StorageClass::Const {
+            return self._why_const_left_out(of, f, 0)
         }
 
         var w = self._why_field_through(canon_unqual(of), rd, f, 0)
@@ -3236,13 +3296,141 @@ pub class Substitution {
 
         // a record that declares no constructor may leave it unset: its
         // first read is delayed init's error (MoveCheck)
-        var *st? = self._field_through(of, f)
+        var *st? = self.field_through(of, f)
         return if (st != &null && self.can_leave_unset(st)) => ("") else => w
+    }
+
+    /// Why braces may not leave out `const` field `f` of the record type
+    /// `of`: its type has no default. One answer for a field of the braces'
+    /// own record and for one as deep inside a `const` field they leave out.
+    priv fn _why_const_left_out(self, of: *Type?, f: *FieldDecl, depth: u32) -> string {
+        if !self.built_from_nothing(f) {
+            return ""
+        }
+
+        var was = self._const_left_out
+        self._const_left_out = true
+        var w = self._why_no_default(self.field_through(of, f), depth, true)
+        self._const_left_out = was
+        return w
+    }
+
+    /// Adds to `out` what a value of type `t` built from nothing runs: the
+    /// constructor `t` declares for it, or, through the implicit one, each
+    /// field's initializer and what every base and every other field runs.
+    /// Nothing for a type whose default is a stored value (stores_default);
+    /// `unknown` for one no rule here covers.
+    pub fn add_default_runs(self, t: *Type?, out: *DefaultRuns, depth: u32 = 0) {
+        // a declaration's type is as written, a node's is canonical
+        var *u? = self.tu.object_of(t)
+        if u == &null {
+            out->unknown = true
+            return
+        }
+
+        if depth > 16 {
+            out->unseen = true
+            return
+        }
+
+        var *el? = self.tu.element_of(u)
+        if el != &null {
+            self.add_default_runs(el, out, depth + 1)
+            return
+        }
+
+        var *d? = self.tu.record_decl(u)
+        if (!isa_and_present<ClassDecl>(d))
+            && (!isa_and_present<StructDecl>(d))
+            && !isa_and_present<UnionDecl>(d) {
+            if !stores_default(u) && as_lane(u) == &null && !self.tu.is_nullptr_t(u) {
+                out->unknown = true
+            }
+
+            return
+        }
+
+        var *rd? = self.sc->body_of(d)
+        if decl_is_imported(d) || decl_is_imported(rd) {
+            var *l? = decl_layout(d)
+            if l == &null || !l->known || !l->trivial_default_ctor {
+                out->unseen = true
+            }
+
+            return
+        }
+
+        if rd == &null {
+            out->unknown = true
+            return
+        }
+
+        var *ctor? = self.tu.default_ctor_of(unwrap!(rd))
+        if ctor != &null && ctor->body_kind != FnBodyKind::Default {
+            out->ctors.push(unwrap!(ctor))
+            return
+        }
+
+        self._add_base_runs(u, rd, out, depth)
+        var fs = decl_fields(rd)
+        for var i: usize = 0; i < fs.size(); ++i {
+            self._add_field_runs(u, fs[i], out, depth)
+        }
+    }
+
+    /// The same for the brace initializer `e`: what its bases and the
+    /// fields it leaves out run; for empty braces, what the whole value does.
+    pub fn add_brace_runs(self, e: *Expr, out: *DefaultRuns) {
+        var given = init_fields(e).size()
+        var *d?   = self.tu.record_decl(e->type_)
+        var *rd?  = self.sc->body_of(d)
+        if given == 0 || rd == &null {
+            self.add_default_runs(e->type_, out)
+            return
+        }
+
+        var omitted = self.omitted_fields(e, unwrap!(rd))
+        if decl_is_imported(d) || decl_is_imported(rd) {
+            if omitted.size() > 0 || decl_bases(rd).size() > 0 {
+                self.add_default_runs(e->type_, out)
+            }
+
+            return
+        }
+
+        self._add_base_runs(e->type_, rd, out, 0)
+        for var i: usize = 0; i < omitted.size(); ++i {
+            self._add_field_runs(e->type_, omitted[i], out, 0)
+        }
+    }
+
+    priv fn _add_base_runs(self, of: *Type?, rd: *Decl?, out: *DefaultRuns, depth: u32) {
+        var bases = decl_bases(rd)
+        for var i: usize = 0; i < bases.size(); ++i {
+            self.add_default_runs(
+                self.base_through(of, bases.get(i)),
+                out,
+                depth + 1,
+            )
+        }
+    }
+
+    priv fn _add_field_runs(self, of: *Type?, f: *FieldDecl?, out: *DefaultRuns, depth: u32) {
+        if f == &null || f->is_static() {
+            return
+        }
+
+        if field_has_init(unwrap!(f)) {
+            out->fields.push(unwrap!(f))
+            return
+        }
+
+        self.add_default_runs(self.field_through(of, unwrap!(f)), out, depth + 1)
     }
 
     /// `f` is an instance field with no initializer of any kind, which the
     /// implicit default constructor has to build from nothing.
-    priv fn _built_from_nothing(self, f: *FieldDecl?) -> bool {
+    fn built_from_nothing(self, f: *FieldDecl?) -> bool {
         if f == &null || f->is_anonymous_union {
             return false
         }

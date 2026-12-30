@@ -266,7 +266,7 @@ eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || d
 
         var size = first_size()
         loop {
-            var buf = [u8]::with_len(size)
+            var buf = [u8]::with_size(size)
             var pw:    posix_types::Passwd
             var found: unsafe *posix_types::Passwd = &null
             const unsafe *at     = unsafe (&buf[0] as unsafe *void as unsafe *c_char)
@@ -329,7 +329,7 @@ eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || d
 
         var size = first_size()
         loop {
-            var buf = [u8]::with_len(size)
+            var buf = [u8]::with_size(size)
             var gr:    posix_types::Group
             var found: unsafe *posix_types::Group = &null
             const unsafe *at     = unsafe (&buf[0] as unsafe *void as unsafe *c_char)
@@ -476,7 +476,7 @@ eval if defined!(_WIN32) {
         for var i: usize = 0; i < count && 8 + 4 * i + 4 <= sid.size(); ++i {
             const at = 8 + 4 * i
             const sub = (sid[at] as u32) | ((sid[at + 1] as u32) << 8) | ((sid[at + 2] as u32) << 16) | ((sid[at + 3] as u32) << 24)
-            s.push_str(f"-{sub}")
+            s.push_string(f"-{sub}")
         }
 
         return s
@@ -497,8 +497,8 @@ eval if defined!(_WIN32) {
         var name_cap: u32 = 256
         var dom_cap:  u32 = 256
         loop {
-            var name = [u16]::with_len(name_cap as usize)
-            var dom = [u16]::with_len(dom_cap as usize)
+            var name = [u16]::with_size(name_cap as usize)
+            var dom = [u16]::with_size(dom_cap as usize)
             var name_n                         = name_cap
             var dom_n                          = dom_cap
             var kind:  win_types::SID_NAME_USE
@@ -545,8 +545,8 @@ eval if defined!(_WIN32) {
         var sid_cap: u32 = 68
         var dom_cap: u32 = 256
         loop {
-            var sid = [u8]::with_len(sid_cap as usize)
-            var dom = [u16]::with_len(dom_cap as usize)
+            var sid = [u8]::with_size(sid_cap as usize)
+            var dom = [u16]::with_size(dom_cap as usize)
             var sid_n                         = sid_cap
             var dom_n                         = dom_cap
             var kind: win_types::SID_NAME_USE
@@ -660,7 +660,7 @@ eval if defined!(_WIN32) {
     // none
     priv fn profile_dir(sid: Id) -> OsString? {
         var key_text = "SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\ProfileList\\"
-        key_text.push_str(sid.to_string())
+        key_text.push_string(sid.to_string())
         var key   = WPath(OsStr::of(key_text), true)
         var value = WPath(OsStr::of("ProfileImagePath"), true)
         if key.invalid() || value.invalid() {
@@ -669,7 +669,7 @@ eval if defined!(_WIN32) {
 
         var cap: u32 = 520
         loop {
-            var buf   = [u16]::with_len((cap as usize) / 2 + 1)
+            var buf   = [u16]::with_size((cap as usize) / 2 + 1)
             var bytes = cap
             const r = unsafe win::RegGetValueLocalMachineW(
                 unsafe key.c_ptr(),
@@ -832,7 +832,7 @@ eval if defined!(_WIN32) {
     priv fn token_sid(token: win_types::HANDLE, primary: bool) panic(FsError!) -> Id? {
         var cap: u32 = 256
         loop {
-            var buf         = [u8]::with_len(cap as usize)
+            var buf         = [u8]::with_size(cap as usize)
             var needed: u32 = 0
             if unsafe win::GetTokenInformation(
                 token,

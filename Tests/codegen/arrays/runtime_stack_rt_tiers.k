@@ -31,7 +31,7 @@ fn on_crash(msg: *const u8, len: usize, code: i32) -> ! {
     while true { }
 }
 
-// ELF-DAG: {{[WT]}} __kairo_rta_bytes
+// ELF-DAG: T kairo_rt_array_bytes
 // ELF-DAG: {{[DdBbVv]}} __kairo_stack_low
 // ELF-DAG: {{[WT]}} __kairo_stack_query
 // ELF-DAG: T __kairo_stack_slow

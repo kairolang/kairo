@@ -67,7 +67,7 @@ pub class MachOArgs {
             return false
         }
 
-        if o->static_link || tc.static_only {
+        if tc.links_static(o) {
             msgs.push(
                 LinkDiag::make(
                     LinkSeverity::Error,
@@ -160,18 +160,8 @@ pub class MachOArgs {
         /// # search path, user's first
         /// The SDK's usr/lib comes from -syslibroot. A manifest sysroot may list
         /// others, which lld would not find on its own.
-        for const *d in o->lib_dirs {
+        for const *d in tc.search_dirs(o) {
             argv.push(f"-L{*d}")
-        }
-
-        if !tc.toolchain_lib.is_empty() {
-            argv.push(f"-L{tc.toolchain_lib}")
-        }
-
-        if tc.has_manifest {
-            for *d in tc.lib_dirs {
-                argv.push(f"-L{*d}")
-            }
         }
 
         for const *r in o->rpath {
@@ -295,14 +285,41 @@ pub class MachOArgs {
         job.push_inputs(job.lazy_objects, "--start-lib", "--end-lib", &argv)
 
         for const *spec in o->link_libs {
-            MachOArgs::_user_lib(*spec, o, &tc, &argv, &msgs)
+            MachOArgs::user_lib(*spec, o, tc, &argv, &msgs)
         }
 
         if !no_libs {
             MachOArgs::_default_libs(&tc, &argv, &msgs)
         }
 
+        if arm {
+            MachOArgs::_got_calls(&argv)
+        }
+
         return LinkDiag::error_count(msgs) == errs0
+    }
+
+    /// For a line with bitcode, the option LLVM's arm64 backend follows
+    /// `nonlazybind` under: the bitcode carries the mark, the option belongs
+    /// to the process that compiles it (Compiler/Optimize/EagerBind.k). None
+    /// when a word of the user's names it, which LLVM would refuse twice. An
+    /// archive lld finds for a `-l` word is not looked into.
+    priv static fn _got_calls(@inout argv: [string]) {
+        var opt     = "aarch64-macho-enable-nonlazybind"
+        var bitcode = false
+        for const *a in argv {
+            if LinkText::contains(*a, opt) {
+                return
+            }
+
+            bitcode = bitcode
+                || !LinkText::starts_with(a->copy(), "-") && LinkJob::holds_bitcode(*a)
+        }
+
+        if bitcode {
+            argv.push("-mllvm")
+            argv.push("-" + opt)
+        }
     }
 
     /// Options that mean something on ELF and nothing here. Diagnosed only
@@ -357,14 +374,14 @@ pub class MachOArgs {
     /// `-l foo`, `-l static:foo`, `-l dynamic:foo`, `-l weak:foo`,
     /// `-l framework:Foo`, or a path to an archive, object, dylib or .tbd,
     /// which goes in as an input.
-    priv static fn _user_lib(const spec:  string,
-                             o:           *LinkerOptions,
-                             @inout tc:   Toolchain,
-                             @inout argv: [string],
-                             @inout msgs: [LinkMessage]) {
+    pub static fn user_lib(const spec:  string,
+                           o:           *LinkerOptions,
+                           const tc:    Toolchain,
+                           @inout argv: [string],
+                           @inout msgs: [LinkMessage]) {
         var name = spec.copy()
         var mode = ""
-        var c    = LinkText::find(spec, ":", 0)
+        var c    = LinkText::kind_end(spec)
         if c < spec.size() {
             mode = LinkText::slice(spec, 0, c)
             name = LinkText::slice(spec, c + 1, spec.size())

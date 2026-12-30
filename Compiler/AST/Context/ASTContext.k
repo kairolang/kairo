@@ -66,7 +66,7 @@ pub class ASTContext {
     ///  parse; dies with the parse (release_from(Parsing)), the index is part of it.
     pub var ast_alloc:     ArenaAllocator   = ArenaAllocator(1024 * 1024) ///< Program + every Decl/Stmt/Expr/Type/AstPattern.
     pub var sema_alloc:    ArenaAllocator   = ArenaAllocator() ///< lazy: nothing allocates here until Sema exists.
-    pub var codegen_alloc: ArenaAllocator   = ArenaAllocator() ///< lazy: CodegenBackend's node storage.
+    pub var codegen_alloc: ArenaAllocator   = ArenaAllocator() ///< lazy: the token lists of this file's stream (TokenSink).
     pub var scratch_alloc: ArenaAllocator   = ArenaAllocator() ///< lazy: For transient tooling buffers whose contents never become AST.
     pub var diag_sink:     BufferedDiagSink
     /// Sema reported an error against this TU. Kept past the sink's drain

@@ -22,7 +22,7 @@ fn size_at(dir: handle::RawHandle, name: OsStr) panic(FsError!) -> u64 {
 // in its own scope: an open handle delays a removal on Windows
 fn read_at(dir: handle::RawHandle, name: OsStr) panic(FsError!) -> usize {
     var h           = fs::open_at(dir, name, fs::OpenOptions { })
-    var store       = [u8]::with_len(8)
+    var store       = [u8]::with_size(8)
     var buf:  [u8;] = store
     return handle::read(h.raw(), &buf)
 }

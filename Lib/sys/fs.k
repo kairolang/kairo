@@ -11,8 +11,8 @@
 ///   On Windows the `_at` calls go through NtCreateFile and
 ///   NtSetInformationFile, which take the directory handle itself. NT resolves
 ///   no "." or ".." there, so a path holding either is turned back into the
-///   handle's path joined with the name, since Win32 takes a path alone: it
-///   works, without the protection against a swap.
+///   handle's path joined with the name, since Win32 takes a path alone: such a
+///   call resolves the directories of that path again.
 ///
 ///   Part of the Kairo Project, under the Apache License v2.0 with the
 ///   Kairo Runtime Library Exception.
@@ -120,13 +120,70 @@ pub struct Metadata {
     //@+   accessed = ts_ns(st_atim), created = birth_ns(st_birthtim), mode = low_mode(st_mode)
 }
 
-/// How a file is opened.
+// The flag of a directory handle that only reaches what is under it: nothing
+// is read through it, so a directory with no read permission opens.
+eval if defined!(__linux__) {
+    import os::linux::fcntl as linux_fcntl
+    priv eval SEARCH_ONLY: i32 = linux_fcntl::O_PATH
+} else if defined!(__APPLE__) {
+    import os::darwin::fcntl as darwin_fcntl
+    priv eval SEARCH_ONLY: i32 = darwin_fcntl::O_SEARCH
+} else if defined!(__FreeBSD__) {
+    import os::freebsd::fcntl as freebsd_fcntl
+    priv eval SEARCH_ONLY: i32 = freebsd_fcntl::O_SEARCH
+} else if defined!(__NetBSD__) {
+    // its open takes O_SEARCH away again: the directory opens as with `read`
+    priv eval SEARCH_ONLY: i32 = posix_fcntl::O_RDONLY
+} else if defined!(__wasi__) {
+    // no read permission to lack: the directory opens as with `read`
+    import os::wasi::misc as wasi_misc
+    priv eval SEARCH_ONLY: i32 = wasi_misc::O_RDONLY
+}
+
+/// How a file is opened. A field left out of the literal keeps its default,
+/// so `OpenOptions { }` opens an existing file for reading. `read` stays true
+/// unless it is set to false: `OpenOptions { write: true }` opens for both.
+///
+/// \example
+/// ```kairo
+/// import std::io::println
+/// import sys::error::*
+/// import sys::fs
+/// import sys::handle
+/// import sys::os_str::OsStr
+///
+/// fn save(const path: string, const text: string) panic(FsError!) {
+///     var file = fs::open(
+///         OsStr::of(path),
+///         fs::OpenOptions { read: false, write: true, create: true, truncate: true },
+///     )
+///
+///     var bytes = text.bytes()
+///     var at: usize = 0
+///     while at < bytes.size() {
+///         // One call may take fewer bytes than it is given.
+///         at += handle::write(file.raw(), bytes[at..])
+///     }
+///
+///     handle::close(file)
+/// }
+///
+/// fn main() {
+///     try {
+///         save("out.txt", "saved\n")
+///     } catch {
+///         println("cannot write out.txt")
+///     }
+/// }
+/// ```
 pub struct OpenOptions {
-    /// Open for reading.
+    /// Open for reading. `false` with `directory` asks for a handle that only
+    /// reaches what is under the directory.
     pub var read: bool = true
     /// Open for writing.
     pub var write: bool = false
-    /// Every write goes to the end of the file.
+    /// Every write goes to the end of the file; `handle::write_at` says what
+    /// one with an offset does.
     pub var append: bool = false
     /// Cut an existing file to length 0 when it is opened.
     pub var truncate: bool = false
@@ -150,16 +207,25 @@ pub struct OpenOptions {
     pub var nofollow: bool = false
     /// Fail with `IoError` kind `NotADirectory` when the path names no
     /// directory. A link is followed to what it names, unless `nofollow`
-    /// holds: the link itself is no directory. A directory is opened for
-    /// reading only, so with `write`, `append`, `truncate`, `create` or
+    /// holds: the link itself is no directory. A directory is never opened
+    /// for writing: with `write`, `append`, `truncate`, `create` or
     /// `create_new` the open raises `IoError` kind `InvalidInput` and
     /// touches nothing.
+    ///
+    /// With `read: false` the handle only reaches what is under the
+    /// directory, so it opens one the program may search but not read. The
+    /// `_at` calls and `handle_metadata` work through it; reading, writing and
+    /// syncing through the handle raise `PermissionDenied`, and so do
+    /// `set_times`, the locks and `handle_set_mode` outside Windows.
+    /// NetBSD has no such handle, and WASI, UEFI and a legacy BIOS have no
+    /// read permission: they open the directory as they do with `read`.
     pub var directory: bool = false
     //@ flags linux, posix, wasi: true => O_CLOEXEC, read & !write & !append => O_RDONLY, (write | append) & !read => O_WRONLY,
+    //@+   !read & directory => SEARCH_ONLY,
     //@+   read & (write | append) => O_RDWR, append => O_APPEND, truncate => O_TRUNC, create => O_CREAT,
     //@+   create_new => O_CREAT | O_EXCL, nofollow => O_NOFOLLOW, directory => O_DIRECTORY
     //@ flags windows access: read => GENERIC_READ, write & !append => GENERIC_WRITE,
-    //@+   append => FILE_GENERIC_WRITE & ~FILE_WRITE_DATA
+    //@+   append => FILE_GENERIC_WRITE & ~FILE_WRITE_DATA, !read & directory => FILE_TRAVERSE
     // with nofollow the open cuts nothing: what it opens may be a link, so
     // check_opened truncates once the handle has passed
     //@ flags windows disposition: create_new => CREATE_NEW, create & truncate & !nofollow => CREATE_ALWAYS,
@@ -187,9 +253,39 @@ pub inline fn cwd() -> RawHandle
 //@ wasi:    if standin_pipe::is_pipe(dir.value) => raise posix_errno::ENOTDIR
 //@ posix, wasi, windows, uefi, legacy: if opts.directory && (opts.write || opts.append || opts.truncate || opts.create || opts.create_new) => raise cold::invalid_input()
 //@ posix, wasi, windows, uefi, legacy: if opts.nofollow && separator_after_name(path) => raise cold::invalid_input()
+//@ wasi:    if path.size() == 0 => raise posix_errno::ENOENT
 pub inline fn open_at(dir: RawHandle, path: OsStr, opts: OpenOptions) panic(FsError!) -> Handle
 
-/// Opens `path`.
+/// Opens `path`. The file closes when the returned handle is dropped.
+/// `handle::read` and `handle::write` take its `raw()`.
+///
+/// \example
+/// ```kairo
+/// import std::io::println
+/// import sys::fs
+/// import sys::handle
+/// import sys::os_str::OsStr
+///
+/// fn read_text(const path: string) panic -> string {
+///     var file = fs::open(OsStr::of(path), fs::OpenOptions { read: true })
+///     var bytes: [u8]
+///     var chunk: [u8; 4096]
+///     loop {
+///         var n = handle::read(file.raw(), &chunk)
+///         if n == 0 { break }
+///         bytes.extend_from(chunk[0..n])
+///     }
+///     return string::try_from_utf8(bytes)
+/// }
+///
+/// fn main() {
+///     try {
+///         println(read_text("notes.txt"))
+///     } catch {
+///         println("cannot read notes.txt")
+///     }
+/// }
+/// ```
 @always_inline
 pub inline fn open(path: OsStr, opts: OpenOptions) panic(FsError!) -> Handle {
     return open_at(cwd(), path, opts)
@@ -203,6 +299,7 @@ pub inline fn open(path: OsStr, opts: OpenOptions) panic(FsError!) -> Handle {
 //@ posix, wasi: fstatat(dir, path, out, nofollow(follow))
 //@ windows, uefi, legacy: hand
 //@ wasi:    if standin_pipe::is_pipe(dir.value) || holds_a_file(dir) => raise posix_errno::ENOTDIR
+//@ wasi:    if path.size() == 0 => raise posix_errno::ENOENT
 pub inline fn metadata_at(dir: RawHandle, path: OsStr, follow: bool) panic(FsError!) -> Metadata
 
 /// What the file system records about `path`.
@@ -227,6 +324,7 @@ pub inline fn handle_metadata(h: RawHandle) panic(FsError!) -> Metadata
 //@ windows: GetFileAttributesW(path) => true
 //@ uefi, legacy: hand
 //@ on any => false
+//@ wasi:    if path.size() == 0 => false
 pub inline fn exists(path: OsStr) -> bool
 
 /// What kind of object `path` names, asking the OS for nothing else.
@@ -234,6 +332,7 @@ pub inline fn exists(path: OsStr) -> bool
 //@+         | fstatat(AT_FDCWD, path, out st, nofollow(follow)) => file_type_from(st.st_mode)
 //@ posix, wasi: fstatat(AT_FDCWD, path, out st, nofollow(follow)) => file_type_from(st.st_mode)
 //@ windows, uefi, legacy: hand
+//@ wasi:    if path.size() == 0 => raise posix_errno::ENOENT
 pub fn file_type(path: OsStr, follow: bool) panic(FsError!) -> FileType
 
 /// The size of the file `path` names, in bytes, asking the OS for nothing
@@ -242,6 +341,7 @@ pub fn file_type(path: OsStr, follow: bool) panic(FsError!) -> FileType
 //@+         | fstatat(AT_FDCWD, path, out st, 0) => to_u64(st.st_size)
 //@ posix, wasi: fstatat(AT_FDCWD, path, out st, 0) => to_u64(st.st_size)
 //@ windows, uefi, legacy: hand
+//@ wasi:    if path.size() == 0 => raise posix_errno::ENOENT
 pub fn size(path: OsStr) panic(FsError!) -> u64
 
 /// Moves the position of `h` and returns the new one, counted from the start.
@@ -249,6 +349,7 @@ pub fn size(path: OsStr) panic(FsError!) -> u64
 //@ posix, wasi: libc::lseek(h, offset, whence as u8) => to_u64(r)
 //@ windows, uefi, legacy: hand
 //@ wasi, uefi, legacy: if standin_pipe::is_pipe(h.value) => raise cold::invalid_input()
+//@ posix: on EBADF => check cold::deny_search(h.value as i32)
 pub inline fn seek(h: RawHandle, offset: i64, whence: Whence) panic(FsError!) -> u64
 
 /// Makes the file `h` exactly `size` bytes long: cut, or grown with zeros.
@@ -256,6 +357,7 @@ pub inline fn seek(h: RawHandle, offset: i64, whence: Whence) panic(FsError!) ->
 //@ posix, wasi: ftruncate(h, size as i64)
 //@ windows, uefi, legacy: hand
 //@ wasi, uefi, legacy: if standin_pipe::is_pipe(h.value) => raise cold::invalid_input()
+//@ posix: on EBADF => check cold::deny_search(h.value as i32)
 pub fn set_len(h: RawHandle, size: u64) panic(FsError!)
 
 /// Waits until the contents and the metadata of `h` are on the device.
@@ -266,6 +368,8 @@ pub fn set_len(h: RawHandle, size: u64) panic(FsError!)
 //@ windows: FlushFileBuffers(h)
 //@ uefi, legacy: hand
 //@ wasi, uefi, legacy: if standin_pipe::is_pipe(h.value) => raise cold::invalid_input()
+//@ posix: on EBADF => check cold::deny_search(h.value as i32)
+//@ darwin, freebsd: if search_only(h) => raise posix_errno::EACCES
 pub fn sync_all(h: RawHandle) panic(FsError!)
 
 /// Waits until the contents of `h` are on the device; metadata that is not
@@ -277,6 +381,8 @@ pub fn sync_all(h: RawHandle) panic(FsError!)
 //@ uefi:    => sync_all_uefi(h)
 //@ legacy:  => sync_all_legacy(h)
 //@ wasi, uefi, legacy: if standin_pipe::is_pipe(h.value) => raise cold::invalid_input()
+//@ posix: on EBADF => check cold::deny_search(h.value as i32)
+//@ darwin, freebsd: if search_only(h) => raise posix_errno::EACCES
 pub fn sync_data(h: RawHandle) panic(FsError!)
 
 /// Makes the directory `path`, taken under directory `dir` unless it is
@@ -285,12 +391,14 @@ pub fn sync_data(h: RawHandle) panic(FsError!)
 /// link included, raises `AlreadyExists` and is not followed. A `dir` that is
 /// no directory, a pipe end among them, raises `NotADirectory`. A "." or ".."
 /// part is resolved as in any path and can lead out of `dir`, except on WASI,
-/// where that raises `PermissionDenied`; on Windows a path holding one loses
-/// the protection against a swap. A separator at the end changes nothing.
+/// where that raises `PermissionDenied`; on Windows a path holding one is
+/// taken from the path of `dir`, not from its handle. A separator at the end
+/// changes nothing.
 //@ posix, wasi: mkdirat(dir, path, mode)
 //@ windows, uefi, legacy: hand
 //@ wasi:    if standin_pipe::is_pipe(dir.value) || holds_a_file(dir) => raise posix_errno::ENOTDIR
 //@ posix, wasi, windows, uefi: if separator_after_name(path) => create_dir_at(dir, without_end_separators(path), mode)
+//@ wasi:    if path.size() == 0 => raise posix_errno::ENOENT
 pub fn create_dir_at(dir: RawHandle, path: OsStr, mode: u16) panic(FsError!)
 
 /// Makes the directory `path`, as `create_dir_at` does.
@@ -302,11 +410,13 @@ pub fn create_dir(path: OsStr, mode: u16) panic(FsError!) {
 /// `is_dir` holds, else a file or a link. Where a handle still has the entry
 /// open, Windows frees the name at once on a file system that can (NTFS from
 /// Windows 10 1809); on another one, and for a path with a "." or ".." part, it
-/// goes as `remove_file` says. Such a path also loses the protection against a
-/// swap there.
+/// goes as `remove_file` says. Such a path is also taken from the path of
+/// `dir` there, not from its handle.
 //@ posix, wasi: unlinkat(dir, path, AT_REMOVEDIR * (is_dir as i32))
 //@ windows, uefi, legacy: hand
 //@ wasi:    if standin_pipe::is_pipe(dir.value) || holds_a_file(dir) => raise posix_errno::ENOTDIR
+//@ wasi:    if path.size() == 0 => raise posix_errno::ENOENT
+//@ windows: if path.size() == 0 && dir.value == cwd().value => raise winerror::ERROR_PATH_NOT_FOUND as i32
 pub fn remove_at(dir: RawHandle, path: OsStr, is_dir: bool) panic(FsError!)
 
 /// Removes the file or link `path`. Where a handle still has it open, Windows
@@ -324,15 +434,22 @@ pub fn remove_dir(path: OsStr) panic(FsError!) {
 /// `to` names unless `no_replace` holds: then an existing `to` raises
 /// `AlreadyExists`. Without replacing, macOS, the BSDs and Linux before
 /// 3.15 link the new name and remove the old one, which a directory cannot
-/// do: that raises `Unsupported`. On Windows a path with a "." or ".." part
-/// loses the protection against a swap.
+/// do: that raises `Unsupported`. On UEFI and a legacy BIOS, replacing an
+/// existing `to` is not atomic: it is removed first. If the move then fails, or
+/// the power does, `to` is lost; on a full disk both can be lost. On UEFI a
+/// rename that changes only the case of a name succeeds and leaves the name as
+/// it was. On Windows a path with a "." or ".." part is taken from the path of
+/// its directory, not from the handle.
 //@ linux:   renameat2(from_dir, from, to_dir, to, RENAME_NOREPLACE * (no_replace as u32)) | hand
 //@ posix, wasi, windows, uefi, legacy: hand
 //@ wasi:    if standin_pipe::is_pipe(from_dir.value) || standin_pipe::is_pipe(to_dir.value) => raise posix_errno::ENOTDIR
 //@ wasi:    if holds_a_file(from_dir) || holds_a_file(to_dir) => raise posix_errno::ENOTDIR
+//@ wasi:    if from.size() == 0 || to.size() == 0 => raise posix_errno::ENOENT
 pub fn rename_at(from_dir: RawHandle, from: OsStr, to_dir: RawHandle, to: OsStr, no_replace: bool) panic(FsError!)
 
-/// Renames `from` to `to`.
+/// Renames `from` to `to`, as `rename_at` does. On UEFI and a legacy BIOS,
+/// replacing an existing `to` is not atomic. If the move then fails, or the
+/// power does, `to` is lost; on a full disk both can be lost.
 pub fn rename(from: OsStr, to: OsStr, no_replace: bool) panic(FsError!) {
     rename_at(cwd(), from, cwd(), to, no_replace)
 }
@@ -342,6 +459,7 @@ pub fn rename(from: OsStr, to: OsStr, no_replace: bool) panic(FsError!) {
 //@ windows: CreateHardLinkW(link, existing, null)
 //@ uefi:    unavailable "UEFI's file systems (FAT) have no links"
 //@ legacy:  unavailable "FAT has no links"
+//@ wasi:    if existing.size() == 0 || link.size() == 0 => raise posix_errno::ENOENT
 pub fn hard_link(existing: OsStr, link: OsStr) panic(FsError!)
 
 /// Makes `link` a symbolic link to `target`. Windows must be told whether
@@ -351,6 +469,8 @@ pub fn hard_link(existing: OsStr, link: OsStr) panic(FsError!)
 //@ windows: CreateSymbolicLinkW(link, target, SYMBOLIC_LINK_FLAG_ALLOW_UNPRIVILEGED_CREATE | SYMBOLIC_LINK_FLAG_DIRECTORY * (target_is_dir as u32))
 //@ uefi:    unavailable "UEFI's file systems (FAT) have no links"
 //@ legacy:  unavailable "FAT has no links"
+//@ wasi:    if target.size() == 0 || link.size() == 0 => raise posix_errno::ENOENT
+//@ windows: if target.size() == 0 || link.size() == 0 => raise winerror::ERROR_PATH_NOT_FOUND as i32
 pub fn symlink(target: OsStr, link: OsStr, target_is_dir: bool) panic(FsError!)
 
 /// What the symbolic link `path` points at.
@@ -358,11 +478,13 @@ pub fn symlink(target: OsStr, link: OsStr, target_is_dir: bool) panic(FsError!)
 //@ windows: hand
 //@ uefi:    unavailable "UEFI's file systems (FAT) have no links"
 //@ legacy:  unavailable "FAT has no links"
+//@ wasi:    if path.size() == 0 => raise posix_errno::ENOENT
 pub fn read_link(path: OsStr) panic(FsError!) -> OsString
 
 /// The absolute path of `path` with every link followed and every "." and
 /// ".." resolved. The path must exist.
 //@ posix, wasi, windows, uefi, legacy: hand
+//@ wasi:    if path.size() == 0 => raise posix_errno::ENOENT
 pub fn canonicalize(path: OsStr) panic(FsError!) -> OsString
 
 /// The current directory of the process.
@@ -375,6 +497,8 @@ pub fn current_dir() panic(FsError!) -> OsString
 //@ posix, wasi: chdir(path)
 //@ windows: SetCurrentDirectoryW(path)
 //@ uefi, legacy: hand
+//@ wasi:    if path.size() == 0 => raise posix_errno::ENOENT
+//@ windows: if path.size() == 0 => raise winerror::ERROR_PATH_NOT_FOUND as i32
 pub fn set_current_dir(path: OsStr) panic(FsError!)
 
 /// Sets the permission bits of `path`. Windows keeps one of them: a mode
@@ -388,6 +512,19 @@ pub fn set_current_dir(path: OsStr) panic(FsError!)
 //@ legacy:  unavailable "FAT keeps no permission bits: the read-only attribute is all it has"
 pub fn set_mode(path: OsStr, mode: u16) panic(FsError!)
 
+/// Sets the permission bits of the open file `h`, as `set_mode` does, without
+/// looking a name up again, so no other object can take the file's place.
+/// Windows keeps one of them: a mode with no write bit makes the file
+/// read-only. Not on WASI, which has no permission bits.
+//@ posix:   fchmod(h, mode)
+//@ windows: hand
+//@ wasi:    unavailable "WASI has no permission bits"
+//@ uefi:    unavailable "UEFI keeps no permission bits: a file's EFI_FILE_READ_ONLY attribute is all it has"
+//@ legacy:  unavailable "FAT keeps no permission bits: the read-only attribute is all it has"
+//@ posix: on EBADF => check cold::deny_search(h.value as i32)
+//@ darwin, freebsd: if search_only(h) => raise posix_errno::EACCES
+pub fn handle_set_mode(h: RawHandle, mode: u16) panic(FsError!)
+
 /// Sets the access and modification times of the open file `h`, in
 /// nanoseconds since 1970-01-01 UTC. A null time is left as it is. Windows
 /// keeps 100 ns steps, so a time reads back rounded down to a multiple of 100.
@@ -395,6 +532,7 @@ pub fn set_mode(path: OsStr, mode: u16) panic(FsError!)
 /// changes, as for a POSIX pipe.
 //@ posix, wasi, windows, uefi, legacy: hand
 //@ wasi, uefi, legacy: if standin_pipe::is_pipe(h.value) => nop
+//@ darwin, freebsd: if search_only(h) => raise posix_errno::EACCES
 pub fn set_times(h: RawHandle, accessed: i64?, modified: i64?) panic(FsError!)
 
 /// Whether a file lock lets other handles hold a shared lock beside it.
@@ -411,6 +549,8 @@ pub enum LockKind derives u8 { Shared, Exclusive }
 //@ wasi:    unavailable "WASI has no file locks"
 //@ uefi:    unavailable "UEFI's file protocol has no locks"
 //@ legacy:  unavailable "FAT has no file locks"
+//@ posix: on EBADF => check cold::deny_search(h.value as i32)
+//@ darwin, freebsd: if search_only(h) => raise posix_errno::EACCES
 pub fn lock(h: RawHandle, kind: LockKind) panic(FsError!)
 
 /// Locks the whole file `h` as `lock` does, without waiting: false when
@@ -420,6 +560,8 @@ pub fn lock(h: RawHandle, kind: LockKind) panic(FsError!)
 //@ wasi:    unavailable "WASI has no file locks"
 //@ uefi:    unavailable "UEFI's file protocol has no locks"
 //@ legacy:  unavailable "FAT has no file locks"
+//@ posix: on EBADF => check cold::deny_search(h.value as i32)
+//@ darwin, freebsd: if search_only(h) => raise posix_errno::EACCES
 pub fn try_lock(h: RawHandle, kind: LockKind) panic(FsError!) -> bool
 
 /// Gives up the lock `h` holds on its file.
@@ -428,6 +570,8 @@ pub fn try_lock(h: RawHandle, kind: LockKind) panic(FsError!) -> bool
 //@ wasi:    unavailable "WASI has no file locks"
 //@ uefi:    unavailable "UEFI's file protocol has no locks"
 //@ legacy:  unavailable "FAT has no file locks"
+//@ posix: on EBADF => check cold::deny_search(h.value as i32)
+//@ darwin, freebsd: if search_only(h) => raise posix_errno::EACCES
 pub fn unlock(h: RawHandle) panic(FsError!)
 
 /// Copies up to `len` bytes from the position of `from` to the position of
@@ -439,6 +583,7 @@ pub fn unlock(h: RawHandle) panic(FsError!)
 //@+         ; on EXDEV | EINVAL | EOPNOTSUPP => copy_by_rw(from, to, len)
 //@ freebsd: copy_file_range(from, null, to, null, len, 0); on EXDEV | EINVAL | EOPNOTSUPP => copy_by_rw(from, to, len)
 //@ posix, wasi, windows, uefi, legacy: => copy_by_rw(from, to, len)
+//@ linux, freebsd: on EBADF => check cold::deny_search_copy(from.value as i32, to.value as i32)
 pub fn copy_range(from: RawHandle, to: RawHandle, len: usize) panic(FsError!) -> usize
 
 /// Copies the file `from` to `to`, whole, and returns the number of bytes.
@@ -454,6 +599,7 @@ pub fn copy_range(from: RawHandle, to: RawHandle, len: usize) panic(FsError!) ->
 //@ posix, wasi: hand
 //@ windows: hand
 //@ uefi, legacy: => copy_noos(from, to)
+//@ wasi:    if from.size() == 0 || to.size() == 0 => raise posix_errno::ENOENT
 pub fn copy(from: OsStr, to: OsStr) panic(FsError!) -> u64
 
 /// One entry of a directory.
@@ -708,6 +854,22 @@ eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || d
         return unsafe posix_libc::timespec_set(unsafe &t, sec, nsec)
     }
 
+    // fsync, fchmod, futimens and flock succeed on a search handle on macOS
+    // and FreeBSD, so the flags are asked for first
+    priv fn search_only(h: RawHandle) -> bool {
+        eval if defined!(__APPLE__) || defined!(__FreeBSD__) {
+            const flags = unsafe posix_libc::fcntl(
+                h.value as i32,
+                posix_fcntl::F_GETFL,
+                0,
+            )
+
+            return flags != -1 && (flags & SEARCH_ONLY) != 0
+        } else {
+            return false
+        }
+    }
+
     priv fn set_times_posix(h: RawHandle, accessed: i64?, modified: i64?) panic(FsError!) {
         var t: [posix_types::Timespec; 2]
         if !timespec_of(accessed, &t[0]) || !timespec_of(modified, &t[1]) {
@@ -715,6 +877,10 @@ eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || d
         }
 
         if unsafe posix_libc::futimens(h.value as i32, unsafe &t[0]) == -1 {
+            eval if !defined!(__wasi__) {
+                cold::deny_search_if(cold::libc_code(), h.value as i32)
+            }
+
             cold::fs_errno_trap()
         }
     }
@@ -885,7 +1051,7 @@ eval if defined!(__linux__) {
 
     // the path statx takes with AT_EMPTY_PATH: the descriptor itself is meant
     priv inline fn empty_path() -> unsafe *const c_char {
-        return unwrap!("".try_c_str())
+        return unsafe ("".c_ptr() as unsafe *const c_char)
     }
 
     // FICLONE shares the blocks (Btrfs, XFS, bcachefs, OCFS2); any failure
@@ -937,7 +1103,7 @@ eval if defined!(__linux__) {
             cold::fs_neg_intr(fd)
         }
 
-        r._buf = [u8]::with_len(DIR_BUF)
+        r._buf = [u8]::with_size(DIR_BUF)
     }
 
     priv fn dir_close(dir: isize) {
@@ -946,7 +1112,7 @@ eval if defined!(__linux__) {
 
     priv fn dir_adopt(@inout r: DirReader, fd: i32) panic(FsError!) {
         r._dir = fd as isize
-        r._buf = [u8]::with_len(DIR_BUF)
+        r._buf = [u8]::with_size(DIR_BUF)
     }
 
     priv fn dir_next(@inout r: DirReader) panic(FsError!) -> bool {
@@ -988,6 +1154,11 @@ eval if defined!(__linux__) {
     }
 } else if defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) || defined!(__wasi__) {
     priv fn dir_open(@inout r: DirReader, path: OsStr) panic(FsError!) {
+        // wasi-libc reads an empty path as the directory it stands in
+        if path.size() == 0 {
+            cold::fail_fs(posix_errno::ENOENT)
+        }
+
         var p = CPath(path)
         if p.invalid() {
             cold::fail_fs(cold::invalid_input())
@@ -1179,7 +1350,7 @@ eval if defined!(_WIN32) {
         const unsafe *hh      = unsafe (h.value as usize as win_types::HANDLE)
         var          cap: u32 = 260
         loop {
-            var buf = [u16]::with_len(cap as usize)
+            var buf = [u16]::with_size(cap as usize)
             const n = unsafe win::GetFinalPathNameByHandleW(
                 hh,
                 unsafe (&buf[0] as unsafe *u16 as unsafe *c_wchar),
@@ -1910,18 +2081,9 @@ eval if defined!(_WIN32) {
             var info: win_types::BY_HANDLE_FILE_INFORMATION
             if unsafe win::GetFileInformationByHandle(wh, unsafe &info) != 0
                 && (info.dwFileAttributes & winnt::FILE_ATTRIBUTE_READONLY) != 0 {
-                // zero times stay as they are, and so would zero attributes
-                var basic: win_types::FILE_BASIC_INFO
-                basic.FileAttributes = info.dwFileAttributes & ~winnt::FILE_ATTRIBUTE_READONLY
-                if basic.FileAttributes == 0 {
-                    basic.FileAttributes = winnt::FILE_ATTRIBUTE_NORMAL
-                }
-
-                unsafe win::SetFileInformationByHandle(
-                    wh,
-                    unsafe (BASIC_INFO as win_types::FILE_INFO_BY_HANDLE_CLASS),
-                    unsafe (&basic as unsafe *void),
-                    sizeof win_types::FILE_BASIC_INFO as u32,
+                set_attributes(
+                    writer.raw(),
+                    info.dwFileAttributes & ~winnt::FILE_ATTRIBUTE_READONLY,
                 )
 
                 if mark_deleted(writer.raw()) {
@@ -1985,7 +2147,7 @@ eval if defined!(_WIN32) {
         // FILE_RENAME_INFO ends in the name, and the zeros after it end a path
         const        bytes  = name.size() * 2
         const        length = sizeof win_types::FILE_RENAME_INFO + bytes
-        var          buf    = [u64]::with_len((length + 7) / 8)
+        var          buf    = [u64]::with_size((length + 7) / 8)
         const unsafe *info  = unsafe (&buf[0] as unsafe *u64 as unsafe *win_types::FILE_RENAME_INFO)
         unsafe {
             info->ReplaceIfExists = replace as u8
@@ -2125,7 +2287,7 @@ eval if defined!(_WIN32) {
     priv fn read_link_windows(path: OsStr) panic(FsError!) -> OsString {
         var h = open_existing(path, winnt::FILE_READ_ATTRIBUTES, false)
         const unsafe *hh      = unsafe ((h.raw().value as usize) as unsafe *void)
-        var          buf      = [u16]::with_len(8192)
+        var          buf      = [u16]::with_size(8192)
         var          got: u32 = 0
         if unsafe win::DeviceIoControl(
             hh,
@@ -2205,17 +2367,87 @@ eval if defined!(_WIN32) {
             cold::fs_sentinel()
         }
 
-        var next = attrs | winnt::FILE_ATTRIBUTE_READONLY
-        if (mode & 0o222) != 0 {
-            next = attrs & ~winnt::FILE_ATTRIBUTE_READONLY
-        }
-
+        const next = with_mode(attrs, mode)
         if next != attrs && unsafe win::SetFileAttributesW(unsafe w.c_ptr(), next) == 0 {
             cold::fs_bool()
         }
     }
 
+    // `attrs` with the one permission bit Windows keeps taken from `mode`
+    priv fn with_mode(attrs: u32, mode: u16) -> u32 {
+        if (mode & 0o222) != 0 {
+            return attrs & ~winnt::FILE_ATTRIBUTE_READONLY
+        }
+
+        return attrs | winnt::FILE_ATTRIBUTE_READONLY
+    }
+
+    // A handle opened for reading may not write attributes, and a read-only
+    // file cannot be opened for writing: the object is then opened again for
+    // that one right
+    priv fn handle_set_mode_windows(h: RawHandle, mode: u16) panic(FsError!) {
+        const unsafe *hh = unsafe (h.value as usize as win_types::HANDLE)
+        var info: win_types::BY_HANDLE_FILE_INFORMATION
+        if unsafe win::GetFileInformationByHandle(hh, unsafe &info) == 0 {
+            cold::fs_bool_trap()
+        }
+
+        const next = with_mode(info.dwFileAttributes, mode)
+        if next == info.dwFileAttributes {
+            return
+        }
+
+        if set_attributes(h, next) {
+            return
+        }
+
+        if cold::win_code() != winerror::ERROR_ACCESS_DENIED as i32 {
+            cold::fs_bool_trap()
+        }
+
+        const unsafe *again = unsafe win::ReOpenFile(
+            hh,
+            winnt::FILE_WRITE_ATTRIBUTES,
+            SHARE_ALL,
+            winbase::FILE_FLAG_BACKUP_SEMANTICS,
+        )
+
+        if again == win::invalid_handle_value() {
+            cold::fs_invalid()
+        }
+
+        var opened = unsafe Handle::adopt(
+            RawHandle { value: unsafe (again as usize) as isize },
+        )
+
+        if !set_attributes(opened.raw(), next) {
+            cold::fs_bool()
+        }
+    }
+
+    // false with GetLastError set. The times stay as they are, and attributes
+    // of 0 would leave the old ones, so none is written as NORMAL
+    priv fn set_attributes(h: RawHandle, attrs: u32) -> bool {
+        var basic: win_types::FILE_BASIC_INFO
+        basic.FileAttributes = attrs
+        if attrs == 0 {
+            basic.FileAttributes = winnt::FILE_ATTRIBUTE_NORMAL
+        }
+
+        return unsafe win::SetFileInformationByHandle(
+            unsafe (h.value as usize as win_types::HANDLE),
+            unsafe (BASIC_INFO as win_types::FILE_INFO_BY_HANDLE_CLASS),
+            unsafe (&basic as unsafe *void),
+            sizeof win_types::FILE_BASIC_INFO as u32,
+        ) != 0
+    }
+
     priv fn dir_open(@inout r: DirReader, path: OsStr) panic(FsError!) {
+        // the pattern made from an empty path would list the root
+        if path.size() == 0 {
+            cold::fail_fs(winerror::ERROR_PATH_NOT_FOUND as i32)
+        }
+
         var pattern: [u8]
         for c in path.bytes() {
             pattern.push(c)
@@ -2306,6 +2538,14 @@ eval if backend!(uefi, legacy16, legacy) {
     // other lock and no firmware call is made while it is held.
     priv static noos_cwd: OsString
     priv static cwd_word: u32      = 0
+
+    // An empty path names nothing. It is refused before `absolute`, which reads
+    // it as the current directory.
+    priv fn need_name(path: OsStr) panic(FsError!) {
+        if path.size() == 0 {
+            cold::fail_fs_kind(ErrorKind::NotFound, 0, false)
+        }
+    }
 
     // `path` made absolute against the current directory, "." and ".."
     // resolved, "/"-separated; the root is "/"
@@ -2546,6 +2786,7 @@ eval if defined!(__UEFI__) {
     // The current directory is applied here: the firmware opens a relative
     // name under the directory handle the call is made on.
     priv fn efi_open(dir: RawHandle, path: OsStr, mode: u64, attrs: u64) panic(FsError!) -> RawHandle {
+        need_name(path)
         var base = dir
         var full = OsString()
         var name = path
@@ -2556,8 +2797,6 @@ eval if defined!(__UEFI__) {
             name = full.as_os_str()
         } else if standin_pipe::is_pipe(dir.value) {
             cold::fail_fs_kind(ErrorKind::NotADirectory, 0, false)
-        } else if path.size() == 0 {
-            cold::fail_fs_kind(ErrorKind::NotFound, 0, false)
         } else {
             handle::efi_live()
         }
@@ -2604,7 +2843,7 @@ eval if defined!(__UEFI__) {
         handle::efi_live()
         const unsafe *f   = handle::efi_file(h)
         var          guid = efi_misc::EFI_FILE_INFO_ID
-        var          buf  = [u64]::with_len(64)
+        var          buf  = [u64]::with_size(64)
         const unsafe *gp  = unsafe &guid
         loop {
             var n = (buf.size() * 8) as cold::EfiUintn
@@ -2618,7 +2857,7 @@ eval if defined!(__UEFI__) {
             )
 
             if r == efi_base::EFI_BUFFER_TOO_SMALL {
-                buf = [u64]::with_len((n as usize + 7) / 8)
+                buf = [u64]::with_size((n as usize + 7) / 8)
                 continue
             }
 
@@ -2628,13 +2867,29 @@ eval if defined!(__UEFI__) {
     }
 
     priv fn set_info(h: RawHandle, @inout buf: [u64]) panic(FsError!) {
-        const unsafe *f                         = handle::efi_file(h)
-        const unsafe *info                      = info_of(&buf)
-        var          guid                       = efi_misc::EFI_FILE_INFO_ID
-        const unsafe *gp                        = unsafe &guid
-        const        size                       = unsafe info->Size as cold::EfiUintn
-        const unsafe *ip                        = unsafe (info as unsafe *void)
-        var          r:    efi_base::EFI_STATUS = 0
+        const unsafe *f    = handle::efi_file(h)
+        const unsafe *info = info_of(&buf)
+        var          guid  = efi_misc::EFI_FILE_INFO_ID
+        const unsafe *gp   = unsafe &guid
+        // A time the volume never set (month 0) comes back from GetInfo and is
+        // refused here; zero means "leave unchanged".
+        unsafe {
+            if info->CreateTime.Month == 0 {
+                info->CreateTime = efi_base::EFI_TIME()
+            }
+
+            if info->LastAccessTime.Month == 0 {
+                info->LastAccessTime = efi_base::EFI_TIME()
+            }
+
+            if info->ModificationTime.Month == 0 {
+                info->ModificationTime = efi_base::EFI_TIME()
+            }
+        }
+
+        const        size                      = unsafe info->Size as cold::EfiUintn
+        const unsafe *ip                       = unsafe (info as unsafe *void)
+        var          r:   efi_base::EFI_STATUS = 0
         cold::firmware(
             fn ()|f, gp, size, ip, *r| {
                 *r = unsafe f->SetInfo(f, gp, size, ip)
@@ -2910,6 +3165,66 @@ eval if defined!(__UEFI__) {
         }
     }
 
+    priv fn efi_attribute(h: RawHandle) panic(FsError!) -> u64 {
+        var buf = get_info(h)
+        return unsafe info_of(&buf)->Attribute
+    }
+
+    priv fn efi_attribute_at(dir: RawHandle, path: OsStr) panic(FsError!) -> u64 {
+        var other = unsafe Handle::adopt(efi_open(dir, path, EFI_READ, 0))
+        return efi_attribute(other.raw())
+    }
+
+    // Whether `path` under `dir` names the entry open as `h`. No call says
+    // so, and two paths can name one entry (case, short names): the archive
+    // bit is changed through `h`, looked for through `path` opened anew, and
+    // put back. A driver that does not show `h` its own change can answer
+    // nothing, so that raises.
+    priv fn efi_same_entry(h: RawHandle, dir: RawHandle, path: OsStr) panic(FsError!) -> bool {
+        const was  = efi_attribute_at(dir, path)
+        var   mine = get_info(h)
+        const bit  = efi_misc::EFI_FILE_ARCHIVE as u64
+        const kept = unsafe info_of(&mine)->Attribute
+        const mark = (kept & ~bit) | (~was & bit)
+        unsafe {
+            info_of(&mine)->Attribute = mark
+        }
+
+        set_info(h, &mine)
+        unsafe {
+            info_of(&mine)->Attribute = kept
+        }
+
+        var same = false
+        try {
+            if (efi_attribute(h) & bit) != (mark & bit) {
+                cold::fail_fs_kind(ErrorKind::Other, 0, false)
+            }
+
+            same = efi_attribute_at(dir, path) != was
+        } catch e {
+            try {
+                set_info(h, &mine)
+            } catch { }
+
+            panic e
+        }
+
+        set_info(h, &mine)
+        return same
+    }
+
+    // Refuses a directory, open as `h`, renamed to a place below itself:
+    // `to` (absolute) would be removed before the firmware refused the move.
+    priv fn efi_refuse_below(h: RawHandle, to: OsStr) panic(FsError!) {
+        const b = to.bytes()
+        for var i: usize = 1; i < b.size(); ++i {
+            if b[i] == 0x2F && efi_same_entry(h, cwd(), OsStr::from_bytes(b[0..i])) {
+                cold::fail_fs(cold::invalid_input())
+            }
+        }
+    }
+
     priv fn rename_at_uefi(from_dir: RawHandle, from: OsStr, to_dir: RawHandle, to: OsStr, no_replace: bool) panic(FsError!) {
         // SetInfo takes the new name as an absolute path when it starts with
         // a separator: one is made from `to`, which therefore must not be
@@ -2919,25 +3234,42 @@ eval if defined!(__UEFI__) {
             cold::fail_fs(cold::invalid_input())
         }
 
+        need_name(to)
         var target = absolute(to)
-        var old?   = efi_probe(to_dir, to)
-        if old != null {
-            if no_replace {
-                cold::fail_fs_kind(ErrorKind::Other, 0, true)
-            }
-
-            // the firmware will not rename over a file: the old one goes first
-            var   info = get_info(old.raw())
-            const dir  = is_dir_info(&info)
-            old = null
-            remove_uefi(to_dir, to, dir, false)
-        }
-
+        // the source first: one that cannot be opened leaves `to` alone
         var h = unsafe Handle::adopt(
             efi_open(from_dir, from, EFI_READ | EFI_WRITE, 0),
         )
 
         var buf  = get_info(h.raw())
+        var old? = efi_probe(to_dir, to)
+        if old != null {
+            if no_replace {
+                cold::fail_fs_kind(ErrorKind::Other, 0, true)
+            }
+
+            // An entry renamed onto itself must not be removed. Any other one
+            // goes first: the firmware will not rename over it.
+            var   info = get_info(old.raw())
+            const dir  = is_dir_info(&info)
+            if !efi_same_entry(h.raw(), to_dir, to) {
+                if dir != is_dir_info(&buf) {
+                    cold::fail_fs_kind(
+                        if dir => ErrorKind::IsADirectory else => ErrorKind::NotADirectory,
+                        0,
+                        false,
+                    )
+                }
+
+                if dir {
+                    efi_refuse_below(h.raw(), target.as_os_str())
+                }
+
+                old = null
+                remove_uefi(to_dir, to, dir, false)
+            }
+        }
+
         var wide = WPath(target.as_os_str())
         if wide.invalid() {
             cold::fail_fs(cold::path_error(wide.nul()))
@@ -2948,7 +3280,7 @@ eval if defined!(__UEFI__) {
         // and a name that ends the buffer on an 8-byte boundary has none)
         const fixed = efi_misc::SIZE_OF_EFI_FILE_INFO as usize
         const units = wide.size() + 1
-        var   next  = [u64]::with_len((fixed + units * 2 + 7) / 8)
+        var   next  = [u64]::with_size((fixed + units * 2 + 7) / 8)
         unsafe {
             const unsafe *src = &buf[0] as unsafe *u8
             const unsafe *dst = &next[0] as unsafe *u8
@@ -2981,6 +3313,7 @@ eval if defined!(__UEFI__) {
     }
 
     priv fn canonicalize_uefi(path: OsStr) panic(FsError!) -> OsString {
+        need_name(path)
         var full = absolute(path)
         var h = unsafe Handle::adopt(
             efi_open(cwd(), full.as_os_str(), EFI_READ, 0),
@@ -2991,6 +3324,7 @@ eval if defined!(__UEFI__) {
 
 
     priv fn set_current_dir_uefi(path: OsStr) panic(FsError!) {
+        need_name(path)
         var full = absolute(path)
         if metadata_at_uefi(cwd(), full.as_os_str(), true).file_type != FileType::Dir {
             cold::fail_fs_kind(ErrorKind::NotADirectory, 0, false)
@@ -3038,7 +3372,7 @@ eval if defined!(__UEFI__) {
         const unsafe *f = handle::efi_file(RawHandle { value: r._dir })
         loop {
             if r._buf.size() < 512 {
-                r._buf = [u8]::with_len(512)
+                r._buf = [u8]::with_size(512)
             }
 
             var n = r._buf.size() as cold::EfiUintn
@@ -3052,7 +3386,7 @@ eval if defined!(__UEFI__) {
             )
 
             if st == efi_base::EFI_BUFFER_TOO_SMALL {
-                r._buf = [u8]::with_len(n as usize)
+                r._buf = [u8]::with_size(n as usize)
                 continue
             }
 
@@ -3090,18 +3424,14 @@ eval if backend!(legacy16, legacy) {
             }
         }
 
-        if dir.value == -100 || (b.size() > 0 && (b[0] == 0x2F || b[0] == 0x5C)) {
+        need_name(path)
+        if dir.value == -100 || b[0] == 0x2F || b[0] == 0x5C {
             return absolute(path)
         }
 
         // a pipe end is no FAT record: is_dir would read its ring as one
         if standin_pipe::is_pipe(dir.value) || !standin_fat::is_dir(dir.value) {
             cold::fail_fs_kind(ErrorKind::NotADirectory, 0, false)
-        }
-
-        // no entry, and not `dir` itself
-        if b.size() == 0 {
-            cold::fail_fs_kind(ErrorKind::NotFound, 0, false)
         }
 
         return absolute_in(standin_fat::dir_path(dir.value), path)

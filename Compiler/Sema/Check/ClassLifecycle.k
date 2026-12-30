@@ -38,6 +38,15 @@
 ///                  whatever its parts or clang say: nothing copies or moves
 ///                  it, and the lowering picks defaulted transfers off this
 ///                  bit, so a Yes would hand it a transfer it does not have.
+///       plain_transfer  no constructor or `op =` template of this type, its
+///                  bases or its by-value fields may take a value of the type
+///                  itself. C++ prefers one that takes any `T&` to the
+///                  trivial copy of an object that is not const, and one that
+///                  takes any `T&&` to it for a temporary, and no node names
+///                  the call. clang's lookup answers for an imported record
+///                  (ForeignLayout::plain_transfer); a Kairo record's own
+///                  generic constructor is a No. A copy runs no code when
+///                  this and trivially_copyable are both Yes.
 ///       destructible  no `op delete = delete` on this type, its bases, or
 ///                  its by-value fields; for an imported record, clang's
 ///                  destructor is public too, and its copy and move
@@ -226,6 +235,7 @@ import AST::Context::SymbolTable::DeclName
 import AST::DeclFacts::{
     decl_in_generic_owner,
     decl_is_ctor,
+    decl_is_ctor_of,
     decl_is_imported,
     decl_is_instance,
     decl_layout,
@@ -296,6 +306,7 @@ import Diagnostic::DiagBuilder::DiagBuilder
 import Diagnostic::NoteText::type_declared_here
 import Diagnostic::Registry::DiagID
 import Location::SourceRange::SourceRange
+import Sema::Check::AtomicType::atomic_size
 import Sema::Check::MoveSourceScan::MoveSourceScan
 import Sema::Resolve::MemberLookup::MemberLookup
 import Sema::Resolve::NameLookup::NameLookup
@@ -304,7 +315,10 @@ import Sema::SemaContext::{
     SemaPhase,
 }
 import Sema::Type::Substitution::Substitution
-import Sema::Type::TypeUtil::TypeUtil
+import Sema::Type::TypeUtil::{
+    TypeUtil,
+    holds_atomic,
+}
 import Support::NullAddr::is_null_addr
 import Support::NullAddr::unset_ptr
 import Token::TokenKind::TokenKind
@@ -383,21 +397,31 @@ pub fn lifecycle_not(a: LifecycleTri) -> LifecycleTri {
 /// Every fact below that a field, payload or base can decide is a
 /// LifecycleTri. The bools are the record's own declarations, never unknown.
 /// One writer for all of it: the fact computation in ClassLifecycle
-/// (_compute, _compute_enum, facts_of_type, folded through _absorb).
+/// (_compute, _compute_enum, facts_of_type, folded through _absorb). A `T?`
+/// takes over only some facts of its value, one by one (facts_of_type,
+/// NullableType): a new fact is decided there too.
 pub class LifecycleFacts {
     pub var in_progress:        bool         = false
     pub var copyable:           LifecycleTri = LifecycleTri::Yes
     pub var movable:            LifecycleTri = LifecycleTri::Yes
     pub var trivially_copyable: LifecycleTri = LifecycleTri::Yes
-    pub var trivial_dtor:       LifecycleTri = LifecycleTri::Yes
-    pub var has_user_dtor:      bool         = false
-    pub var virtual_dtor:       LifecycleTri = LifecycleTri::No
-    pub var why_not_movable:    string       = ""
-    pub var why_not_copyable:   string       = ""
+    /// No copy, move or assignment of it runs a constructor or `op =`
+    /// template in the place of the trivial member (file header).
+    pub var plain_transfer:   LifecycleTri = LifecycleTri::Yes
+    pub var trivial_dtor:     LifecycleTri = LifecycleTri::Yes
+    pub var has_user_dtor:    bool         = false
+    pub var virtual_dtor:     LifecycleTri = LifecycleTri::No
+    pub var why_not_movable:  string       = ""
+    pub var why_not_copyable: string       = ""
     /// Its bytes may be moved and the source abandoned (file header). The
     /// reason is a clause about the type: "it has a destructor".
     pub var relocatable:         LifecycleTri = LifecycleTri::Yes
     pub var why_not_relocatable: string       = ""
+    /// The declaration behind the reason: the transfer constructor, the
+    /// destructor, the virtual method, the field, or the class of the base.
+    /// Null when no one declaration is (an imported record, a virtual base,
+    /// a type that is no record).
+    pub var not_relocatable_at: *Decl? = null
     /// A moved-from object of the type need not be destroyed (file header).
     /// No unless a record's own computation proves it: every other type's
     /// moved-from object is destroyed.
@@ -414,6 +438,16 @@ pub class LifecycleFacts {
     /// base's destructor, so the base's work is never the part that leaks.
     /// The virtual-destructor rule reads this, not `trivial_dtor`.
     pub var own_dtor_work: LifecycleTri = LifecycleTri::No
+    /// Copying or moving a value runs a transfer constructor with a body: its
+    /// own, or the one of a base, a by-value field or an element. Yes for an
+    /// imported record clang does not call trivially copyable.
+    pub var transfer_code: LifecycleTri = LifecycleTri::No
+    /// Destroying a value runs an `op finally` with a body: its own, or the
+    /// one of a base, a by-value field, a payload or an element. A string and
+    /// a library container free their buffer, so they answer as their
+    /// elements do; an imported type whose destructor is not trivial is a
+    /// Yes. A `fn` value is a No: its type does not tell what it holds.
+    pub var dtor_code: LifecycleTri = LifecycleTri::No
     /// No when the destructor is `= delete` here, on a base, or on a
     /// by-value field (an ADT: on any payload field), or, for an imported
     /// record, when clang's destructor is not public. A `T?`, an array, a
@@ -450,6 +484,10 @@ pub class LifecycleFacts {
     /// come from the pattern and stay open for good, so an open fact here
     /// is that failure's fallout, not a question asked before T.
     pub var unfilled_import: bool = false
+    /// The size of the largest atomic a value stores, in itself or in a part
+    /// at any depth, 0 for none: the alignment every value of the type needs.
+    /// Of a record alone; an atomic itself is asked with atomic_size.
+    pub var atomic_bytes: u64 = 0
     fn LifecycleFacts(self) { }
 
     /// A copy of every field; the strings are not copyable by assignment.
@@ -459,6 +497,8 @@ pub class LifecycleFacts {
         o.copyable                   = self.copyable
         o.movable                    = self.movable
         o.trivially_copyable         = self.trivially_copyable
+        o.transfer_code              = self.transfer_code
+        o.plain_transfer             = self.plain_transfer
         o.trivial_dtor               = self.trivial_dtor
         o.has_user_dtor              = self.has_user_dtor
         o.virtual_dtor               = self.virtual_dtor
@@ -466,10 +506,12 @@ pub class LifecycleFacts {
         o.why_not_copyable           = self.why_not_copyable.copy()
         o.relocatable                = self.relocatable
         o.why_not_relocatable        = self.why_not_relocatable.copy()
+        o.not_relocatable_at         = self.not_relocatable_at
         o.destructive                = self.destructive
         o.category                   = self.category
         o.user_transfer              = self.user_transfer
         o.own_dtor_work              = self.own_dtor_work
+        o.dtor_code                  = self.dtor_code
         o.destructible               = self.destructible
         o.why_not_destructible       = self.why_not_destructible.copy()
         o.parts_destructible         = self.parts_destructible
@@ -481,6 +523,7 @@ pub class LifecycleFacts {
         o.deprecated_copy            = self.deprecated_copy
         o.deprecated_copy_via        = self.deprecated_copy_via.copy()
         o.unfilled_import            = self.unfilled_import
+        o.atomic_bytes               = self.atomic_bytes
         return o
     }
 }
@@ -734,11 +777,17 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
         }
 
         self._sub = saved
-        // The emitter's copy of the answer (ClassDecl::destructive): Codegen
-        // reads no Sema state, and its trait and slots must agree with
-        // every provider here.
+        // The emitter's copy of the answers (ClassDecl::destructive and
+        // own_copy): Codegen reads no Sema state, and its trait and slots
+        // must agree with every provider here.
+        var own_copy = f->trivially_copyable == LifecycleTri::No
+            || f->trivial_dtor == LifecycleTri::No
         if isa_and_present<ClassDecl>(d) {
-            cast<ClassDecl>(unwrap!(d))->destructive = destructive_fact(f->destructive)
+            var *cd = cast<ClassDecl>(unwrap!(d))
+            cd->destructive = destructive_fact(f->destructive)
+            cd->own_copy    = own_copy
+        } else if isa_and_present<StructDecl>(d) {
+            cast<StructDecl>(unwrap!(d))->own_copy = own_copy
         }
 
         return unsafe (f as *LifecycleFacts)
@@ -996,6 +1045,7 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
                 || self._tu.is_set_like(t)
                 || self._tu.is_string(t)) {
             out.trivially_copyable = LifecycleTri::No
+            out.transfer_code      = LifecycleTri::Yes
             out.trivial_dtor       = LifecycleTri::No
             // The one fact read off the declaration: the container says
             // itself whether its bytes may be moved.
@@ -1020,7 +1070,7 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
             var elems = self._tu.tuple_elems(t)
             for var i: usize = 0; i < elems.size(); ++i {
                 var ef = self.facts_of_type(elems[i])
-                self._absorb(&out, &ef, f"element {i}")
+                self._absorb(&out, &ef, f"element {i}", &null)
                 self._absorb_assign(&out, &ef, f"element {i}")
             }
 
@@ -1057,6 +1107,7 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
             } case TypeKind::VectorType {
                 out.trivially_copyable = LifecycleTri::No
                 out.trivial_dtor       = LifecycleTri::No
+                out.dtor_code          = LifecycleTri::Yes
                 self._not_relocatable(
                     &out,
                     "it has a destructor and is not marked '@relocatable'",
@@ -1066,6 +1117,7 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
             } case TypeKind::MapType {
                 out.trivially_copyable = LifecycleTri::No
                 out.trivial_dtor       = LifecycleTri::No
+                out.dtor_code          = LifecycleTri::Yes
                 self._not_relocatable(
                     &out,
                     "it has a destructor and is not marked '@relocatable'",
@@ -1075,6 +1127,7 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
             } case TypeKind::SetType {
                 out.trivially_copyable = LifecycleTri::No
                 out.trivial_dtor       = LifecycleTri::No
+                out.dtor_code          = LifecycleTri::Yes
                 self._not_relocatable(
                     &out,
                     "it has a destructor and is not marked '@relocatable'",
@@ -1089,6 +1142,7 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
 
                 out.trivially_copyable = LifecycleTri::No
                 out.trivial_dtor       = LifecycleTri::No
+                out.dtor_code          = LifecycleTri::Yes
                 self._not_relocatable(
                     &out,
                     "it has a destructor and is not marked '@relocatable'",
@@ -1150,7 +1204,7 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
 
                 // It holds the value: it copies, moves and is destroyed as
                 // the value is. `op =` rebuilds it through that transfer, as
-                // an ADT's does.
+                // an ADT's does, but `unwrap!(x) = v` assigns the value alone.
                 out.in_progress          = vf.in_progress
                 out.copyable             = vf.copyable
                 out.why_not_copyable     = vf.why_not_copyable.copy()
@@ -1158,9 +1212,13 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
                 out.why_not_movable      = vf.why_not_movable.copy()
                 out.category             = self._folded_category(&vf)
                 out.trivially_copyable   = vf.trivially_copyable
+                out.transfer_code        = vf.transfer_code
+                out.plain_transfer       = vf.plain_transfer
                 out.trivial_dtor         = vf.trivial_dtor
+                out.dtor_code            = vf.dtor_code
                 out.destructible         = vf.destructible
                 out.why_not_destructible = vf.why_not_destructible.copy()
+                out.atomic_bytes         = vf.atomic_bytes
                 out.assignable           = lifecycle_or(vf.copyable, vf.movable)
                 out.unfilled_import      = vf.unfilled_import
                 if out.assignable == LifecycleTri::No {
@@ -1181,10 +1239,18 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
     }
 
     /// A library container (`[T]`, `{T}`, `{K: V}`) destroys the elements it
-    /// holds: one whose element cannot be destroyed cannot be either. Only
-    /// a definite No folds in; the container's other facts do not ask the
-    /// element, and an open element leaves it as it is.
+    /// holds: one whose element cannot be destroyed cannot be either, and the
+    /// code its destruction runs is theirs. Only a definite No of
+    /// `destructible` folds in; the container's other facts do not ask the
+    /// element, and an open element leaves them as they are. An element whose
+    /// own facts are still being computed (`class N { kids: [N] }`) leaves
+    /// `dtor_code` open. A string holds bytes.
     priv fn _held_destructible(self, t: *Type, out: *LifecycleFacts) {
+        if self._tu.is_string(t) {
+            out->dtor_code = LifecycleTri::No
+            return
+        }
+
         if !self._tu.is_vector_like(t) && !self._tu.is_map_like(t) && !self._tu.is_set_like(t) {
             return
         }
@@ -1199,13 +1265,16 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
             held.push(self._tu.container_elem(t))
         }
 
+        out->dtor_code = LifecycleTri::No
         for var i: usize = 0; i < held.size(); ++i {
-            if held[i] == &null || out->destructible == LifecycleTri::No {
-                continue
-            }
-
+            // No type is an open fact (facts_of_type), which decides nothing here.
             var ef = self.facts_of_type(held[i])
-            if ef.destructible == LifecycleTri::No {
+            out->dtor_code = lifecycle_or(
+                out->dtor_code,
+                if (ef.in_progress) => (LifecycleTri::Unknown) else => (ef.dtor_code),
+            )
+
+            if ef.destructible == LifecycleTri::No && out->destructible != LifecycleTri::No {
                 out->destructible = LifecycleTri::No
                 out->why_not_destructible = f"its element type '{self._tu.str(held[i])}' cannot be destroyed"
             }
@@ -1219,10 +1288,12 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
         out.copyable           = LifecycleTri::Unknown
         out.movable            = LifecycleTri::Unknown
         out.trivially_copyable = LifecycleTri::Unknown
+        out.plain_transfer     = LifecycleTri::Unknown
         out.trivial_dtor       = LifecycleTri::Unknown
         out.destructible       = LifecycleTri::Unknown
         out.parts_destructible = LifecycleTri::Unknown
         out.own_dtor_work      = LifecycleTri::Unknown
+        out.dtor_code          = LifecycleTri::Unknown
         out.virtual_dtor       = LifecycleTri::Unknown
         out.polymorphic        = LifecycleTri::Unknown
         out.assignable         = LifecycleTri::Unknown
@@ -1250,6 +1321,12 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
     priv fn _pattern(self, d: *Decl) -> *Decl? {
         var *pat? = self.sc->body_of(d)
         return if (pat != &null) => (NameLookup::representative(pat)) else => d
+    }
+
+    /// Destroying a `t` runs a destructor.
+    pub fn drops(self, t: *Type?) -> bool {
+        var *c? = canon_unqual(t)
+        return c != &null && self.facts_of_type(c).trivial_dtor == LifecycleTri::No
     }
 
     /// facts_of_type for a reader that acts on the answer (file header,
@@ -1289,13 +1366,17 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
 
     /// Fold a component's facts into its owner's. A reason is recorded only
     /// for a definite No, and only the first: an Unknown has no reason yet.
-    priv fn _absorb(self, f: *LifecycleFacts, c: *LifecycleFacts, const what: string) {
+    /// `at` declares the component, when a declaration does.
+    priv fn _absorb(self, f: *LifecycleFacts, c: *LifecycleFacts, const what: string, at: *Decl?) {
         f->trivially_copyable = lifecycle_and(
             f->trivially_copyable,
             c->trivially_copyable,
         )
 
-        f->trivial_dtor = lifecycle_and(f->trivial_dtor, c->trivial_dtor)
+        f->transfer_code  = lifecycle_or(f->transfer_code, c->transfer_code)
+        f->plain_transfer = lifecycle_and(f->plain_transfer, c->plain_transfer)
+        f->trivial_dtor   = lifecycle_and(f->trivial_dtor, c->trivial_dtor)
+        f->dtor_code      = lifecycle_or(f->dtor_code, c->dtor_code)
         var ds = lifecycle_and(f->destructible, c->destructible)
         if ds == LifecycleTri::No && f->destructible != LifecycleTri::No {
             f->why_not_destructible = f"{what} cannot be destroyed"
@@ -1323,13 +1404,41 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
         var rl = lifecycle_and(f->relocatable, c->relocatable)
         if rl == LifecycleTri::No && f->relocatable != LifecycleTri::No {
             f->why_not_relocatable = f"{what} is not relocatable"
+            f->not_relocatable_at  = at
         }
 
         f->relocatable     = rl
         f->unfilled_import = f->unfilled_import || c->unfilled_import
+        self._store_atomic(f, c->atomic_bytes)
         if f->deprecated_copy == &null && c->deprecated_copy != &null {
             f->deprecated_copy     = c->deprecated_copy
             f->deprecated_copy_via = what.copy()
+        }
+    }
+
+    /// `f`'s type stores an atomic of `bytes` in a part.
+    priv fn _store_atomic(self, f: *LifecycleFacts, bytes: u64) {
+        if bytes > f->atomic_bytes {
+            f->atomic_bytes = bytes
+        }
+    }
+
+    /// `f`'s record has an atomic field (`why` names it): no copy, no
+    /// assignment, and no move by copying its bytes.
+    priv fn _atomic_field(self, f: *LifecycleFacts, const why: string) {
+        f->trivially_copyable = LifecycleTri::No
+        if f->copyable != LifecycleTri::No {
+            f->copyable         = LifecycleTri::No
+            f->why_not_copyable = why.copy()
+        }
+
+        if f->assignable != LifecycleTri::No {
+            f->assignable         = LifecycleTri::No
+            f->why_not_assignable = why.copy()
+        }
+
+        if f->relocatable != LifecycleTri::No {
+            self._not_relocatable(f, why)
         }
     }
 
@@ -1401,18 +1510,25 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
 
         f->in_progress = true
 
-        var user_copy                      = false
-        var user_move                      = false
-        var copy_deleted                   = false
-        var copy_written                   = false // deleted by `= delete` in a header, not by C++ (FFILinkage::ffi_deleted).
-        var move_deleted                   = false
-        var copy_provided                  = false
-        var move_provided                  = false
-        var user_dtor                      = false
-        var dtor_deleted                   = false
-        var dtor_provided                  = false
-        var dtor_virtual                   = false
-        var polymorphic                    = false
+        var user_copy        = false
+        var user_move        = false
+        var copy_deleted     = false
+        var copy_written     = false // deleted by `= delete` in a header, not by C++ (FFILinkage::ffi_deleted).
+        var move_deleted     = false
+        var copy_provided    = false
+        var move_provided    = false
+        var user_dtor        = false
+        var dtor_deleted     = false
+        var dtor_provided    = false
+        var dtor_virtual     = false
+        var polymorphic      = false
+        var generic_transfer = false // a generic constructor.
+        // The declarations a relocatable record does not have, for
+        // LifecycleFacts::not_relocatable_at.
+        var at_deleted:     *FunctionDecl? = null
+        var at_transfer:    *FunctionDecl? = null
+        var at_dtor:        *FunctionDecl? = null
+        var at_virtual:     *FunctionDecl? = null
         var own_deprecated: *FunctionDecl? = null
         // Every base and by-value field is trivially destroyed or
         // destructive (file header, destructive).
@@ -1432,12 +1548,24 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
                 || m->ffi_virtual
                 || m->body_kind == FnBodyKind::Virtual {
                 polymorphic = true
+                at_virtual  = m
             }
+
+            generic_transfer = generic_transfer
+                || m->generic_params.size() > 0 && decl_is_ctor_of(m, d)
 
             // Provided: neither `= default` nor `= delete`. A body-less
             // declaration counts (an out-of-line definition, or an
             // imported ctor clang did not default), since the user wrote it.
             var provided = m->body_kind != FnBodyKind::Default && m->body_kind != FnBodyKind::Delete
+            if m->transfer != TransferKind::NotTransfer {
+                if m->body_kind == FnBodyKind::Delete {
+                    at_deleted = m
+                } else if provided {
+                    at_transfer = m
+                }
+            }
+
             if m->transfer == TransferKind::Copy {
                 user_copy = true
                 if AttrFacts::find(m, LangAttrs::deprecated()) != &null {
@@ -1467,6 +1595,7 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
 
             if self._is_dtor(m) {
                 user_dtor = true
+                at_dtor   = m
                 if m->body_kind == FnBodyKind::Delete {
                     dtor_deleted = true
                 }
@@ -1503,6 +1632,7 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
         // A defaulted destructor only runs the fields', which the field loop
         // below folds in; it does no work of its own.
         f->own_dtor_work = lifecycle_tri(dtor_provided)
+        f->dtor_code     = lifecycle_tri(dtor_provided)
         f->destructible  = lifecycle_tri(!dtor_deleted)
         f->virtual_dtor  = lifecycle_tri(dtor_virtual)
         if dtor_deleted {
@@ -1538,8 +1668,13 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
         var *lay? = decl_layout(d)
         if lay != &null && lay->known {
             f->trivially_copyable = lifecycle_tri(lay->trivially_copyable)
+            f->transfer_code      = lifecycle_not(f->trivially_copyable)
+            f->plain_transfer     = lifecycle_tri(lay->plain_transfer)
             f->trivial_dtor       = lifecycle_tri(lay->trivial_dtor)
+            f->dtor_code          = lifecycle_not(f->trivial_dtor)
         } else {
+            f->plain_transfer = lifecycle_tri(!generic_transfer)
+            f->transfer_code  = lifecycle_tri(copy_provided || move_provided)
             var dtor_trivial = !dtor_provided && !dtor_deleted && !dtor_virtual
             f->trivially_copyable = lifecycle_tri(
                 !copy_provided && !move_provided && !copy_deleted && !move_deleted && dtor_trivial,
@@ -1551,16 +1686,22 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
                     f,
                     "it has a deleted transfer constructor",
                 )
+
+                f->not_relocatable_at = at_deleted
             } else if copy_provided || move_provided {
                 self._not_relocatable(
                     f,
                     "it has a transfer constructor with a body and is not marked '@relocatable'",
                 )
+
+                f->not_relocatable_at = at_transfer
             } else if !dtor_trivial {
                 self._not_relocatable(
                     f,
                     "it has a destructor and is not marked '@relocatable'",
                 )
+
+                f->not_relocatable_at = at_dtor
             }
         }
 
@@ -1593,6 +1734,7 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
             f->trivially_copyable = LifecycleTri::No
             if f->relocatable != LifecycleTri::No {
                 self._not_relocatable(f, "it is polymorphic")
+                f->not_relocatable_at = at_virtual
             }
         }
 
@@ -1619,7 +1761,7 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
                             uf.polymorphic,
                         )
 
-                        self._absorb(f, &uf, "its base")
+                        self._absorb(f, &uf, "its base", &null)
                         self._absorb_assign(f, &uf, "its base")
                         parts_destructive = lifecycle_and(
                             parts_destructive,
@@ -1660,7 +1802,7 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
                     self._protected_reachable(&bc, unwrap!(blay))
                 }
 
-                self._absorb(f, &bc, f"its base '{self._tu.decl_name(bd)}'")
+                self._absorb(f, &bc, f"its base '{self._tu.decl_name(bd)}'", bd)
                 if blay == &null || !blay->known || blay->no_assign {
                     self._absorb_assign(
                         f,
@@ -1698,10 +1840,22 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
                 lifecycle_or(ff.trivial_dtor, ff.destructive),
             )
 
+            // Read as a value an atomic is a plain T, and facts_of_type says
+            // so. The place is never copied, and moves with its record.
+            if holds_atomic(unwrap!(fd->type_)->canonical) {
+                self._atomic_field(
+                    f,
+                    f"its field '{self.sc->ctx->get_spelling(fd->name)}' is atomic",
+                )
+
+                self._store_atomic(f, atomic_size(self.sc, unwrap!(fd->type_)->canonical))
+            }
+
             self._absorb(
                 f,
                 &ff,
                 f"its field '{self.sc->ctx->get_spelling(fd->name)}'",
+                fd,
             )
 
             self._absorb_assign(
@@ -1834,9 +1988,11 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
         if AttrFacts::is_relocatable(d) {
             f->relocatable         = LifecycleTri::Yes
             f->why_not_relocatable = ""
+            f->not_relocatable_at  = &null
         } else if lay != &null && lay->known {
             f->relocatable         = lifecycle_tri(lay->trivial_for_calls)
             f->why_not_relocatable = ""
+            f->not_relocatable_at  = &null
             if !lay->trivial_for_calls {
                 f->why_not_relocatable = "it is a C++ type with a non-trivial copy constructor, move constructor or destructor"
             }
@@ -1894,6 +2050,7 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
                             f,
                             &ef,
                             f"the payload field '{fname}: {self._tu.str(pes[k])}' of variant '{vname}'",
+                            fd,
                         )
                     }
 
@@ -1905,6 +2062,7 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
                     f,
                     &pf,
                     f"the payload field '{fname}' of variant '{vname}'",
+                    fd,
                 )
             }
         }
@@ -1935,7 +2093,11 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
     }
 
     /// One payload field's facts `pf` folded into its ADT's `f`.
-    priv fn _absorb_payload(self, f: *LifecycleFacts, pf: *LifecycleFacts, const what: string) {
+    priv fn _absorb_payload(self,
+                            f:          *LifecycleFacts,
+                            pf:         *LifecycleFacts,
+                            const what: string,
+                            at:         *Decl?) {
         if pf->in_progress { // a cycle; TypeCycleCheck's.
             return
         }
@@ -1945,7 +2107,7 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
             lifecycle_not(pf->trivial_dtor),
         )
 
-        self._absorb(f, pf, what)
+        self._absorb(f, pf, what, at)
     }
 
     /// The elements, in `out`, of the type pack payload field `fd` names
@@ -4100,6 +4262,71 @@ pub fn type_destroys(sc: *SemaContext, t: *Type?) -> bool {
     return lifecycle_of(sc)->facts_of_type(t).trivial_dtor == LifecycleTri::No
 }
 
+/// Where a value crosses a C call.
+pub enum CValueAt {
+    Param,
+    Result,
+    Tail, ///< in the `...` of a C variadic function.
+}
+
+/// A value of `t` has no by-value form in a C call. As a parameter or a
+/// result it has one when its bytes are the value (LifecycleFacts::
+/// relocatable): any other record is passed by address, which C reads as the
+/// value. In the `...` tail clang copies the bytes and runs nothing, so the
+/// copy and the destructor must both be trivial, and `@relocatable` does not
+/// help.
+///
+/// The Microsoft C++ ABI also uses the address of some relocatable records:
+/// of a result whose copy, move or destructor is not trivial, and on a 64-bit
+/// target of a parameter that has a transfer constructor with a body, or that
+/// only moves.
+///
+/// False for a dependent type, which its instance decides, for a type kept as
+/// C++ text, whose facts are a guess on the safe side: the backend judges it,
+/// and for an array parameter: it is the address of the first element, in C
+/// as here, so what the elements are does not matter.
+pub fn no_c_value_form(sc: *SemaContext, t: *Type?, at: CValueAt) -> bool {
+    var *c? = canon_unqual(t)
+    if c == &null || c->is_dependent() || c->is_instantiation_dependent() || isa<OpaqueFFIType>(c) {
+        return false
+    }
+
+    if at == CValueAt::Param && isa<FixedArrayType>(c) {
+        return false
+    }
+
+    var f = lifecycle_of(sc)->facts_of_type(c)
+    if f.relocatable == LifecycleTri::No && at != CValueAt::Tail {
+        return true
+    }
+
+    if at == CValueAt::Param {
+        return sc->ms_abi()
+            && sc->ctx->ci->target.pointer_width == 64
+            && (f.transfer_code == LifecycleTri::Yes || f.copyable == LifecycleTri::No)
+    }
+
+    return (at == CValueAt::Tail || sc->ms_abi())
+        && (f.trivially_copyable == LifecycleTri::No || f.trivial_dtor == LifecycleTri::No)
+}
+
+/// Why no_c_value_form says so of a `t` with the facts `f`, as a parameter or
+/// a result. For the Microsoft C++ ABI it leaves out that `t` is not marked
+/// `@relocatable`: the marker gives a result no by-value form there.
+pub fn no_c_value_why(sc: *SemaContext, f: *const LifecycleFacts, at: CValueAt) -> string {
+    if f->relocatable != LifecycleTri::No {
+        return if (at == CValueAt::Result) => ("it has a destructor or a transfer constructor with a body, and this target returns the address of such a record")
+               else => "it has a transfer constructor with a body or only moves, and this target passes the address of such a record"
+    }
+
+    const unmarked = " and is not marked '@relocatable'"
+    if sc->ms_abi() && f->why_not_relocatable.ends_with(unmarked) {
+        return f->why_not_relocatable[0..f->why_not_relocatable.size() - unmarked.size()].copy()
+    }
+
+    return f->why_not_relocatable.copy()
+}
+
 /// THE ClassLifecycle of `sc`'s run: Sema owns it and publishes it on
 /// SemaContext::lifecycle, untyped there because this file imports that one.
 /// Every reader comes through here, so the facts are one memo per TU.
@@ -4109,6 +4336,17 @@ pub fn lifecycle_of(sc: *SemaContext?) -> *ClassLifecycle {
     }
 
     return unsafe ((sc->lifecycle as unsafe *ClassLifecycle) as *ClassLifecycle)
+}
+
+/// One of `types` has a destructor to run where `sub` binds the parameters.
+pub fn any_drops(sc: *SemaContext, types: FrozenList<*Type>, sub: *Substitution) -> bool {
+    for var i: usize = 0; i < types.size(); ++i {
+        if lifecycle_of(sc)->drops(sub->substitute(types[i])) {
+            return true
+        }
+    }
+
+    return false
 }
 
 /// `written` is a record whose category is MOVE, so passing a value of it
@@ -4170,14 +4408,21 @@ pub fn cannot_move(sc: *SemaContext, t: *Type?) -> bool {
     return _cannot_transfer(sc, t, true)
 }
 
-priv fn _cannot_transfer(sc: *SemaContext, t: *Type?, by_move: bool) -> bool {
+/// cannot_move, and for a type that hangs on a generic parameter what its
+/// own declaration says: `Pin<T>` whose `@move` is deleted for every T.
+pub fn never_moves(sc: *SemaContext, t: *Type?) -> bool {
+    return _cannot_transfer(sc, t, true, true)
+}
+
+/// `open`: a type that hangs on a generic parameter is judged too.
+priv fn _cannot_transfer(sc: *SemaContext, t: *Type?, by_move: bool, open: bool = false) -> bool {
     if t == &null {
         return false
     }
 
     var tu  = TypeUtil(sc)
     var *c? = tu.as_value(t)
-    if c == &null || c->is_dependent() || c->is_instantiation_dependent() {
+    if c == &null || !open && (c->is_dependent() || c->is_instantiation_dependent()) {
         return false
     }
 

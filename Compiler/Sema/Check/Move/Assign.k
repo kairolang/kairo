@@ -43,6 +43,7 @@ import Sema::Check::Move::Args
 import Sema::Check::Move::Calls
 import Sema::Check::Move::Closures
 import Sema::Check::Move::Copies
+import Sema::Check::Move::Disarm
 import Sema::Check::Move::Lifecycle
 import Sema::Check::Move::MoveCheck::MoveCheck
 import Sema::Check::Move::Places
@@ -141,14 +142,8 @@ extend MoveCheck {
                     return e
                 }
 
-                // A store into a part of a local moved (or maybe
-                // moved) whole puts a live value into the moved-from
-                // object: only its destructor can release it.
-                if pl.path.size() > 0
-                    && !self._st.dead
-                    && self._ends.is_cand(pl.d)
-                    && (self._st.is_disarmed(pl.d) || self._st.index_of(pl.d, "") != usize::MAX) {
-                    self._ends.spoil(pl.d)
+                if pl.path.size() > 0 {
+                    self._stored_after_move(pl.d)
                 }
 
                 // A whole assignment, or a store into a moved part

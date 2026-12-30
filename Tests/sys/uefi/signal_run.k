@@ -20,7 +20,7 @@ import sys::signal::Signal
 
 fn say(const s: string) {
     var line = s.copy()
-    line.push_str("\n")
+    line.push_string("\n")
     try {
         handle::write(handle::stdout(), OsStr::of(line).bytes())
     } catch {
@@ -85,7 +85,7 @@ fn numbers() {
         Signal::Alarm,
     ]
     for var i: usize = 0; i < 10; ++i {
-        line.push_str(f" {signal::number(all[i]) ?? -1}")
+        line.push_string(f" {signal::number(all[i]) ?? -1}")
     }
 
     say(line)

@@ -20,7 +20,7 @@ static ended: u32 = 0
 
 fn say(text: string) {
     var line = text.copy()
-    line.push_str("\n")
+    line.push_string("\n")
     try {
         tty::write_text(handle::stdout(), OsStr::of(line).bytes())
     } catch { }

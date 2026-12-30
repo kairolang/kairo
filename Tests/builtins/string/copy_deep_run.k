@@ -20,7 +20,7 @@ fn copy_of_dropped_view() -> string {
     ck(c.is_owned() && !c.is_view() && !c.is_static(), "a view's copy is owned")
     ck(c.data() != v.data(), "a view's copy has its own bytes")
     h.clear()
-    h.push_str(
+    h.push_string(
         "XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX",
     )
 
@@ -65,7 +65,7 @@ fn main() -> i32 {
         "a heap string's copy is a heap copy",
     )
 
-    h.push_str(" grows")
+    h.push_string(" grows")
     ck(
         hc == "heap text" && h == "heap text grows",
         "a heap string's copy is independent",

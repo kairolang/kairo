@@ -208,9 +208,10 @@ priv inline fn range_to_end(const r: RangeTo<usize>, len: usize) -> usize {
 
 /// The elements of a slice by pointer, from either end.
 /// `p` moved `n` elements of T forward (or back). A zero-sized T has
-/// stride 0, so it moves a byte per element instead: a pair of iterator
-/// pointers then still counts the elements between them, and nothing is
-/// ever read at a zero-sized element's address.
+/// stride 0, so it moves a byte per element instead: the bytes between an
+/// iterator's two pointers then still count the elements left. Every element
+/// has the slice's address, so the first pointer stays there and elements
+/// leave from the second; nothing is read at either.
 priv inline fn <T> iter_step(p: unsafe *const T, n: usize, back: bool) -> unsafe *const T {
     unsafe {
         if sizeof T != 0 {
@@ -233,6 +234,7 @@ priv inline fn <T> iter_width() -> usize {
 /// into storage sized once.
 pub class <T> SliceIter {
     // Invariant: `[lo, hi)` are live elements; `lo == hi` when none is left.
+    // A zero-sized T has `lo` at the slice's address and `hi - lo` elements.
     priv var lo: unsafe *const T
     priv var hi: unsafe *const T
 
@@ -266,6 +268,11 @@ pub class <T> SliceIter {
     /// Keeps the last `n` of the elements left, or all of them when there
     /// are fewer.
     pub inline fn keep_last(self, n: usize) {
+        if sizeof T == 0 {
+            self.keep_first(n)
+            return
+        }
+
         unsafe {
             if self.left_() > n {
                 self.lo = iter_step<T>(self.hi, n, true)
@@ -312,6 +319,10 @@ pub class <T> SliceIter {
 extend <T> SliceIter<T> impl DoubleEnded {
     type Item = *const T
     inline fn next(self) -> (*const T)? {
+        if sizeof T == 0 {
+            return self.next_back()
+        }
+
         unsafe {
             if self.lo == self.hi {
                 return null
@@ -330,7 +341,7 @@ extend <T> SliceIter<T> impl DoubleEnded {
             }
 
             self.hi = iter_step<T>(self.hi, 1, true)
-            return self.hi as *const T
+            return (if sizeof T == 0 => self.lo else => self.hi) as *const T
         }
     }
 }
@@ -379,6 +390,11 @@ pub class <T> SliceIterMut {
     /// Keeps the last `n` of the elements left, or all of them when there
     /// are fewer.
     pub inline fn keep_last(self, n: usize) {
+        if sizeof T == 0 {
+            self.keep_first(n)
+            return
+        }
+
         unsafe {
             if self.left_() > n {
                 self.lo = iter_step<T>(self.hi as unsafe *const T, n, true) as unsafe *T
@@ -414,6 +430,10 @@ pub class <T> SliceIterMut {
 extend <T> SliceIterMut<T> impl DoubleEnded {
     type Item = *T
     inline fn next(self) -> (*T)? {
+        if sizeof T == 0 {
+            return self.next_back()
+        }
+
         unsafe {
             if self.lo == self.hi {
                 return null
@@ -432,7 +452,7 @@ extend <T> SliceIterMut<T> impl DoubleEnded {
             }
 
             self.hi = iter_step<T>(self.hi as unsafe *const T, 1, true) as unsafe *T
-            return self.hi as *T
+            return (if sizeof T == 0 => self.lo else => self.hi) as *T
         }
     }
 }
@@ -441,6 +461,52 @@ extend <T> SliceIterMut<T> impl ExactSize {
     inline fn remaining(const self) -> usize {
         return self.left_()
     }
+}
+
+/// An element in a container's `fmt_elements_`, as an f-string hole prints it. Text is quoted, as in a
+/// struct's fields: `["a, b"]` and `["a", "b"]` differ. A fixed array prints its address: it converts
+/// to a pointer, and a `[u8; N]` would be read as text to its first NUL.
+///
+/// `S` is the parameter of the `fmt_elements_` that asks, and stands for nothing: a use that names
+/// it is no instance of a container's own, so naming a `[T]` does not build the text of a `T`.
+prot class <T, S> ElementText {
+    static fn of(const x: T) -> string {
+        eval if __builtin_is_convertible<T, unsafe *const void>() && !__builtin_is_pointer<T>() {
+            return f"{unsafe (&x as unsafe *const T as unsafe *T)}"
+        } else eval if __builtin_is_same<T, string>() {
+            return f"{unsafe *(&x as unsafe *const T as unsafe *const string):?}"
+        } else eval if __builtin_is_same<T, char>() {
+            return f"{unsafe *(&x as unsafe *const T as unsafe *const char):?}"
+        } else {
+            return f"{x}"
+        }
+    }
+}
+
+/// A `T?`: its value, or `null`.
+prot class <T, S> ElementText<T?, S> {
+    static fn of(const x: T?) -> string {
+        if x == null {
+            return "null"
+        }
+
+        return ElementText<T, S>::of(unwrap!(x))
+    }
+}
+
+/// `[a, b]`: the text of the `n` elements at `p`, `[]` for none.
+prot fn <T, S> slice_text(p: unsafe *const T, n: usize) -> string {
+    var out = "["
+    for var i: usize = 0; i < n; ++i {
+        if i != 0 {
+            out.push_string(", ")
+        }
+
+        out.push_string(ElementText<T, S>::of(unsafe p[i]))
+    }
+
+    out.push(']')
+    return out
 }
 
 /// A view: copied freely, owns nothing. Two words. Reads through op [],
@@ -595,6 +661,30 @@ pub class <T> Slice {
         sort_rotate<T>(self.base(), self.len, n)
     }
 
+    /// Sorts by a comparator: `cmp(a, b)` returns `Ordering::Less` when `a` goes
+    /// before `b`. The sort is stable. `<=>` gives the `Ordering` of two values;
+    /// swapping its operands sorts the other way round.
+    ///
+    /// \example
+    /// ```kairo
+    /// import std::io::println
+    ///
+    /// struct Player { var name: string; var score: i32 }
+    ///
+    /// fn main() {
+    ///     var players: [Player] = [
+    ///         Player { name: "mia", score: 3 },
+    ///         Player { name: "bo", score: 9 },
+    ///     ]
+    ///
+    ///     // Highest score first: b is compared with a.
+    ///     players.sort_by(fn (a: *const Player, b: *const Player) -> Ordering {
+    ///         return b->score <=> a->score
+    ///     })
+    ///
+    ///     println(players[0].name)   // bo
+    /// }
+    /// ```
     pub fn sort_by(self, cmp: fn(*const T, *const T) -> Ordering) {
         sort_stable_alloc<T, SortFnLess<T>>(
             self.base(),
@@ -603,6 +693,19 @@ pub class <T> Slice {
         )
     }
 
+    /// Sorts by a key, the smallest key first. The sort is stable, so elements
+    /// with equal keys keep their order. `key` runs twice per comparison.
+    ///
+    /// \example
+    /// ```kairo
+    /// import std::io::println
+    ///
+    /// fn main() {
+    ///     var words: [string] = ["three", "to", "one"]
+    ///     words.sort_by_key(fn (w: *const string) -> usize { return w->size() })
+    ///     println(words[0])   // to
+    /// }
+    /// ```
     pub fn <K impl Ord> sort_by_key(self, key: fn(*const T) -> K) {
         sort_stable_alloc<T, SortKeyLess<T, K>>(
             self.base(),
@@ -646,10 +749,14 @@ pub class <T> Slice {
         }
     }
 
-    pub fn sort(self) requires T impl Ord { // stable; allocates a scratch buffer
+    /// Sorts in ascending order. Stable: equal elements keep their order. It may
+    /// allocate a scratch buffer.
+    pub fn sort(self) requires T impl Ord {
         sort_stable<T>(self.base(), self.len)
     }
 
+    /// Sorts in ascending order without allocating. Equal elements may change
+    /// places.
     pub fn sort_unstable(self) requires T impl Ord {
         sort_unstable<T>(self.base(), self.len)
     }
@@ -676,6 +783,13 @@ pub class <T> Slice {
     /// `s as [T]`: the owning copy `to_vec()` makes.
     pub inline fn op as (const self) -> [T]   requires T impl Copyable {
         return self.to_vec()
+    }
+
+    /// What an f-string hole prints for one with no `repr` and no `op as` string: the elements
+    /// as `[a, b]`, each as `ElementText` writes it. The compiler calls it by name. `S`:
+    /// see `ElementText`.
+    prot fn <S> fmt_elements_(const self) -> string {
+        return slice_text<T, S>(self.cbase(), self.len)
     }
 }
 
@@ -790,6 +904,13 @@ pub class <T> Slice<const T> {
     /// `s as [T]`: the owning copy `to_vec()` makes.
     pub inline fn op as (const self) -> [T]   requires T impl Copyable {
         return self.to_vec()
+    }
+
+    /// What an f-string hole prints for one with no `repr` and no `op as` string: the elements
+    /// as `[a, b]`, each as `ElementText` writes it. The compiler calls it by name. `S`:
+    /// see `ElementText`.
+    prot fn <S> fmt_elements_(const self) -> string {
+        return slice_text<T, S>(self.cbase(), self.len)
     }
 }
 
@@ -2566,4 +2687,12 @@ priv fn <T> sort_partition_point(base: unsafe *const T,
     }
 
     return lo
+}
+
+/// `v as string`: `[a, b]`, each element as an f-string prints it. Not for bytes, whose text is
+/// what they spell.
+extend <T> Slice<T> impl ToString requires !__builtin_is_same<T, u8>() && !__builtin_is_same<T, const u8>() {
+    pub fn op as (const self) -> string {
+        return self.fmt_elements_<void>()
+    }
 }

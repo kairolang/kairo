@@ -1565,10 +1565,17 @@ def build_musl(c: Ctx) -> None:
     copy_tree(src, out, lambda r: r.split("/")[0].startswith(".git") or r in docs)
     if not (out / "configure").is_file() or not (out / "arch" / "riscv32").is_dir():
         die("Lib/libc/musl is not a musl tree")
+    # A signal handler returns to the first byte of restore.s's trampoline, and an unwinder looks
+    # up the byte before a return address: without the nop that byte is in the function linked in
+    # front. x86_64's file begins with one.
+    for arch in ("i386", "arm", "aarch64", "riscv32", "riscv64", "loongarch64", "s390x"):
+        p = out / "src" / "signal" / arch / "restore.s"
+        p.write_text("\tnop\n" + p.read_text())
     rev = subprocess.run(["git", "-C", str(src), "rev-parse", "--short=12", "HEAD"], capture_output=True,
                          text=True).stdout.strip() or "?"
     c.prov["musl"] = [f"Lib/libc/musl VERSION {(src / 'VERSION').read_text().strip()} (git {rev}), "
-                      "minus .git*, README, INSTALL, WHATSNEW"]
+                      "minus .git*, README, INSTALL, WHATSNEW; a nop first in "
+                      "src/signal/{i386,arm,aarch64,riscv32,riscv64,loongarch64,s390x}/restore.s"]
 
 
 def musl_headers(c: Ctx, musl_arch: str) -> Path:

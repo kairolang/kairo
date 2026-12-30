@@ -18,9 +18,11 @@ ffi "c++" import "clang/AST/Decl.h"
 ffi "c++" import "clang/AST/DeclCXX.h"
 ffi "c++" import "clang/AST/DeclTemplate.h"
 ffi "c++" import "clang/Basic/Diagnostic.h"
+ffi "c++" import "clang/Basic/DiagnosticSema.h" // warn_return_value_udt
 ffi "c++" import "Native/Types.hh"
 
 import Support::Ascii::find
+import std::c_char
 
 /// Why a record can be copied only from a non-const lvalue: `rec` is the
 /// record a diagnostic named, `ctor` the user-declared copy constructor
@@ -599,4 +601,51 @@ pub fn clang_diag_names_namespace(const info: clang::Diagnostic) -> bool {
     }
 
     return false
+}
+
+/// True for -Wreturn-type-c-linkage about a record C receives as written: its
+/// only C++ features are member initializers and member functions, which the
+/// Itanium ABI passes over, or it is a carrier, an instance of the template
+/// `floats` or `bytes`, which C++ passes as C passes the struct
+/// (Speller::c_carrier). Any other template instance is a type C cannot name.
+pub fn clang_diag_returns_c_record(const info:   clang::Diagnostic,
+                                   const floats: string,
+                                   const bytes:  string) -> bool {
+    // a carrier is named before anything completes it
+    var whole = info.getID() == (clang::diag::warn_return_value_udt as u32)
+    if !whole && info.getID() != (clang::diag::warn_return_value_udt_incomplete as u32)
+        || info.getNumArgs() < 2
+        || info.getArgKind(1) != clang::DiagnosticsEngine::ak_qualtype {
+        return false
+    }
+
+    var qt = clang::QualType::getFromOpaquePtr(
+        unsafe (info.getRawArg(1) as unsafe *void),
+    )
+
+    var unsafe *rd = qt->getAsCXXRecordDecl()
+    if rd == &null {
+        return false
+    }
+
+    if llvm::isa<clang::ClassTemplateSpecializationDecl>(rd) {
+        var nm = rd->getName()
+        return nm == llvm::StringRef(
+            unsafe (floats.data() as unsafe *const c_char),
+            floats.size(),
+        )
+            || nm == llvm::StringRef(
+                unsafe (bytes.data() as unsafe *const c_char),
+                bytes.size(),
+            )
+    }
+
+    return whole
+        && rd->hasDefinition()
+        && !rd->isEmpty()
+        && rd->isStandardLayout()
+        && rd->isTriviallyCopyable()
+        && rd->getNumBases() == 0
+        && !rd->hasPrivateFields()
+        && !rd->hasUserDeclaredConstructor()
 }

@@ -182,7 +182,7 @@ pub class SourceRange {
     ///
     /// ### Returns
     /// formatted string like `SourceRange(start: <start>, end: <end>)`.
-    fn op as (const self) -> string {
+    pub fn op as (const self) -> string {
         return f"[{(self.start) as string}, {(self.end) as string})"
     }
 

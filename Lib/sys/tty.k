@@ -89,6 +89,7 @@ pub fn enable_vt(h: RawHandle) panic(FsError!)
 //@ uefi, legacy: => handle::write(h, text)
 //@ windows: hand
 //@ wasi:    if standin_pipe::is_pipe(h.value) => handle::write(h, text)
+//@ posix: on EBADF => check cold::deny_search(h.value as i32)
 pub fn write_text(h: RawHandle, text: [const u8;]) panic(FsError!) -> usize
 
 /// The settings of a terminal as `enter_raw` found them, for `restore`.
@@ -114,6 +115,7 @@ pub fn enter_raw(h: RawHandle) panic(FsError!) -> Mode
 //@ windows: SetConsoleMode(h, m._saved)
 //@ uefi, legacy: hand
 //@ wasi:    unavailable "WASI has no terminal modes"
+//@ posix: on EBADF => check cold::deny_search(h.value as i32)
 pub fn restore(h: RawHandle, m: Mode) panic(FsError!)
 
 // --- by hand ----------------------------------------------------------------
@@ -143,6 +145,7 @@ eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || d
     priv fn enter_raw_posix(h: RawHandle) panic(FsError!) -> Mode {
         var saved: posix_types::Termios
         if unsafe posix_libc::tcgetattr(h.value as i32, unsafe &saved) == -1 {
+            cold::deny_search_if(cold::libc_code(), h.value as i32)
             cold::fs_errno_trap()
         }
 

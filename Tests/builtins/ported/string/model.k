@@ -181,7 +181,7 @@ fn run(kind: usize, seed: u64, steps: i32) {
                 piece.push(rng.scalar())
             }
 
-            s.push_str(piece)
+            s.push_string(piece)
             var pb = piece.bytes()
             for var j: usize = 0; j < pb.size(); j += 1 {
                 m.push(pb[j])
@@ -247,7 +247,7 @@ fn run(kind: usize, seed: u64, steps: i32) {
         } else if which == 8 {
             // A copy is independent of the original.
             var c = s.copy()
-            c.push_str("copy")
+            c.push_string("copy")
             ck(c.size() == s.size() + 4, 5, "copy grows by itself")
         } else {
             var to = s.view().copy()

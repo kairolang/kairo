@@ -55,7 +55,7 @@ fn tokens(n: usize) panic {
 
 fn words(n: usize) panic -> string {
     var a: [string; n] = ["x", "y"]
-    a[0].push_str(a[1])
+    a[0].push_string(a[1])
     return a[0].copy()
 }
 

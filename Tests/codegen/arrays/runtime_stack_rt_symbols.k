@@ -1,8 +1,9 @@
 // A program object that uses a runtime array defines none of the stack
 // limit's entities: it declares the slot and the fit check's cold path, which
-// rt/stack_limit.c defines once per link, and defines the overflow check the
-// cold path calls, under its C name. The same hosted, on a machine with no
-// OS, under --freestanding, on UEFI and under the bare flags.
+// rt/stack_limit.c defines once per link, and the index failure, which
+// rt/check_fail.c defines. The overflow check is the cold path's own call
+// (rt_checks/stack_limit_array_bytes.k). The same hosted, on a machine with
+// no OS, under --freestanding, on UEFI and under the bare flags.
 
 @no_inline
 fn sink(p: *u8) { }
@@ -17,7 +18,7 @@ fn main() -> i32 {
     return work(4)
 }
 
-// OBJ-DAG: {{[WT]}} {{_?}}__kairo_rta_bytes
+// OBJ-DAG: U {{_?}}kairo_rt_index_fail
 // OBJ-DAG: U {{_?}}__kairo_stack_low
 // OBJ-DAG: U {{_?}}__kairo_stack_slow
 

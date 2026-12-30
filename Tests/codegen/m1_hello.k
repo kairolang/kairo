@@ -53,13 +53,19 @@ fn main() -> i32 {
 // attribute tokens (204-217: `[[`, `gnu::used`, `gnu::section(...)`, `]]`)
 // are synthesized, so they are unanchored like the preamble (divergent, fid
 // printed as the invalid sentinel, wildcarded). They borrow no file
-// bytes, so the divergent count is 178. The declaration proper (218 on)
+// bytes, so the divergent count is 204. The declaration proper (218 on)
 // still borrows: `static` takes the free byte 2 and the rest continue from
 // 47, past the bytes the declarations of `main` claim, because the attribute
 // claims none.
+//
+// Tokens 242-285 are the blob after it, `__kairo_abi_number[]`, in the same
+// form: its attribute borrows nothing, and its declaration (260 on) continues
+// from 63. The number itself (281) is the compiler's KAIRO_ABI_NUMBER, so it
+// is wildcarded, and the byte after it says that the object is a .k's (1) and
+// has the blob before (4).
 
 // CHECK: CODEGEN TOKEN STREAM: {{.*}}m1_hello.k
-// CHECK-NEXT: -- 243 token(s), 178 divergent --
+// CHECK-NEXT: -- 287 token(s), 204 divergent --
 // CHECK-NEXT: 0  template  DIVERGENT  [{{[0-9]+}}:     ?, 1)  "template"
 // CHECK-NEXT: 1  less  DIVERGENT  [{{[0-9]+}}:     ?, 1)  "<"
 // CHECK-NEXT: 2  class  DIVERGENT  [{{[0-9]+}}:     ?, 1)  "class"
@@ -302,6 +308,50 @@ fn main() -> i32 {
 // CHECK-NEXT: 239  numeric_constant  DIVERGENT  [{{[0-9]+}}:     ?, 1)  "1"
 // CHECK-NEXT: 240  r_brace  borrowed   [0:61, 1)  "}"
 // CHECK-NEXT: 241  semi  borrowed   [0:62, 1)  ";"
+// CHECK-NEXT: 242  l_square  DIVERGENT  [{{[0-9]+}}:     ?, 1)  "["
+// CHECK-NEXT: 243  l_square  DIVERGENT  [{{[0-9]+}}:     ?, 1)  "["
+// CHECK-NEXT: 244  identifier  DIVERGENT  [{{[0-9]+}}:     ?, 1)  "gnu"
+// CHECK-NEXT: 245  coloncolon  DIVERGENT  [{{[0-9]+}}:     ?, 1)  "::"
+// CHECK-NEXT: 246  identifier  DIVERGENT  [{{[0-9]+}}:     ?, 1)  "used"
+// CHECK-NEXT: 247  comma  DIVERGENT  [{{[0-9]+}}:     ?, 1)  ","
+// CHECK-NEXT: 248  identifier  DIVERGENT  [{{[0-9]+}}:     ?, 1)  "gnu"
+// CHECK-NEXT: 249  coloncolon  DIVERGENT  [{{[0-9]+}}:     ?, 1)  "::"
+// CHECK-NEXT: 250  identifier  DIVERGENT  [{{[0-9]+}}:     ?, 1)  "retain"
+// CHECK-NEXT: 251  comma  DIVERGENT  [{{[0-9]+}}:     ?, 1)  ","
+// CHECK-NEXT: 252  identifier  DIVERGENT  [{{[0-9]+}}:     ?, 1)  "gnu"
+// CHECK-NEXT: 253  coloncolon  DIVERGENT  [{{[0-9]+}}:     ?, 1)  "::"
+// CHECK-NEXT: 254  identifier  DIVERGENT  [{{[0-9]+}}:     ?, 1)  "section"
+// CHECK-NEXT: 255  l_paren  DIVERGENT  [{{[0-9]+}}:     ?, 1)  "("
+// CHECK-NEXT: 256  string_literal  DIVERGENT  [{{[0-9]+}}:     ?, 1)  ""__kairo_abi""
+// CHECK-NEXT: 257  r_paren  DIVERGENT  [{{[0-9]+}}:     ?, 1)  ")"
+// CHECK-NEXT: 258  r_square  DIVERGENT  [{{[0-9]+}}:     ?, 1)  "]"
+// CHECK-NEXT: 259  r_square  DIVERGENT  [{{[0-9]+}}:     ?, 1)  "]"
+// CHECK-NEXT: 260  static  borrowed   [0:63, 1)  "static"
+// CHECK-NEXT: 261  const  borrowed   [0:64, 1)  "const"
+// CHECK-NEXT: 262  unsigned  borrowed   [0:65, 1)  "unsigned"
+// CHECK-NEXT: 263  char  borrowed   [0:66, 1)  "char"
+// CHECK-NEXT: 264  identifier  borrowed   [0:67, 1)  "__kairo_abi_number"
+// CHECK-NEXT: 265  l_square  borrowed   [0:68, 1)  "["
+// CHECK-NEXT: 266  r_square  borrowed   [0:69, 1)  "]"
+// CHECK-NEXT: 267  equal  borrowed   [0:70, 1)  "="
+// CHECK-NEXT: 268  l_brace  borrowed   [0:71, 1)  "{"
+// CHECK-NEXT: 269  numeric_constant  DIVERGENT  [{{[0-9]+}}:     ?, 1)  "0x7f"
+// CHECK-NEXT: 270  comma  borrowed   [0:72, 1)  ","
+// CHECK-NEXT: 271  numeric_constant  DIVERGENT  [{{[0-9]+}}:     ?, 1)  "0x4b"
+// CHECK-NEXT: 272  comma  borrowed   [0:73, 1)  ","
+// CHECK-NEXT: 273  numeric_constant  DIVERGENT  [{{[0-9]+}}:     ?, 1)  "0x41"
+// CHECK-NEXT: 274  comma  borrowed   [0:74, 1)  ","
+// CHECK-NEXT: 275  numeric_constant  DIVERGENT  [{{[0-9]+}}:     ?, 1)  "0x42"
+// CHECK-NEXT: 276  comma  borrowed   [0:75, 1)  ","
+// CHECK-NEXT: 277  numeric_constant  DIVERGENT  [{{[0-9]+}}:     ?, 1)  "0x49"
+// CHECK-NEXT: 278  comma  borrowed   [0:76, 1)  ","
+// CHECK-NEXT: 279  numeric_constant  DIVERGENT  [{{[0-9]+}}:     ?, 1)  "3"
+// CHECK-NEXT: 280  comma  borrowed   [0:77, 1)  ","
+// CHECK-NEXT: 281  numeric_constant  DIVERGENT  [{{[0-9]+}}:     ?, 1)  "{{[0-9]+}}"
+// CHECK-NEXT: 282  comma  borrowed   [0:78, 1)  ","
+// CHECK-NEXT: 283  numeric_constant  DIVERGENT  [{{[0-9]+}}:     ?, 1)  "5"
+// CHECK-NEXT: 284  r_brace  borrowed   [0:79, 1)  "}"
+// CHECK-NEXT: 285  semi  borrowed   [0:80, 1)  ";"
 
 // eof anchors at ksize-1, so its offset tracks the length of THIS FILE --
 // including these comments. Wildcarded on purpose: an exact value would make
@@ -309,4 +359,4 @@ fn main() -> i32 {
 // every edit below would break it. Length 0 is the part that matters (it can
 // never be confused with a real token) along with it resolving inside the
 // file at all, which _loc already ICEs on.
-// CHECK-NEXT: 242  eof  borrowed   [0:{{[0-9]+}}, 0)  ""
+// CHECK-NEXT: 286  eof  borrowed   [0:{{[0-9]+}}, 0)  ""

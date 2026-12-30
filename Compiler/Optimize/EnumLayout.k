@@ -208,6 +208,7 @@ import AST::Node::CanonicalNodes::{
     BuiltinType,
     LaneVectorType,
     RecordType,
+    canon_has_atomic,
     canon_quals,
     canon_unqual,
 }
@@ -249,6 +250,7 @@ import AST::Node::Types::{
     NullableType,
     PointerType,
 }
+import AST::ParamMode::ParamMode
 import AST::VisibilityFacts::{
     default_visibility_of,
     tu_module_dir,
@@ -947,6 +949,20 @@ pub class EnumLayoutQuery {
     pub fn size_of(self, t: *Type?, size: *u64, align: *u64) -> bool {
         if t == &null || t->canonical == &null {
             return false
+        }
+
+        // An atomic is aligned to its size, where the ABI may align a plain
+        // T to less (i64 on 32-bit x86): one operation never spans two lines.
+        if canon_has_atomic(t->canonical) {
+            if !self.size_of(canon_unqual(t->canonical), size, align) {
+                return false
+            }
+
+            if *size > *align {
+                *align = *size
+            }
+
+            return true
         }
 
         var *c? = canon_unqual(t->canonical)
@@ -2421,6 +2437,25 @@ pub class EnumLayoutQuery {
             return false
         }
 
+        // size_of's rule for an atomic, over the T this one answers.
+        if canon_has_atomic(t->canonical) {
+            if !self._stable_size(
+                canon_unqual(t->canonical),
+                size,
+                align,
+                quiet,
+                stack,
+            ) {
+                return false
+            }
+
+            if *size > *align {
+                *align = *size
+            }
+
+            return true
+        }
+
         var *c? = canon_unqual(t->canonical)
         if c == &null {
             return false
@@ -3666,12 +3701,12 @@ pub class EnumLayoutQuery {
             return true
         }
 
-        // Not for a set first formed in a builtin library file
-        // (`Panic<F256, ParseError>`, F256::try_from_str): whoever reads the
-        // remark cannot change those types. A builtin generic met at a
-        // program's own type forms its set at the program's call, and is
-        // reported there.
-        if !is_null_addr(self.sc->g) && self.sc->g->is_builtin_fid(e->formed_fid) {
+        // Not for a set first formed in an imported library
+        // (`Panic<F256, ParseError>`, F256::try_from_string): whoever reads it
+        // cannot change that code. A builtin generic met at a program's own
+        // type forms its set at the program's call, and a program's function
+        // that returns a library's set takes the place (note_formed).
+        if self.sc->in_imported_library() {
             return true
         }
 
@@ -4573,6 +4608,12 @@ pub class EnumLayoutLowering derives ASTWriter<EnumLayoutLowering> {
     }
 
     priv fn _plan_built(self, t: *Type?) {
+        // any declaration of the record may serve an instance
+        var ds = Speller::serving(t, self.sc->instances)
+        for var i: usize = 0; i < ds.size(); ++i {
+            EnumLayoutQuery(self.sc).field_plan(ds[i])
+        }
+
         if t == &null || t->is_dependent() || t->is_instantiation_dependent() {
             return
         }
@@ -5908,6 +5949,39 @@ pub class EnumLayoutLowering derives ASTWriter<EnumLayoutLowering> {
                 VisibilityKind::Public,
             ),
         )
+
+        var *assign = self._role(
+            en,
+            self.synth.ident(at, LowerTargets::nullable_assign_temp()),
+            Declarations::AdtRole::ValueAssign,
+            Declarations::AdtForm::Body,
+            0,
+            VisibilityKind::Public,
+        )
+
+        // Called by Kairo code (NullableTypeLowering), so it declares the
+        // parameter a call is matched against: the payload, moved in.
+        var av = self.list_builder<*Declarations::ParamDecl>()
+        for var i: usize = 0; i < en->variants.size(); ++i {
+            var *v = en->variants[i]
+            if is_null_addr(v) || v->payload.size() != 1 {
+                continue
+            }
+
+            var *ap = Declarations::ParamDecl::create(
+                self.ctx,
+                at,
+                self.synth.ident(at, "v"),
+                v->payload[0]->type_,
+                0,
+            )
+
+            ap->mode = ParamMode::Move
+            av.push(ap)
+        }
+
+        av.freeze_into(&assign->params)
+        self._member(ldc, methods, assign)
 
         var is_null = self.synth.ident(at, LowerTargets::nullable_is_null())
         var value   = self.synth.ident(at, LowerTargets::nullable_value())

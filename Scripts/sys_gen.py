@@ -32,9 +32,12 @@ Inputs, all under --sys (default Lib/sys) and --os (default Lib/os):
 Function directives sit between a function's doc comment and its signature, which has no body:
 
     //@ <backends>: [cost] call(args) [=> expr] | ... [; on CODES => result]...     a `//@+` line continues one
-    //@ [<backends>:] on CODES | would_block | any => expr | crash | raise
+    //@ [<backends>:] on CODES | would_block | any => expr | check call | crash | raise
     //@ <backends>: if <condition> => <expr> | nop | raise <code>
     //@ once | notrap | pair <name> [oom] | cpu <arch>: <level> [[cost]] [name] | ... | below <n>: <name>
+
+An `on` line gives its expression as the result, in place of the trap and the raise; `check call` (with CODES) makes
+the call and goes on to them where it returns, so a function that returns nothing can have one.
 
 Backends: linux darwin freebsd netbsd, posix (those four), windows wasip2 wasi uefi legacy16 legacy freestanding,
 else. The most specific line that names a target wins; a `wasi` line covers wasip2 and a `legacy` line legacy16

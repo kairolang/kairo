@@ -14,7 +14,8 @@
 ///                                            (TypeCastExpr::nullable_wrap)
 ///       1c. `T? as U?`, no conversion of     judged as `T as U?`; null kept
 ///           the nullable's own               (TypeCastExpr::null_lift)
-///       2. target is `unsafe *X`             reinterpret; U: needs unsafe ctx
+///       2. target is `unsafe *X`             reinterpret; needs unsafe ctx
+///                                            unless the conversion is implicit
 ///          source neither pointer nor int    goes on to 5; SC026E if 5 refuses
 ///       3. target is `*X`, source `*S`,
 ///          S/X derives-related               upcast: static, lint redundant
@@ -22,7 +23,9 @@
 ///                                            miss (SC001W), S polymorphic
 ///       3b. target is `*X`, X a generic      the CRTP downcast: static, no
 ///           parameter whose `derives`        vtable, no `unsafe`; a `: type`
-///           bound reaches S                  X is C++'s to check (D1)
+///           bound reaches S, and S names X   X is C++'s to check (D1)
+///           (`Mixin<X>`). S without X         SC091E: a T is an S, but an S
+///           (`T derives B` from `*B`)         need not be a T
 ///       4. target is `*X?`, same relation    checked downcast, null on miss
 ///       5. static ladder: lattice I/W (lint) / E / U / X -> plain enum <->
 ///          exact underlying -> `op as` on the source -> one-param ctor on
@@ -63,6 +66,11 @@
 ///     an error; `*T as unsafe *T` needs unsafe, and so does the way back,
 ///     `unsafe *T as *T` (same pointee, cv kept).
 ///
+///     Raw -> raw needs unsafe exactly when no implicit conversion does it
+///     (another pointee, a dropped `const`, base to derived). Adding `const`,
+///     `unsafe *void` and derived to base need none. A generic body is judged
+///     on what its bounds prove, as the implicit conversion is.
+///
 ///     Safe <-> raw goes through a nullable on the safe side, both ways,
 ///     inside `unsafe`: `unsafe *T as *T?` and `*T? as unsafe *T` (or
 ///     `unsafe *void`), null and `&null` mapping onto each other. Any other
@@ -84,7 +92,9 @@
 
 ffi "c++" import "vector"
 
+import AST::ASTSupport::FrozenList
 import AST::Context::DeclContext::DeclContext
+import AST::Context::InstantiationRegistry::MixinCast
 import AST::Context::SymbolTable::DeclName
 import AST::Context::SymbolTable::OverloadCell
 import AST::DeclFacts::{
@@ -99,10 +109,11 @@ import AST::Node::Base::{
 }
 import AST::Node::CanonicalNodes::{
     BuiltinKind,
-    QUAL_CONST,
+    canon_has_atomic,
     canon_has_const,
     canon_quals,
     canon_unqual,
+    quals_fit,
 }
 import AST::Node::Casting::{
     cast,
@@ -114,7 +125,9 @@ import AST::Node::Casting::{
 import AST::Node::Declarations::{
     EnumDecl,
     FunctionDecl,
+    GenericParamDecl,
     GenericParamKindBound,
+    IntConst,
     ParamDecl,
     TransferKind,
 }
@@ -142,13 +155,13 @@ import AST::Node::Types::{
     FunctionPointerType,
     GenericParamType,
 }
-import AST::RuntimeShape::shaped_record_of
 import Diagnostic::NoteText::{
     declared_here,
     named_declared_here,
 }
 import Diagnostic::Registry::DiagID
 import Location::SourceRange::SourceRange
+import Sema::Check::Conformance::ConformanceChecking
 import Sema::Check::ConstEval::ConstEval
 import Sema::Resolve::NameLookup::NameLookup
 import Sema::Resolve::NameLookup::SemaLookupResult
@@ -156,6 +169,7 @@ import Sema::Type::Conversion::{
     ConvClass,
     ImplicitRank,
 }
+import Sema::Type::GenericBodyUse::mentions
 import Sema::Type::LaneRules::{
     LaneCast,
     LaneOps,
@@ -191,42 +205,6 @@ pub class <T: type> CastTyping {
         return (f8a && wb) || (wa && f8b)
     }
 
-    /// `buf as view S`: the bytes `buf` holds read as a runtime-shaped `S`
-    /// the program did not build. It is checked when formed (every length
-    /// field and the whole object lie inside `buf`), so it is `(*S)?`, null
-    /// when they do not. `buf` is any sequence of bytes (`[const u8;]`).
-    priv fn _view_cast(self, n: *TypeCastExpr, target: *Type) -> *Type? {
-        var *tu = &self.dyn()->tu
-        var *bytes = tu->slice_of(
-            self.dyn()->sc->types->qualified(
-                tu->builtin(BuiltinKind::U8),
-                QUAL_CONST,
-            ),
-        )
-
-        self.dyn()->type_of(n->operand, bytes)
-        if self.dyn()->propagate(n, n->operand)
-            || !self.dyn()->check_convertible(n->operand, bytes) {
-            self.dyn()->poison_only(n)
-            return &null
-        }
-
-        if shaped_record_of(target) == &null {
-            var ts = tu->str(target)
-            self.dyn()->fail(
-                n,
-                DiagID::SC457E,
-                f"'as view' reads bytes as a runtime-shaped struct or class; '{ts}' has no field sized by another",
-            )
-
-            return &null
-        }
-
-        return self.dyn()->sc->types->nullable(
-            self.dyn()->sc->types->pointer(target),
-        )
-    }
-
     fn type_cast(self, n: *TypeCastExpr, expected: *Type?) -> *Type? {
         if is_null_addr(n->target) || n->target->is_poisoned() {
             self.dyn()->type_of(n->operand, &null)
@@ -242,10 +220,6 @@ pub class <T: type> CastTyping {
         }
 
         var mode = n->mode
-        if mode == CastMode::View {
-            return self._view_cast(n, unwrap!(target))
-        }
-
         var target_unsafe_ptr = mode == CastMode::Unsafe || self.dyn()->tu.is_unsafe_ptr(target)
 
         // The literal-takes-the-type rule applies through a cast too: `10 as u8`
@@ -288,6 +262,11 @@ pub class <T: type> CastTyping {
         if src_c != &null
             && (isa_and_present<CXXLValueRefType>(src_c) || isa<CXXRValueRefType>(src_c)) {
             src = self.dyn()->tu.as_value(src_c)
+        }
+
+        // An atomic is loaded, and the plain value is what converts.
+        if canon_has_atomic(src) {
+            src = unwrap!(canon_unqual(src))
         }
 
         // A non-nullable target consumes the operand's value: a nullable
@@ -473,7 +452,10 @@ pub class <T: type> CastTyping {
             && !self.dyn()->tu.is_integer(src)
 
         if target_unsafe_ptr && self.dyn()->tu.pointee(target) != &null && !no_address {
-            if !self.dyn()->in_unsafe() {
+            // A conversion that is implicit reinterprets nothing, so writing
+            // it asks for no more than leaving it out.
+            if !self.dyn()->in_unsafe()
+                && self.dyn()->conv.implicit(src, target) == ImplicitRank::None {
                 self.dyn()->sc->diag->report(
                     DiagID::SC023E,
                     n->range.start,
@@ -486,26 +468,20 @@ pub class <T: type> CastTyping {
                 return &null
             }
 
-            // Between related records the address is a base subobject's,
-            // not the same bits: C++'s static_cast moves it, a reinterpret
-            // does not, and only a first base sits at offset 0. Either
-            // direction: the downcast is the unchecked one the spelling
-            // asks for, but still to the right address.
-            var rsp: *Type? = self.dyn()->tu.pointee(src)
-            var rtp: *Type? = self.dyn()->tu.pointee(target)
-            if rsp != &null && rtp != &null {
-                var rsd = self.dyn()->tu.record_decl(rsp)
-                var rtd = self.dyn()->tu.record_decl(rtp)
-                if rsd != &null && rtd != &null && rsd != rtd {
-                    if Substitution(self.dyn()->sc).derives_from(rsp, rtp)
-                        || Substitution(self.dyn()->sc).derives_from(rtp, rsp) {
-                        n->base_adjust = true
-                    }
-                }
-            }
-
-            n->reinterpret = true
+            self._mark_reinterpret(n, unwrap!(src), target)
             return target
+        }
+
+        // 2b. `(unsafe *X)?` from a raw pointer: the pointer is cast as to
+        // `unsafe *X` and then wrapped (CoalesceLowering), so the node takes
+        // that cast's flags. The rungs below judge the safety. A safe
+        // pointer's may be the checked downcast of rung 4, whose null is a
+        // miss.
+        var held: *Type? = self.dyn()->tu.nullable_inner(target)
+        if held != &null
+            && self.dyn()->tu.is_unsafe_ptr(held)
+            && self.dyn()->tu.is_unsafe_ptr(unwrap!(src)) {
+            self._mark_reinterpret(n, unwrap!(src), unwrap!(held))
         }
 
         // 3 / 4. pointer casts between related records.
@@ -524,6 +500,24 @@ pub class <T: type> CastTyping {
                 // spelling: the checked construction gets a new lowering,
                 // not a new syntax. The pointee was checked by
                 // _safety_cross.
+                // A `T?` target holding a raw pointer makes nothing safe.
+                if self.dyn()->tu.is_unsafe_ptr(
+                    self.dyn()->tu.strip_nullable(target),
+                ) {
+                    if !self.dyn()->in_unsafe()
+                        && self.dyn()->conv.implicit(src, target) == ImplicitRank::None {
+                        self.dyn()->fail(
+                            n,
+                            DiagID::SC023E,
+                            f"cast to '{self.dyn()->tu.str(target)}' requires an unsafe context",
+                        )
+
+                        return &null
+                    }
+
+                    return target
+                }
+
                 if !self.dyn()->in_unsafe() {
                     self.dyn()->sc->diag->report(
                         DiagID::SC023E,
@@ -550,7 +544,7 @@ pub class <T: type> CastTyping {
                 if sd == &null
                     && td != &null
                     && Substitution(self.dyn()->sc).bound_derives_from(sp, tp) {
-                    if (canon_quals(sp) & ~canon_quals(tp)) != 0 {
+                    if !quals_fit(sp, tp) {
                         self._qual_cast_error(n, src, unwrap!(target))
                         return &null
                     }
@@ -571,17 +565,25 @@ pub class <T: type> CastTyping {
 
                 // 3b. the CRTP downcast: `&self as *X` in a base whose X is
                 //     bounded `derives Mixin<X>`. The bound proves every X
-                //     is a Mixin<X>, so the target is known statically and
-                //     the cast is C++'s static_cast (EmitIR's default kind),
-                //     with no vtable and no `unsafe`. A reinterpret there is
-                //     wrong: a mixin that is not the first
-                //     base sits at a nonzero offset.
+                //     is a Mixin<X>, and the object is a Mixin<X> made for
+                //     X, so the target is known statically and the cast is
+                //     C++'s static_cast (EmitIR's default kind), with no
+                //     vtable and no `unsafe`. A reinterpret there is
+                //     wrong: a mixin that is not the first base sits at a
+                //     nonzero offset. A source that does not name X says
+                //     nothing about which class the object is.
                 if !to_nullable && sd != &null && self._bound_downcast(unwrap!(sp), tp) {
-                    if (canon_quals(sp) & ~canon_quals(tp)) != 0 {
+                    if !self._is_duck(tp) && self._param_arg(unwrap!(sp), tp) == usize::MAX {
+                        self._other_class_cast(n, unwrap!(src), unwrap!(target), unwrap!(sp), tp)
+                        return &null
+                    }
+
+                    if !quals_fit(sp, tp) {
                         self._qual_cast_error(n, src, unwrap!(target))
                         return &null
                     }
 
+                    self._note_mixin_cast(n, unwrap!(src), unwrap!(target), unwrap!(sp), tp)
                     return target
                 }
 
@@ -914,8 +916,41 @@ pub class <T: type> CastTyping {
         if tfn != &null
             && isa<FunctionPointerType>(tfn)
             && isa_and_present<FunctionPointerType>(canon_unqual(src))
-            && self.dyn()->conv.implicit(src, target) != ImplicitRank::None {
+            && (self.dyn()->conv.implicit(src, target) != ImplicitRank::None
+                || self.dyn()->take_noexcept(n->operand, src, target)) {
             self._lint_widening(n, src, target, expected)
+            return target
+        }
+
+        // A raw `unsafe fn` that may unwind as an `@unwind(never)` one: the
+        // program's word that no exception leaves it, so only in an unsafe
+        // context.
+        var *ufn? = dyn_cast_if_present<FunctionPointerType>(canon_unqual(src))
+        var *nfn? = dyn_cast_if_present<FunctionPointerType>(tfn)
+
+        if ufn != &null
+            && nfn != &null
+            && nfn->is_noexcept
+            && ufn->is_raw
+            && !ufn->is_noexcept
+            && self.dyn()->conv.implicit(
+                self.dyn()->sc->types->fn_with_raw(ufn, true, true),
+                target,
+            ) != ImplicitRank::None {
+            if !self.dyn()->in_unsafe() {
+                self.dyn()->sc->diag->report(
+                    DiagID::SC023E,
+                    n->range.start,
+                    f"cast to '{self.dyn()->tu.str(target)}' requires an unsafe context",
+                ).first(n->range)->note(
+                    n->range.start,
+                    "wrap the expression in 'unsafe ( ... )'; an exception from a call through the result is undefined behavior",
+                )->emit()
+                n->poison()
+                return &null
+            }
+
+            n->reinterpret = true
             return target
         }
 
@@ -974,6 +1009,9 @@ pub class <T: type> CastTyping {
             }
         }
 
+        // an `op as` whose clause is false for this source is no conversion:
+        // another one, or a constructor of the target, takes the cast
+        var off: [*Decl]
         if cands.size() > 0 {
             var exact: [*Decl]
             for var i: usize = 0; i < cands.size(); ++i {
@@ -1029,74 +1067,19 @@ pub class <T: type> CastTyping {
                 }
             }
 
-            if exact.size() > 1 {
-                var ops: [*FunctionDecl]
-                for var i: usize = 0; i < exact.size(); ++i {
-                    ops.push(cast<FunctionDecl>(exact[i]))
-                }
-
-                if self.dyn()->report_ambiguous_conversion(
-                    n->range,
-                    unwrap!(src),
-                    unwrap!(target),
-                    &ops,
-                ) {
-                    self.dyn()->poison_only(n)
-                    return &null
+            var cc              = ConformanceChecking(self.dyn()->sc)
+            var *src_v?         = self.dyn()->tu.strip_nullable(src)
+            var live:   [*Decl]
+            for var i: usize = 0; i < exact.size(); ++i {
+                if cc.value_dropped(cast<FunctionDecl>(exact[i]), src_v) {
+                    off.push(exact[i])
+                } else {
+                    live.push(exact[i])
                 }
             }
 
-            if exact.size() > 0 {
-                var args: [ArgInfo]
-                var r: OvlResult = self.dyn()->ovl.resolve(
-                    &exact,
-                    &args,
-                    true,
-                    n->range,
-                    "op as",
-                    unwrap!(src),
-                )
-
-                if r.outcome == OvlOutcome::Dependent {
-                    self.dyn()->mark_unknown(n)
-                    return &null
-                }
-
-                if r.outcome != OvlOutcome::Selected {
-                    self.dyn()->poison_only(n)
-                    return &null
-                }
-
-                // `s as [E]` in `fn <E>`: the slice's `op as` requires E
-                // impl Copyable, which E's bounds must grant. A dependent
-                // source binds nothing in resolve (defer mode), so the
-                // clause's T := E comes from the source here.
-                r.ded.bind_from_record(self.dyn()->tu.strip_nullable(src))
-                if !self.dyn()->check_forwarded_bounds(n, r.decl, &r) {
-                    self.dyn()->poison_only(n)
-                    return &null
-                }
-
-                n->resolved_op = r.decl
-                n->op_via_free = r.via_free
-                // A generic extension's operator: the instance its call's
-                // template arguments are spelled from.
-                if decl_extension_of(n->resolved_op) != &null {
-                    var src_v: *Type? = self.dyn()->tu.strip_nullable(src)
-                    n->op_instance = self.dyn()->conversion_instance(
-                        unwrap!(r.decl),
-                        unwrap!(src_v),
-                    )
-
-                    if n->op_instance == &null {
-                        n->op_instance = self.dyn()->conversion_instance(
-                            unwrap!(r.decl),
-                            unwrap!(src),
-                        )
-                    }
-                }
-
-                return target
+            if live.size() > 0 {
+                return self._by_op_as(n, unwrap!(src), target, &live)
             }
         }
 
@@ -1176,7 +1159,9 @@ pub class <T: type> CastTyping {
                         }
                     }
 
-                    if ctors.size() > 0 {
+                    if ctors.size() > 0
+                        && (off.size() == 0
+                            || self._ctor_takes(n, unwrap!(src), &ctors, td2)) {
                         var args: [ArgInfo]
                         args.push(self.dyn()->arg_info(n->operand))
                         // A lifted cast passes the value (null_lift).
@@ -1203,11 +1188,26 @@ pub class <T: type> CastTyping {
                         }
 
                         // A generic constructor (string's `<S impl
-                        // ByteRange>`) takes a bounds-checked source only
-                        // when the source's bounds grant the constructor's;
-                        // otherwise nothing converts it, and 5e names the
-                        // bound that would.
-                        if cg != &null && !self.dyn()->check_forwarded_bounds(&null, r.decl, &r) {
+                        // ByteRange>`) takes a source only when its bounds
+                        // hold: a bounds-checked source by its own bounds, a
+                        // concrete one by conforming. Otherwise nothing
+                        // converts it, and 5e says so.
+                        var met: bool = true
+                        if cg != &null {
+                            met = self.dyn()->check_forwarded_bounds(
+                                &null,
+                                r.decl,
+                                &r,
+                            )
+                        } else {
+                            met = ConformanceChecking(self.dyn()->sc).ctor_bounds_met(
+                                r.decl,
+                                self.dyn()->tu.strip_nullable(target),
+                                &r.ded,
+                            )
+                        }
+
+                        if !met {
                             return self._no_conversion(
                                 n,
                                 unwrap!(src),
@@ -1222,6 +1222,7 @@ pub class <T: type> CastTyping {
                         // choice, and OperatorLowering turns the cast into the
                         // construction it is.
                         n->resolved_ctor = r.decl
+                        n->inout_rivals  = r.inout_rivals
                         r.ded.bind_from_record(
                             self.dyn()->tu.strip_nullable(target),
                         )
@@ -1250,8 +1251,124 @@ pub class <T: type> CastTyping {
             return &null
         }
 
+        // nothing else takes it: the error is the `op as`'s, with the part
+        // of its clause that is false
+        if off.size() > 0 {
+            return self._by_op_as(n, unwrap!(src), target, &off)
+        }
+
         return self._no_conversion(n, unwrap!(src), target, cg, cbound.size() > 0)
     }
+
+    /// The cast `n` through the one of `exact`, `op as` members of the
+    /// source yielding the target, that overload resolution picks.
+    priv fn _by_op_as(self,
+                      n:      *TypeCastExpr,
+                      src:    *Type,
+                      target: *Type?,
+                      exact:  *[*Decl]) -> *Type? {
+        if exact->size() > 1 {
+            var ops: [*FunctionDecl]
+            for var i: usize = 0; i < exact->size(); ++i {
+                ops.push(cast<FunctionDecl>((*exact)[i]))
+            }
+
+            if self.dyn()->report_ambiguous_conversion(
+                n->range,
+                src,
+                unwrap!(target),
+                &ops,
+            ) {
+                self.dyn()->poison_only(n)
+                return &null
+            }
+        }
+
+        var args: [ArgInfo]
+        var r: OvlResult = self.dyn()->ovl.resolve(
+            exact,
+            &args,
+            true,
+            n->range,
+            "op as",
+            src,
+        )
+
+        if r.outcome == OvlOutcome::Dependent {
+            self.dyn()->mark_unknown(n)
+            return &null
+        }
+
+        if r.outcome != OvlOutcome::Selected {
+            self.dyn()->poison_only(n)
+            return &null
+        }
+
+        // `s as [E]` in `fn <E>`: the slice's `op as` requires E
+        // impl Copyable, which E's bounds must grant. A dependent
+        // source binds nothing in resolve (defer mode), so the
+        // clause's T := E comes from the source here.
+        r.ded.bind_from_record(self.dyn()->tu.strip_nullable(src))
+        if !self.dyn()->check_forwarded_bounds(n, r.decl, &r) {
+            self.dyn()->poison_only(n)
+            return &null
+        }
+
+        n->resolved_op = r.decl
+        n->op_via_free = r.via_free
+        // A generic extension's operator: the instance its call's
+        // template arguments are spelled from.
+        if decl_extension_of(n->resolved_op) != &null {
+            var src_v: *Type? = self.dyn()->tu.strip_nullable(src)
+            n->op_instance = self.dyn()->conversion_instance(
+                unwrap!(r.decl),
+                unwrap!(src_v),
+            )
+
+            if n->op_instance == &null {
+                n->op_instance = self.dyn()->conversion_instance(
+                    unwrap!(r.decl),
+                    src,
+                )
+            }
+        }
+
+        return target
+    }
+
+    /// Whether a constructor of `ctors` takes the operand, asked without a word.
+    priv fn _ctor_takes(self, n: *TypeCastExpr, src: *Type, ctors: *[*Decl], td: *Decl?) -> bool {
+        var args: [ArgInfo]
+        args.push(self.dyn()->arg_info(n->operand))
+        if n->null_lift {
+            args[0].ty = src
+        }
+
+        self.dyn()->sc->diag->push_suppress()
+        self.dyn()->ovl.trial = true
+        var r: OvlResult = self.dyn()->ovl.resolve(
+            ctors,
+            &args,
+            true,
+            n->range,
+            self.dyn()->tu.decl_name(td),
+        )
+
+        self.dyn()->ovl.trial = false
+        self.dyn()->sc->diag->pop_suppress()
+        if r.outcome != OvlOutcome::Selected {
+            return r.outcome == OvlOutcome::Dependent
+        }
+
+        // the one viable candidate stays selected with its clause false
+        // (string's `<S impl ByteRange>`): that one does not take it
+        var cc = ConformanceChecking(self.dyn()->sc)
+        return !cc.clause_false(
+            dyn_cast_if_present<FunctionDecl>(r.decl),
+            &r.ded,
+        ).known
+    }
+
 
     /// The source type a diagnostic names: the operand's `T?` as written
     /// for a lifted cast (TypeCastExpr::null_lift), whose rungs judge `T`.
@@ -1266,6 +1383,30 @@ pub class <T: type> CastTyping {
         }
 
         return self.dyn()->tu.str_apart(src, against)
+    }
+
+    /// The flags of a reinterpret of `src` as the raw pointer `target`.
+    ///
+    /// Between related records the address is a base subobject's, not the
+    /// same bits: C++'s static_cast moves it, a reinterpret does not, and
+    /// only a first base sits at offset 0. Either direction: the downcast is
+    /// the unchecked one the spelling asks for, but still to the right
+    /// address.
+    priv fn _mark_reinterpret(self, n: *TypeCastExpr, src: *Type, target: *Type) {
+        var rsp: *Type? = self.dyn()->tu.pointee(src)
+        var rtp: *Type? = self.dyn()->tu.pointee(target)
+        if rsp != &null && rtp != &null {
+            var rsd = self.dyn()->tu.record_decl(rsp)
+            var rtd = self.dyn()->tu.record_decl(rtp)
+            if rsd != &null && rtd != &null && rsd != rtd {
+                if Substitution(self.dyn()->sc).derives_from(rsp, rtp)
+                    || Substitution(self.dyn()->sc).derives_from(rtp, rsp) {
+                    n->base_adjust = true
+                }
+            }
+        }
+
+        n->reinterpret = true
     }
 
     /// `src as target` is `T as T?`, `T` itself not nullable: the one
@@ -1625,6 +1766,17 @@ pub class <T: type> CastTyping {
         return ted
     }
 
+    /// A variant of `en` has the value `c`.
+    priv fn _has_variant_of(self, en: *EnumDecl, const c: IntConst) -> bool {
+        for var i: usize = 0; i < en->variants.size(); ++i {
+            if en->variants[i]->value.neg == c.neg && en->variants[i]->value.mag == c.mag {
+                return true
+            }
+        }
+
+        return false
+    }
+
     /// `v as E` into closed plain enum `en`: a constant `n`'s operand
     /// must be one of E's values (SC001E otherwise); anything else is
     /// checked at run time (TypeCastExpr::enum_check). A variant whose own
@@ -1648,11 +1800,17 @@ pub class <T: type> CastTyping {
             return
         }
 
-        for var i: usize = 0; i < en->variants.size(); ++i {
-            var *v = en->variants[i]
-            if v->value.neg == c.neg && v->value.mag == c.mag {
-                return
+        if self._has_variant_of(unwrap!(en), c) {
+            // checked where the run time may read another value, or is known to
+            // compute no variant: an 'eval' takes no check, and an operand may
+            // have no type yet
+            var r = ce.value_of(n->operand)
+            if ce.reads_volatile
+                || r.ok && (r.overflow || !self._has_variant_of(unwrap!(en), r)) {
+                n->enum_check = en
             }
+
+            return
         }
 
         var *d  = unsafe (en as *Decl)
@@ -1708,9 +1866,33 @@ pub class <T: type> CastTyping {
         return self.dyn()->enum_backing(e)
     }
 
-    /// Two pointers of one safety whose chains meet on one canonical once
-    /// every level's cv is stripped: the only thing a cast between them can
-    /// change is qualifiers.
+    /// The declaration of the bare generic parameter pointee `tp` names;
+    /// null for a pack or any other type.
+    priv fn _param_decl(self, tp: *Type) -> *GenericParamDecl? {
+        var *g? = dyn_cast_if_present<GenericParamType>(canon_unqual(tp))
+        if g == &null || g->is_pack || g->owner == &null {
+            return &null
+        }
+
+        var gps = decl_generic_params(g->owner)
+        if (g->param_index as usize) >= gps.size() {
+            return &null
+        }
+
+        var *gp = gps[g->param_index as usize]
+        if is_null_addr(gp) {
+            return &null
+        }
+
+        return gp
+    }
+
+    /// Pointee `tp` is a `: type` parameter, whose uses are C++'s to check.
+    priv fn _is_duck(self, tp: *Type) -> bool {
+        var *gp? = self._param_decl(tp)
+        return gp != &null && gp->kind_bound == GenericParamKindBound::Duck
+    }
+
     /// Pointee `tp` is a bare generic parameter X that every instance makes
     /// a class derived from record pointee `sp`: one of X's `derives`
     /// bounds is `sp` or reaches it (`X derives Stmts<X>` with `Stmts<T>
@@ -1720,22 +1902,11 @@ pub class <T: type> CastTyping {
     /// instance, never as a reinterpret. The upcast, `*X` to that base, is
     /// the implicit conversion's (Substitution::bound_derives_from).
     priv fn _bound_downcast(self, sp: *Type, tp: *Type) -> bool {
-        var *g? = dyn_cast_if_present<GenericParamType>(canon_unqual(tp))
-        if g == &null || g->is_pack || g->owner == &null {
+        if self._param_decl(tp) == &null {
             return false
         }
 
-        var gps = decl_generic_params(g->owner)
-        if (g->param_index as usize) >= gps.size() {
-            return false
-        }
-
-        var *gp = gps[g->param_index as usize]
-        if is_null_addr(gp) {
-            return false
-        }
-
-        if gp->kind_bound == GenericParamKindBound::Duck {
+        if self._is_duck(tp) {
             return true
         }
 
@@ -1745,6 +1916,81 @@ pub class <T: type> CastTyping {
         )
     }
 
+    /// The first argument of record pointee `sp` that names the parameter
+    /// pointee `tp` is (`Mixin<X>` for X); usize::MAX when none does.
+    priv fn _param_arg(self, sp: *Type, tp: *Type) -> usize {
+        var *g? = dyn_cast_if_present<GenericParamType>(canon_unqual(tp))
+        var args: FrozenList<*Type> = self.dyn()->tu.record_args(sp)
+        for var i: usize = 0; i < args.size(); ++i {
+            if mentions(args[i], g) {
+                return i
+            }
+        }
+
+        return usize::MAX
+    }
+
+    /// The static cast `n` from `*K<X>` to `*X` takes the object for part of
+    /// an X, so every object with a `K<Q>` has to be one: MixinObjectCheck
+    /// asks that of the program, given the cast.
+    priv fn _note_mixin_cast(self,
+                             n:      *TypeCastExpr,
+                             src:    *Type,
+                             target: *Type,
+                             sp:     *Type,
+                             tp:     *Type) {
+        var arg: usize = self._param_arg(sp, tp)
+        var base: *Decl? = NameLookup::representative(
+            self.dyn()->tu.pattern_of(self.dyn()->tu.record_decl(sp)),
+        )
+
+        if self._is_duck(tp) || arg == usize::MAX || base == &null {
+            return
+        }
+
+        var x = MixinCast()
+        x.base = base
+        x.arg  = arg as u32
+        x.at   = n->range
+        x.node = n as usize as u64
+        x.from = self._src_name(n->null_lift, n->operand, src)
+        x.to   = self.dyn()->tu.str(target)
+        self.dyn()->sc->instances->add_mixin_cast(x)
+    }
+
+    /// SC091E: `T derives B` makes every T a B, but `sp`, a B that does not
+    /// name T, may be the B of another class. The note gives the form that
+    /// does say it: the checked cast when B has a runtime type to check, the
+    /// claim in `unsafe` when it has none.
+    priv fn _other_class_cast(self,
+                              n:      *TypeCastExpr,
+                              src:    *Type,
+                              target: *Type,
+                              sp:     *Type,
+                              tp:     *Type) {
+        var from: string = self._src_name(n->null_lift, n->operand, src)
+        var to:   string = self.dyn()->tu.str(target)
+        var base: string = self.dyn()->tu.str(canon_unqual(sp))
+        var leaf: string = self.dyn()->tu.str(canon_unqual(tp))
+        var virt: bool = self.dyn()->tu.is_polymorphic(
+            self.dyn()->tu.record_decl(sp),
+        )
+
+        self.dyn()->sc->diag->report(
+            DiagID::SC091E,
+            n->range.start,
+            f"cannot cast '{from}' to '{to}': every '{leaf}' is a '{base}', but a '{base}' need not be a '{leaf}'",
+        ).first(n->range)->note(
+            n->range.start,
+            if (virt) => (f"'as {to}?' checks the class of the object and is null when it is not a '{leaf}'")
+            else => f"'{base}' has no virtual method, so the class of the object cannot be checked; 'unsafe (p as unsafe {to} as {to})' is your claim that it is a '{leaf}'",
+        )->emit()
+        n->poison()
+    }
+
+    /// Two pointers of one safety whose chains meet on one canonical once
+    /// every level's cv is stripped: the only thing a cast between them can
+    /// change is qualifiers.
     priv fn _same_pointer_shape(self, a: *Type, b: *Type) -> bool {
         var au: *Type? = canon_unqual(a)
         var bu: *Type? = canon_unqual(b)
@@ -1788,6 +2034,17 @@ pub class <T: type> CastTyping {
     /// either a level lost one, or one was added below a level that is not
     /// `const` (the `**T -> **const T` hole).
     priv fn _qual_cast_error(self, n: *TypeCastExpr, src: *Type, target: *Type) {
+        var racy = self.dyn()->tu.atomic_mismatch(src, target)
+        if racy.size() > 0 {
+            self.dyn()->sc->diag->report(
+                DiagID::SC030E,
+                n->range.start,
+                f"cast from '{self._src_name(n->null_lift, n->operand, src)}' to '{self.dyn()->tu.str(target)}' adds or drops 'atomic'",
+            ).first(n->range)->note(n->range.start, racy)->emit()
+            n->poison()
+            return
+        }
+
         var *lost? = self._dropped_at(src, target)
         if lost != &null {
             var what = if (canon_has_const(lost)) => ("const") else => "volatile"
@@ -2018,7 +2275,7 @@ pub class <T: type> CastTyping {
     }
 
     fn _lint_redundant(self, n: *TypeCastExpr, src: *Type, target: *Type?) {
-        if self._operand_is_generic_call(n->operand) {
+        if self.dyn()->cast_decides || self._operand_is_generic_call(n->operand) {
             return
         }
 

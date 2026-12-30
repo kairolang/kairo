@@ -183,7 +183,7 @@ pub class @C@ {
 
     /// The correctly rounded value of a decimal or hex float literal's
     /// digits: what the compiler emits for `1.5@F@`, `0.1` typed `@F@`, and
-    /// so on (EmitIR's float literal). Not for users: `from_str` is.
+    /// so on (EmitIR's float literal). Not for users: `from_string` is.
     pub static fn lit_(p: *const __builtin_c_char, n: usize) -> @C@ {
         var r = @C@()
         var v: u512 = 0
@@ -194,7 +194,7 @@ pub class @C@ {
     }
 
     /// |self| as text into out[0..cap) (rt/fmt.h's contract: conv 'g',
-    /// 'e' or 'E', prec < 0 for the shortest round-trip digits); returns the
+    /// 'e', 'E' or 'f', prec < 0 for the shortest round-trip digits); returns the
     /// bytes written. The sign is the caller's (fmt_put_).
     pub fn format_into_(const self, out: unsafe *u8, cap: usize, prec: i32, conv: u8) -> i32 {
         return sf_format_bits(@C@::fmt_(), self.bits@ASW@, out, cap, prec, conv)
@@ -203,14 +203,17 @@ pub class @C@ {
     /// Appends self to `b` as an f-string hole, keeping the sign of -0.0 (a NaN prints as nan whatever its sign): what
     /// `{x}` on an `@F@` lowers to (`x.fmt_put_(&buf, spec)`, a method on the value: a put on
     /// FmtBuf would have to name the type). Precision, width, fill and alignment come from `spec`;
-    /// the `e` base selects exponent form, `E` with the upper flag. The shortest form has at
-    /// most @RT@ significant digits; a precision gives at most 600.
+    /// the `e` base selects exponent form, `E` with the upper flag, and `f` fixed notation. The
+    /// shortest form has at most @RT@ significant digits; a precision gives at most 600, and
+    /// `f` writes zeros in the places past them.
     pub fn fmt_put_(const self, b: *FmtBuf, spec: u64) {
         var prec = FmtBuf::prec_(spec)
         var digits: usize = (if prec >= 0 => prec as usize else => 0) + 2 * (sf_rt_digits(@C@::fmt_()) as usize) + 24
+        var conv = FmtBuf::conv_(spec)
+        if conv == 102 { digits += sf_fixed_room(@C@::fmt_(), self.bits@ASW@) }
         var slot = b->number_slot_(spec, digits)
         var n: i32 = 0
-        unsafe { n = self.format_into_(unsafe &b->data[slot], digits, prec as i32, FmtBuf::conv_(spec)) }
+        unsafe { n = self.format_into_(unsafe &b->data[slot], digits, prec as i32, conv) }
         b->number_at_(slot, n as usize, (self.bits >> @TOPBIT@) != 0, spec)
     }
 
@@ -311,9 +314,9 @@ pub class @C@ {
 // Text in the forms `sf_parse` reads: decimal, `0x` hex, `inf`,
 // `infinity`, `nan` (any case), an optional sign, `_` between digits;
 // correctly rounded.
-extend @C@ impl FromStr {
+extend @C@ impl FromString {
     /// The value `s` spells, or null when it is not a float.
-    static fn from_str(const s: string) -> @C@? {
+    static fn from_string(const s: string) -> @C@? {
         var v: u512 = 0
         var stop: usize = 0
         if !sf_parse_bits(@C@::fmt_(), s.data(), s.size(), &v, &stop) {
@@ -328,7 +331,7 @@ extend @C@ impl FromStr {
 
     /// The value `s` spells; raises a `ParseError` at the byte the parse
     /// stopped at when it is not a float (`Empty` for an empty `s`).
-    static fn try_from_str(const s: string) panic(ParseError) -> @C@ {
+    static fn try_from_string(const s: string) panic(ParseError) -> @C@ {
         var v: u512 = 0
         var stop: usize = 0
         if !sf_parse_bits(@C@::fmt_(), s.data(), s.size(), &v, &stop) {
@@ -363,6 +366,15 @@ priv inline fn @F@_cls_(x: @F@) -> @C@ { return @C@::from_bits(__builtin_bitcast
 
 /// The class as an `@F@`.
 priv inline fn @F@_val_(c: @C@) -> @F@ { return __builtin_bitcast<@F@, @STORE@>(c.bits) }
+
+extend @F@ impl ToString {
+    /// The text an f-string gives.
+    fn op as (const self) -> string {
+        var b = FmtBuf()
+        @F@_cls_(self).fmt_put_(&b, 0)
+        return b.finish()
+    }
+}
 
 extend @F@ {
     /// The encoding (bit @TOPBIT@ the sign).

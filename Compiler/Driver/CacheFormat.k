@@ -28,9 +28,10 @@ const CACHE_SCHEMA: u32 = 5
 
 /// Bumped by any change to the incremental Sema manifest or record format,
 /// or to what the hit decision compares. 3: f.env keys the cache-root
-/// chain. 4: f.program.
+/// chain. 4: f.program. 5: the pinned files each import found, not every file
+/// looked at.
 pub
-const INCR_SEMA_SCHEMA: u32 = 4
+const INCR_SEMA_SCHEMA: u32 = 5
 
 /// <cache-dir>/<this>: the object store (<F>/objects) and the incremental
 /// records (mod/) of one CACHE_SCHEMA. A schema bump moves both, so no

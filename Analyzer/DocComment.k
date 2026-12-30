@@ -68,7 +68,7 @@ pub fn push_char_at(out: *string, const s: string, i: usize) {
         e += 1
     }
 
-    out->push_str(s[i..e])
+    out->push_string(s[i..e])
 }
 
 // Everything here works on text alone: the index walker reads a C or C++

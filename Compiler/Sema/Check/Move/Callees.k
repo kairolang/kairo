@@ -31,6 +31,7 @@ import AST::DeclFacts::{
     decl_is_imported,
     decl_name,
 }
+import AST::ExprFacts::callee_binds_receiver
 import AST::LangItems::LangAttrs
 import AST::Node::Base::{
     Decl,
@@ -135,7 +136,7 @@ extend MoveCheck {
 
         var name = self._tu.decl_name(f)
         var how  = f"by the call to '{name}', whose body cannot be read and is taken to move it"
-        if f->is_method() && self._callee_binds_receiver(n->callee) {
+        if f->is_method() && callee_binds_receiver(n->callee) {
             var const_self = false
             for var i: usize = 0; i < f->params.size(); ++i {
                 if !is_null_addr(f->params[i]) && f->params[i]->is_self && f->params[i]->is_const {
@@ -225,7 +226,7 @@ extend MoveCheck {
         }
 
         var name = self._tu.decl_name(f)
-        if f->is_method() && self._callee_binds_receiver(n->callee) {
+        if f->is_method() && callee_binds_receiver(n->callee) {
             var pl = self._place(n->callee)
             if pl.d != &null
                 && pl.rest == 1
@@ -609,7 +610,7 @@ extend MoveCheck {
             return cm
         }
 
-        var bound = !is_ctor && f->is_method() && self._callee_binds_receiver(n->callee)
+        var bound = !is_ctor && f->is_method() && callee_binds_receiver(n->callee)
         var name = self._tu.decl_name(unsafe (def as *FunctionDecl?))
         for var k: usize = 0; k < def->move_out.size(); ++k {
             var mo   = def->move_out[k]

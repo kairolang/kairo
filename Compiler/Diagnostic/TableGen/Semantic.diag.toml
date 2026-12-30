@@ -519,8 +519,9 @@ group = "casts"
     explain = """
     # this cast is only allowed inside `unsafe`
 
-    the cast either reinterprets memory (`as unsafe *T`, discarding pointer provenance), turns a
-    raw pointer into a safe one, or is a conversion between scalar types that the conversion rules
+    the cast either reinterprets memory (an `as unsafe *T` that no implicit conversion does: another
+    pointee, dropping `const`, base to derived, an integer to a pointer), turns a raw pointer into a
+    safe one, or is a conversion between scalar types that the conversion rules
     class as unsafe. the compiler cannot prove the result is valid, so the `unsafe` block is where
     you take responsibility for it.
 
@@ -692,6 +693,9 @@ group = "casts"
     let q = pp as **const i32;   // error: adds const below a non-const level
     let r = p as const *u8;      // error: 'as const' changes the pointee type
     ```
+
+    `atomic` is neither added nor removed: `&n` of an `atomic i64` is a `*atomic i64`, and an
+    access through a `*i64` to the same place would not be atomic.
 
     ## how to fix
 
@@ -1539,8 +1543,26 @@ group = "operators"
     them. records have no builtin `==` or `===`; they compare only through their own operator.
 
     ```kairo
-    struct P { x: i32 }
-    let same = p1 == p2;   // error: no `op ==` on `P`
+    struct P { var x: i32 }
+
+    fn same(p1: P, p2: P) -> bool {
+        return p1 == p2                 // error: no `op ==` on `P`
+    }
+    ```
+
+    `x in y` asks the type of `y` for an `op in` that takes `x`. in a generic body `t?` and
+    `t ?? d` on a value `t` of a type parameter `T` are this error too: only a `T?` can be null, so
+    there is nothing to test, whatever the argument is.
+
+    ```kairo
+    struct Plain { var x: i32 }
+
+    fn has(plain: Plain) -> bool {
+        return 1 in plain               // error: no `op in` on `Plain`
+    }
+
+    fn <T> pick(t: T, d: T) -> T { return t ?? d }       // error: a `T` is never null
+    fn <T> either(t: T?, d: T) -> T { return t ?? d }    // fine
     ```
 
     a lane vector (`__builtin_f32x4` and the other builtin lane types) takes another operand of its
@@ -1559,7 +1581,8 @@ group = "operators"
 
     ## how to fix
 
-    declare the matching `op` on the type, or convert the operands to types that have it.
+    declare the matching `op` on the type, or convert the operands to types that have it. where a
+    generic value may be null, take a `T?`.
     """
 
 [SC067]
@@ -2120,6 +2143,14 @@ group = "casts"
 
     a safe `as` between pointers keeps the pointee meaningful: it may adjust along a class hierarchy, but cannot relate unrelated pointees, erase the pointee type, or make a raw pointer safe with a different pointee.
 
+    in a generic body `p as *T` needs no check only where the type of `p` names `T` itself, as a mixin base does (`*K<T>` with `T derives K<T>`). `T derives B` makes every `T` a `B`, but a `*B` may point to a `B` of another class.
+
+    ```kairo
+    fn <T derives B> down(p: *B) -> *T { return p as *T }    // error
+    fn <T derives B> down(p: *B) -> *T? { return p as *T? }  // B has a virtual method: checked, null when it is no T
+    fn <T derives B> down(p: *B) -> *T { return unsafe (p as unsafe *T as *T) }  // your claim that it is a T
+    ```
+
     a cast between a nullable pointer and a raw one keeps the pointee too: `*T?` becomes `unsafe *T` or `unsafe *void`, and `unsafe *T` becomes `*T?`. a different pointee is a second cast between raw pointers.
 
     ```kairo
@@ -2258,6 +2289,7 @@ group = "calls"
     an `@inout` parameter writes back through its argument, so the argument must be a mutable lvalue of
     the parameter type, and the call site marks it with `&` so every mutation of a caller's variable is
     visible where the call is made. an unmarked argument, a temporary and a `const` variable are errors.
+    so is an atomic, which the function would read and write as a plain value: take a `*atomic T` instead.
 
     ```kairo
     inc(3);        // error: not an lvalue
@@ -3871,6 +3903,15 @@ group = "interfaces"
 
     a member the interface requires is not provided, is not public, or is implemented by an extension this file does not import.
 
+    the language asks for some interfaces itself: an f-string asks the type of a hole for `Repr`, then for `ToString`. a type with no function of that name is printed another way. one that has such a function in another shape is this error.
+
+    ```kairo
+    class Point {
+        fn repr(self) -> string = "p"            // not public, and 'self' is not const
+        pub fn repr(const self) -> string = "p"  // conforms to 'Repr'
+    }
+    ```
+
     ## how to fix
 
     implement the member publicly, or import the extension.
@@ -4055,18 +4096,18 @@ group = "initialization"
     explain = "Points at the related declaration."
 
 [SC174]
-brief = "constructor returns before its fields are initialized"
+brief = "constructor returns before its object exists"
 group = "initialization"
 
     [SC174.E]
     explain = """
-    # constructor returns before its fields are initialized
+    # constructor returns before its object exists
 
-    a constructor cannot return before it has initialized the fields.
+    a constructor cannot return before its bases are built and it has initialized the fields. a 'return' in an argument of a base initializer, or in the value a field is given, leaves that early too. a 'return' in a closure is the closure's own.
 
     ## how to fix
 
-    initialize them before returning.
+    initialize them before returning. where an argument or a value has no result to give, give it another value in place of the 'return'.
     """
 
 [SC175]
@@ -4410,7 +4451,7 @@ group = "eval"
     explain = """
     # 'eval for' over something it cannot iterate
 
-    an 'eval for' iterates a range with eval bounds, an eval array, or an eval generator, and an eval generator is iterated only by one.
+    an 'eval for' iterates a range with eval bounds, an eval array, an eval generator, or the arguments of a type pack (`...args: T` with `<...T>`), and an eval generator is iterated only by one. a list of values of one type (`...xs: i32`) is iterated by an ordinary 'for'.
 
     ## how to fix
 
@@ -4601,6 +4642,15 @@ group = "purity"
       through a pointer, no read of a parameter passed by reference
       (`@inout`, `@move`, `const p: Record`, a fixed array, `self`);
     - a pure function writes no memory outside its own locals;
+    - neither runs code with an effect that its body does not show: the
+      constructor of a value it makes, the initializer of a field it leaves
+      out, the specialization a call's type arguments choose, the default of a
+      parameter a call leaves out, or the initializer of a `static` local or of
+      a `thread` variable it reads;
+    - a place that a call or an `op []` gives is memory: neither writes one,
+      and a const function does not read one;
+    - neither reads nor writes volatile memory, a part of a volatile object
+      included: every access is an effect;
     - both call only const fns, @pure fns, eval fns and the side-effect-free
       intrinsics, never a function value or an interface requirement; make
       no value that owns memory (a string, a vector, an f-string, a by-value
@@ -4611,7 +4661,9 @@ group = "purity"
 
     ## how to fix
 
-    remove the operation or the promise.
+    remove the operation or the promise. a constructor that only sets its
+    fields can be an `eval fn`, and a specialization can be `const` or
+    `@pure` itself.
     """
 
 [SC201]
@@ -5379,7 +5431,7 @@ group = "ffi"
 
     pass a pointer or a field instead. a class with one '@implicit op as'
     to a pointer names the way: its method that returns that pointer
-    ('.c_ptr()' on a 'CStr'), or the conversion written out,
+    ('.c_ptr()' on a 'CString'), or the conversion written out,
     '(x as *const T)'. a 'string' passes its bytes with
     '.c_str().c_ptr()': 'c_str()' gives the NUL-terminated string,
     'c_ptr()' its pointer.
@@ -7304,10 +7356,16 @@ group = "classes"
     class D derives Point { }    // error: a struct
     ```
 
+    a `derives` bound names a base class too, so an interface in `T derives I` is this error:
+
+    ```kairo
+    fn <T derives Shape> f(x: T) { }    // error: an interface; write 'T impl Shape'
+    ```
+
     ## how to fix
 
     derive a class that is not `final`; conform to an interface with `impl`; hold a struct as a
-    field.
+    field. in a bound, ask for an interface with `impl`.
     """
 
     [SC353.N]
@@ -7924,7 +7982,7 @@ group = "allocation"
 
     fn touch(l: *Log) {
         var s = l->text.copy()       // fine: copied by the caller
-        l->text.push_str("more")     // error: grown with the arena closed
+        l->text.push_string("more")  // error: grown with the arena closed
     }
 
     @allocator(Arena)
@@ -7996,8 +8054,23 @@ group = "initialization"
     A field whose type has no value to assume (`bool`, a mask, a safe
     pointer `*T`, a closed enum with no variant of value 0, an array of
     those, a record of the same kind) is not this error: it stays unset
-    until it is set, and reading it before that is SC179E at the read. A `const` field with no initializer is not this
-    error either: a brace initializer gives it its one value.
+    until it is set, and reading it before that is SC179E at the read. A
+    `const` field with no initializer is not an error at the record either: a
+    brace initializer gives it its one value. Nothing can set it after that,
+    so braces that leave it out are this error at the braces when its type
+    has no default or no value to assume. The `const` fields of a record it
+    holds are judged by the same rule. A C++ record it holds is judged by
+    C++'s: it may be left out when `{}` builds it.
+
+    ```kairo
+    struct Node {
+        const owner: *Tree
+        var n: i32
+    }
+
+    var m = Node{ n: 1 }               // error: 'owner' is left out, and a safe pointer has no default
+    var o = Node{ owner: &t, n: 1 }    // fine
+    ```
 
     A field whose type is a generic parameter is not checked at the generic
     declaration: each instance decides it. An instance whose argument has no
@@ -8106,7 +8179,10 @@ group = "classes"
     only a method declared in the body of a class takes a slot in its dispatch table. a free
     function, and a method declared in an extension, is never virtual and overrides nothing, so
     `virtual` and `override` mean nothing on it. a method with generic parameters of its own is one
-    method for each argument list, and a slot holds one, so it is never virtual either.
+    method for each argument list, and a slot holds one, so it is never virtual either. nor is a
+    constructor or a method with no `self`, which have no object to dispatch on, or a method of an
+    interface, which the conforming type implements with a method of its own. `static` excludes both
+    keywords: a method that takes `self` is not `static`.
 
     ```kairo
     virtual fn h() { }               // error: a free function
@@ -8117,6 +8193,13 @@ group = "classes"
 
     class Sink {
         virtual fn <T> put(self, x: T) { }            // error: generic parameters of its own
+        virtual fn Sink(self) { }                     // error: a constructor
+        virtual fn count() -> i32 { return 0 }        // error: no `self`
+        virtual static fn size(self) -> i32 { return 0 }   // error: `static` and `virtual`
+    }
+
+    interface Named {
+        virtual fn name(const self) -> string         // error: a method of an interface
     }
     ```
 
@@ -9430,6 +9513,9 @@ group = "lanes"
     # a lane has no address
 
     a lane vector keeps its lanes in a vector register, so `&v[i]` has no address to take. only the vector as a whole has one.
+    a lane has no address, and neither has what a write to one yields (`v[i] = x`, `v[i] += x`). a method, operator or
+    conversion that is not `const self` takes its receiver by address, so it is not called on a lane of a variable.
+    a lane of a temporary is copied.
 
     ```kairo
     var v: __builtin_f32x4
@@ -9438,7 +9524,8 @@ group = "lanes"
 
     ## how to fix
 
-    take `&v`, or copy the lane into a variable and take its address.
+    take `&v`, or copy the lane into a variable and take its address. a method that only reads its receiver is
+    declared `const self`, and is called on a lane as on any value.
     """
 
 [SC421]
@@ -9937,30 +10024,6 @@ group = "zero-sized"
     [SC443.N]
     explain = "Points at the field the attribute is on."
 
-[SC457]
-brief = "'as view' names a type that is not runtime-shaped"
-group = "runtime-arrays"
-
-    [SC457.E]
-    explain = """
-    # 'as view' reads bytes as a runtime-shaped struct or class
-
-    `buf as view S` reads bytes the program did not build (a receive buffer) as an `S`, a
-    struct or class with a field sized by another field. it checks that every length field and
-    the whole object lie inside `buf`, and gives a `(*S)?` that is null when they do not. a type
-    with no such field has a fixed size and needs no view.
-
-    ```kairo
-    struct Packet { var n: u16; var words: [u32; n]; var crc: u32 }
-    var v = buf as view Packet      // ok: '(*Packet)?'
-    var w = buf as view i32         // error
-    ```
-
-    ## how to fix
-
-    name a runtime-shaped type, or read a fixed-size type through a pointer cast.
-    """
-
 [SC458]
 brief = "a runtime-shaped class's constructor has no shape clause"
 group = "runtime-arrays"
@@ -10320,17 +10383,18 @@ group = "attributes"
     """
 
 [SC475]
-brief = "address of a '@fieldwidth' field"
+brief = "address of a bit-field"
 group = "attributes"
 
     [SC475.E]
     explain = """
-    # address of a '@fieldwidth' field
+    # address of a bit-field
 
-    a `@fieldwidth(N)` field shares its bytes with the fields next to it and may start in the
-    middle of a byte, so it has no address. `&s.f`, `const &s.f`, `unsafe &s.f`, `offsetof`
-    of it, passing it as an `@inout` argument (`g(&s.f)`), and calling an extension method on
-    it (`s.f.m()`) or an extension operator that is not `const self` all need one.
+    a `@fieldwidth(N)` field, or a bit-field a C or C++ header declares, shares its bytes with the fields next to it
+    and may start in the middle of a byte, so it has no address, and neither has what a write to it yields. `&s.f`,
+    `const &s.f`, `unsafe &s.f`, `offsetof` of it, passing it as an `@inout` argument (`g(&s.f)`), and calling an
+    extension method, operator or conversion that is not `const self` on it (`s.f.m()`) all need one. a field of a
+    temporary is copied for such a call.
 
     ```kairo
     struct S {
@@ -10438,7 +10502,7 @@ group = "initializers"
     explain = """
     # initializer field cannot run in the order written
 
-    initializer fields run in the order they are written. a field whose type cannot be moved is built in place in its slot, and so is a field whose type is known only per instance of a generic body, so it cannot be hoisted ahead of the fields declared before it. when such a field is written ahead of a field declared earlier, the written order cannot be kept: this field and the ones after it run in declaration order instead, and an expression with a side effect would run out of the order it was written in. this is an error rather than a silent reorder.
+    initializer fields run in the order they are written. a field whose type cannot be moved is built in place in its slot, and so are a field whose type is known only per instance of a generic body and a `[x; N]` in the payload of an enum case, so it cannot be hoisted ahead of the fields declared before it. when such a field is written ahead of a field declared earlier, the written order cannot be kept: this field and the ones after it run in declaration order instead, and an expression with a side effect would run out of the order it was written in. this is an error rather than a silent reorder.
 
 
     ## how to fix
@@ -10512,10 +10576,13 @@ group = "lifetimes"
 
     a generator, a slice, a closure or a pointer that captures, views or points into a local, a parameter or a temporary holds an address that stops being valid when that object is destroyed: at the end of its statement for a temporary, at the end of its block for a local, when the function returns for a parameter. returning it, storing it to something that lives longer, or keeping it past that point is an error.
 
+    a range of a `string` (`s[2..]`) and what `view`, `trim` and the other methods that return a part of it give are views of its bytes, so the same holds for them when the string owns those bytes. assigning to a string destroys the bytes it owns first, so `s = s[2..]` is an error too: write `s = s[2..].copy()`. what a function returns owns its bytes when every `return` in it gives text built there, or a literal: `var name = line().trim()` keeps a view of a string that ends with the statement.
+
+    a default that is such a view is judged like the argument it stands for: each call that leaves it out and keeps it is an error. the same holds where no call is written: a constructor that leaves out a base or a field, and `H()`, `H {}` or `var x: H` of a type with no constructor, take the defaults of each base and field they build. a local `var x: H` is an error only when some path reads `x`, or a part of it, before `x = ...` gives it a whole value, or when an `op finally` that ends the first value may read the view.
 
     ## how to fix
 
-    bind a temporary to a `var` first, move or copy the borrowed value into the generator, or keep the value alive for as long as the generator is used. a generator copies in only its plain parameters: `self` and an `@inout`, `@move` or `const` record argument stay the caller's.
+    bind a temporary to a `var` first, copy a view of a string (`line().trim().copy()`), move or copy the borrowed value into the generator, or keep the value alive for as long as the generator is used. a generator copies in only its plain parameters: `self` and an `@inout`, `@move` or `const` record argument stay the caller's.
     """
 
 [SC485]
@@ -10792,3 +10859,317 @@ group = "scripts"
 
     [SC499.N]
     explain = "Points at the entry point of the other file: its `fn main`, or the first top-level statement of the script."
+
+[SC504]
+brief = "an interface nested in a type or a function"
+group = "interfaces"
+
+    [SC504.E]
+    explain = """
+    # an interface nested in a type or a function
+
+    an interface stands at module scope, in a module or namespace, or in an `extend` block. a class, struct, union, interface or function body cannot hold one, and neither can a block among a script's top-level statements.
+
+    ```kairo
+    class Shape {
+        interface Area { fn area(const self) -> f64 }
+    }
+    ```
+
+    ## how to fix
+
+    declare the interface at module scope. a type or a function below it still conforms to it and names it in bounds.
+
+    ```kairo
+    interface Area { fn area(const self) -> f64 }
+
+    class Shape {}
+    ```
+    """
+
+    [SC504.N]
+    explain = "Points at the type or the function that holds the interface."
+
+[SC508]
+brief = "type an 'atomic' cannot hold"
+group = "types"
+
+    [SC508.E]
+    explain = """
+    # this type cannot be atomic
+
+    `atomic T` is a place whose every read, write and update is one operation of the processor. T is an integer, `bool`, `char`, a float, a pointer (nullable or not) or an enum without payloads, and is 1, 2, 4 or 8 bytes wide. a record, a tuple, an array, a function type, a type parameter and a type that is atomic already are errors.
+
+    ```kairo
+    var hits: atomic u64 = 0       // fine
+    var head: atomic *Node? = null // fine: the null is a value of the pointer
+    var name: atomic string        // error: not trivially copyable
+    var wide: atomic i128 = 0      // error: 16 bytes
+    ```
+
+    ## how to fix
+
+    make the parts that threads share atomic one by one, or guard the whole value with a mutex.
+    """
+
+[SC509]
+brief = "'atomic' wider than the target's lock-free operations"
+group = "target"
+
+    [SC509.E]
+    explain = """
+    # the target has no lock-free atomic of this size
+
+    an `atomic T` never uses a lock, so it exists only at the sizes the target reads, writes and exchanges in one operation. a 32-bit RISC-V target and the 32-bit Arm microcontroller targets stop at 4 bytes, and ARMv6-M has none.
+
+    ```kairo
+    var ticks: atomic u64 = 0   // error for riscv32: 8 bytes
+    var ticks: atomic u32 = 0   // fine
+    ```
+
+    ## how to fix
+
+    use a type the target can do (`u32`, `usize`), or guard the value with a mutex.
+    """
+
+[SC510]
+brief = "'atomic' in a place that holds a value"
+group = "types"
+
+    [SC510.E]
+    explain = """
+    # `atomic` cannot be written here
+
+    `atomic T` is the type of a place that threads share: a variable, a field of a class or a struct, an element of an array with a constant length, or the target of a pointer. a type alias may name one. a parameter, a return type, a cast target, a type argument, an element of a vector, a map, a set or a tuple, the value of a `T?` and an enum payload hold a value, and reading an atomic gives a plain `T`. a union field, a `@fieldwidth` field, a field of a `@layout(c)` or an `ffi "c"` struct and a variable of another language are errors too: their storage follows rules that an atomic does not. an array of atomics may stand where one atomic may, and nowhere else.
+
+    an atomic is aligned to its size. a field of a `@packed` or `@pack(n)` record that is aligned to less is an error, and so is one whose type holds an atomic: write `@align(8)` on the field.
+
+    ```kairo
+    fn add(n: atomic i64) { }    // error: a parameter is a copy
+    fn add(n: *atomic i64) { }   // fine: the caller's place
+    var all: [atomic i64]        // error: a type argument
+    var all: [atomic i64; 4]     // fine
+    ```
+
+    ## how to fix
+
+    pass and keep a `*atomic T`, or use the plain `T` where only the value is needed.
+    """
+
+    [SC510.N]
+    explain = "Says what the place does with the type."
+
+[SC511]
+brief = "atomic read and written back in two operations"
+group = "operators"
+
+    [SC511.E]
+    explain = """
+    # an update between the read and the write is lost
+
+    `n = n + 1` reads an atomic and then writes it: two operations. what another thread writes to `n` between them is overwritten.
+
+    ```kairo
+    n = n + 1    // error: two operations
+    n += 1       // fine: one
+    ```
+
+    the error is reported where the right side names the place the left side writes, in any form: `n = x - n`, `cur = cur->next` and `n = n.load() + 1` are errors too. a read through another pointer to the same atomic is not seen.
+
+    ## how to fix
+
+    write the update as one operator (`n += 1`); the fix-it does this where there is one. an update that no operator says is a loop around `compare_exchange`. for two operations on purpose, read it into a variable first: `var old = n`, then `n = old + 1`.
+    """
+
+    [SC511.N]
+    explain = "Says how to make the update one operation, or how to write the two apart."
+
+[SC512]
+brief = "atomic captured by value"
+group = "closures"
+
+    [SC512.E]
+    explain = """
+    # a closure cannot capture an atomic by value
+
+    a capture by value would copy what the atomic holds at that moment, and each closure would then count in a copy of its own.
+
+    ```kairo
+    var hits: atomic i64 = 0
+    var f = fn () |hits| { hits += 1 }     // error
+    var f = fn () |*hits| { *hits += 1 }   // fine: one place, shared
+    ```
+
+    ## how to fix
+
+    capture it by pointer (`|*hits|`). for the value at that moment, read it into a local and capture that.
+    """
+
+    [SC512.N]
+    explain = "Points at the atomic's declaration."
+
+[SC513]
+brief = "atomic update by an operator that can panic"
+group = "operators"
+
+    [SC513.E]
+    explain = """
+    # an atomic update cannot panic
+
+    an update of an atomic (`+=`, `++`) reads, computes and writes in one operation. an operator that can panic may leave after the read and before the write, so the two would be separate operations and an update between them would be lost.
+
+    ```kairo
+    state += step    // error: 'op +' of the enum can panic
+    ```
+
+    ## how to fix
+
+    read the value, compute the new one, handle the panic, and store it with `compare_exchange`.
+    """
+
+    [SC513.N]
+    explain = "Points at the operator."
+
+[SC514]
+brief = "loop over a type pack not marked 'eval'"
+group = "packs"
+
+    [SC514.W]
+    explain = """
+    # loop over a type pack not marked 'eval'
+
+    a loop over the arguments of a type pack (`...args: T` with `<...T>`) has no single body: the compiler makes one copy of the body for each argument, each with that argument's type. such a loop is written `eval for`. the plain `for` still builds, and a later release makes it an error.
+
+    ```kairo
+    fn <...T> total_size(...args: T) -> usize {
+        var n: usize = 0
+        for a in args { n += sizeof a }        // warning: write 'eval for'
+        return n
+    }
+    ```
+
+    only the type of `a` is known at compile time. its value is the argument's, at run time.
+
+    a list of values of one type (`...xs: i32`) is iterated by an ordinary `for`, which has no warning.
+
+    ## how to fix
+
+    write `eval for`.
+
+    ```kairo
+        eval for a in args { n += sizeof a }
+    ```
+    """
+
+    [SC514.N]
+    explain = "Points at the pack parameter the loop runs over."
+
+[SC515]
+brief = "a method of an atomic called in a way that no one operation does"
+group = "types"
+
+    [SC515.E]
+    explain = """
+    # an atomic's method cannot be called this way
+
+    an `atomic T` has the methods below. each is one operation that no other thread can come between.
+
+    | method | T | gives |
+    | ------ | - | ----- |
+    | `load(order)` | any | the value |
+    | `store(value, order)` | any | nothing |
+    | `swap(value, order)` | any | the value before |
+    | `compare_exchange(&expected, desired, success, failure)`, `compare_exchange_weak` | any | whether it wrote |
+    | `fetch_add`, `fetch_sub` `(value, order)` | integer, float, pointer | the value before |
+    | `fetch_and`, `fetch_or`, `fetch_xor` `(value, order)` | integer, `bool` | the value before |
+    | `fetch_max`, `fetch_min` `(value, order)` | integer, float | the value before |
+
+    `expected` is written with `&`: a failed exchange leaves the value it found there. the exchanges compare the values as bits, so `0.0` and `-0.0` differ. a pointer moves by elements, so its count is an `isize`, and a `*void` has no elements to count.
+
+    an order left out is `MemoryOrder::SeqCst`, and a failure order left out is what the success order says about the read alone. an order must be known when the program is compiled. a load takes no `Release` and no `AcqRel`, a store no `Consume`, `Acquire` or `AcqRel`, and a failed exchange, which only reads, no `Release`, no `AcqRel` and none stronger than the success order.
+
+    ```kairo
+    var n: atomic i64 = 0
+    n.fetch_add(1, MemoryOrder::Relaxed)   // fine
+    n.load(MemoryOrder::Release)           // error: a load releases nothing
+    counter().hits.store(1)                // error: the atomic is part of a temporary
+    ```
+
+    ## how to fix
+
+    pass an order the method takes, or leave it out. call the method on an atomic that a variable, a field or a pointer names, and test a nullable pointer for null first. where the choice of order depends on the running program, write one call for each order. an update that no method does is a loop around `compare_exchange_weak`.
+    """
+
+[SC516]
+brief = "record with no by-value form at an ffi C signature"
+group = "ffi"
+
+    [SC516.E]
+    explain = """
+    # a record C cannot take by value at an 'ffi "c"' signature
+
+    C passes a struct as its bytes. a record with a destructor, with a copy or move constructor
+    of its own (a deleted one counts), or with a virtual function has code tied to its address,
+    so the C++ ABI passes its address instead. so does a record with a base or a field like
+    that. such a record has no by-value form in the C ABI, and it cannot be a parameter or the
+    result of an `ffi "c"` function, or of a function pointer in its signature.
+
+    ```kairo
+    class File {
+        var fd: i32 = 0
+        fn op finally(self) { }
+    }
+
+    ffi "c" fn send(f: File) -> i32             // error
+    ffi "c" fn send_at(f: *File) -> i32         // fine
+    ffi "c" fn on_open(cb: fn(File) -> void)    // error
+    ```
+
+    a constructor or destructor that is `= default` adds no code, and a record marked
+    `@relocatable` is passed as its bytes: both are fine. so is an array parameter, which is the
+    address of its first element, as in C.
+
+    on a `*-windows-msvc` target the C++ ABI passes some of these by address too, so they are
+    refused there: a `@relocatable` record with a destructor or a transfer constructor as a
+    result, and on 64-bit one with a transfer constructor, or one that only moves, as a parameter.
+
+    ## how to fix
+
+    pass or return a pointer. when the other side is C++ that knows the class, declare the
+    function `ffi "c++"` and define it in the namespace of the `.k` file. `@relocatable` on the
+    record is a way out only when its bytes may be moved to another address and the function
+    that receives it ends the value.
+    """
+
+    [SC516.N]
+    explain = "Points at what keeps the record from being passed as its bytes: the destructor, the constructor, the virtual function, or the field or base that has one."
+
+[SC517]
+brief = "C++ does not call the overload that a call selects"
+group = "calls"
+
+    [SC517.E]
+    explain = """
+    # C++ does not call the overload that a call selects
+
+    the call names functions of a C++ header. one of them is a template with a parameter whose type is a member of a type that depends on a template argument, such as `typename same<T>::type`. only C++ can read that type, so the template is not callable from Kairo. it takes one of the arguments better than the overload the call selects, so C++ calls the template here, or finds the call ambiguous. it never calls the selected overload.
+
+    ```cpp
+    template <class T> struct same { using type = T; };
+    template <class T> int pick(T, typename same<T>::type);
+    int pick(long, short);
+    ```
+
+    ```kairo
+    var h: i16 = 1
+    pick(h, h)           // error: C++ calls the template with T = short
+    pick(h as i64, h)    // ok: 'pick(long, short)', in C++ too
+    ```
+
+    ## how to fix
+
+    to call the selected overload, convert the arguments to its parameter types with `as`. to call the template, add a C++ function to the header that calls it, and call that function.
+    """
+
+    [SC517.N]
+    explain = "Points at the template that takes the argument better, and at the overload the call selects."

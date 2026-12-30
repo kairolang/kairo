@@ -16,7 +16,7 @@ import sys::pipe
 
 fn say(const s: string) {
     var line = s.copy()
-    line.push_str("\n")
+    line.push_string("\n")
     try {
         handle::write(handle::stdout(), OsStr::of(line).bytes())
     } catch {
@@ -37,7 +37,7 @@ fn check() panic(FsError!, SpawnError!) {
         say(f"empty read: would block {cold::would_block(e.code)}")
     }
 
-    var big = [u8]::with_len(5000)
+    var big = [u8]::with_size(5000)
     say(f"a big write took {handle::write(p.write.raw(), big)}")
     try {
         handle::write(p.write.raw(), big)
@@ -49,7 +49,7 @@ fn check() panic(FsError!, SpawnError!) {
     var w = p.write
     handle::close(w)
     var total: usize = 0
-    var chunk = [u8]::with_len(1000)
+    var chunk = [u8]::with_size(1000)
     var part: [u8;] = chunk
     loop {
         const got = handle::read(p.read.raw(), &part)

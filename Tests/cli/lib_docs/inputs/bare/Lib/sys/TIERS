@@ -1,0 +1,2 @@
+backend linux         hosted        defined!(__linux__)
+backend freestanding  freestanding  else
