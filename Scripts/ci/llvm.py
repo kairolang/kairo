@@ -10,12 +10,13 @@ Archives are tar + zstd: zstd decompresses at disk speed whatever level it
 was written at, so the level only costs time here. Paths inside start at
 `build/cross-llvm/<triple>/`, so an archive unpacks at the repository root.
 
-    Scripts/ci.py llvm pack   [--out dist/ci-deps] [--level 19] [triple ...]
+    Scripts/ci.py llvm pack   [--out dist/ci-deps] [--level 19] [--fast] [triple ...]
     Scripts/ci.py llvm unpack <archive>... [--root <repo>]
     Scripts/ci.py llvm list   [--out dist/ci-deps]
 
 Each archive carries `build/cross-llvm/<triple>/PREBUILT`, naming the LLVM
-fork commit it was built from. build.py takes a tree with that file as
+fork commit it was built from. With --fast it holds the ready archives
+(Scripts/llvm.py fast) in place of the bitcode ones. build.py takes a tree with that file as
 up to date when the commit matches the checked-out fork, since the archive
 has no ninja files to ask.
 """
@@ -27,6 +28,7 @@ import time
 from pathlib import Path
 
 from common import ROOT, sha256
+from llvm import fast as ready
 
 CROSS = ROOT / "build" / "cross-llvm"
 LLVM_SRC = ROOT / "Lib" / "llvm-runtimes"
@@ -46,12 +48,14 @@ def llvm_commit():
     return r.stdout.strip() if r.returncode == 0 else "unknown"
 
 
-def members(triple):
+def members(triple, fast=False):
     """Paths, relative to ROOT, that a build for \\p triple reads."""
     base = CROSS / triple
     llvm = base / "llvm"
     if not (llvm / "lib" / "libLLVMCore.a").exists() and not (llvm / "lib" / "LLVMCore.lib").exists():
         die(f"{llvm} holds no built LLVM")
+    if fast and (why := ready.problem(base, triple, llvm_commit())):
+        die(f"the ready LLVM for {triple} {why}; make it: python3 Scripts/llvm.py fast {triple}")
     out = []
 
     def tree(p):
@@ -63,7 +67,11 @@ def members(triple):
     tree(llvm / "lib" / "clang")
     tree(llvm / "lib" / "cmake")
     tree(base / "deps" / "prefix")
+    if fast:
+        out.append(base / ready.FOLDER)
     for f in sorted((llvm / "lib").iterdir()):
+        if fast and f.suffix == ".a":
+            continue
         if (f.is_file() or f.is_symlink()) and (f.name.endswith(LIB_EXT) or ".so." in f.name):
             out.append(f)
     for f in sorted((llvm / "bin").iterdir()):
@@ -75,7 +83,7 @@ def members(triple):
     return [str(p.relative_to(ROOT)) for p in out]
 
 
-def pack(triples, out, level):
+def pack(triples, out, level, fast=False):
     for tool in ("tar", "zstd"):
         if not shutil.which(tool):
             die(f"{tool} not found")
@@ -84,7 +92,7 @@ def pack(triples, out, level):
     sums = []
     for t in triples:
         (CROSS / t / "PREBUILT").write_text(f"llvm {commit}\ntriple {t}\n")
-        files = members(t)
+        files = members(t, fast)
         lst = out / f".{t}.files"
         lst.write_text("\n".join(files) + "\n")
         dst = out / f"{PREFIX}{t}.tar.zst"
@@ -133,6 +141,8 @@ def main():
     p.add_argument("triples", nargs="*")
     p.add_argument("--out", default=str(ROOT / "dist" / "ci-deps"))
     p.add_argument("--level", type=int, default=19)
+    p.add_argument("--fast", action="store_true",
+                   help="pack the ready archives (Scripts/llvm.py fast) in place of the bitcode ones")
     u = sub.add_parser("unpack")
     u.add_argument("archives", nargs="+")
     u.add_argument("--root", default=str(ROOT))
@@ -141,7 +151,7 @@ def main():
     a = ap.parse_args()
     if a.cmd == "pack":
         triples = a.triples or sorted(d.name for d in CROSS.iterdir() if (d / "llvm" / "lib").is_dir())
-        pack(triples, Path(a.out), a.level)
+        pack(triples, Path(a.out), a.level, a.fast)
     elif a.cmd == "unpack":
         unpack(a.archives, Path(a.root))
     else:

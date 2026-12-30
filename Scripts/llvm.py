@@ -5,6 +5,7 @@ from common import run_command
 COMMANDS = {
     "host": ("llvm.host", "build and stage the patched LLVM for this host", "--dry-run"),
     "cross": ("llvm.cross", "build the static LLVM and clang tree of a shipping host", "x86_64-linux-musl"),
+    "fast": ("llvm.fast", "compile a cross LLVM's archives to machine code once, for quick links", "x86_64-linux-musl"),
     "stage": ("llvm.stage", "stage clang, its resource dir and Lib/ into a build tree", "build/x86_64-linux-musl/release"),
     "host-sysroot": ("llvm.host_sysroot", "flags and checks for the sysroot in $KAIRO_HOST_SYSROOT", "--check"),
     "component-ld": ("llvm.component_ld", "build the wasm-component-ld a tree ships", "x86_64-linux-musl"),

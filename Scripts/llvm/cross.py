@@ -20,7 +20,8 @@ Shipping profile (max optimization, generic CPU, mimalloc):
 
 Host tools: the tablegens and clang come from this host's own shipping tree
 (build/cross-llvm/<host_tree()>, linked into <out-root>/.tools/native; or --native-bin), so no
-native sub-build runs. The tablegens must be the same LLVM version as the source. Archives use the llvm-ar beside kcc:
+native sub-build runs. Where that tree does not exist yet, kcc builds the two tablegens first, into
+<out-root>/.tools/tablegen. The tablegens must be the same LLVM version as the source. Archives use the llvm-ar beside kcc:
 the objects are bitcode, and one from PATH may be an older LLVM that cannot index them.
 
 Every compile, C, C++ and assembly, goes through kcc (LLVM is always
@@ -40,7 +41,7 @@ from pathlib import Path
 
 # One backend list for every LLVM we build: the host build and each cross host must
 # agree, or a tree for one host refuses a --target another accepts.
-from llvm.host import EXPERIMENTAL_TARGETS, TARGETS
+from llvm.host import EXPERIMENTAL_TARGETS, TARGETS, TOOL_HINTS
 
 from common import ROOT, reporter
 
@@ -92,18 +93,53 @@ def host_tree() -> "str | None":
     return next((t for t, (system, arch, *_) in FAMILIES.items() if system == s and arch in same), None)
 
 
-def native_tools_dir(src: Path, native_bin: "Path | None", out_root: Path) -> Path:
+def source_id(src: Path) -> str:
+    """The version and commit of an LLVM source tree."""
+    r = subprocess.run(["git", "-C", str(src), "rev-parse", "HEAD"], capture_output=True, text=True)
+    return f"{src_llvm_version(src)} {r.stdout.strip()}"
+
+
+def build_tablegens(src: Path, triple: str, kcc: Path, out_root: Path, jobs: int) -> Path:
+    """The two tablegens for a host with no LLVM tree yet, compiled by kcc for `triple`, which runs here. A
+    plain build, not a cross one: LLVM's CMake would otherwise ask for tablegens to build tablegens with."""
+    work = out_root / ".tools" / "tablegen"
+    bld, logf = work / "build", work / "build.log"
+    bld.mkdir(parents=True, exist_ok=True)
+    ar, ranlib = (out_root / ".tools" / n for n in ("llvm-ar", "llvm-ranlib"))
+    run(["cmake", "-G", "Ninja", "-S", src / "llvm", "-B", bld, "-DCMAKE_BUILD_TYPE=Release",
+         *(f"-DCMAKE_{l}_COMPILER={kcc}" for l in ("C", "CXX", "ASM")),
+         *(f"-DCMAKE_{l}_COMPILER_TARGET={triple}" for l in ("C", "CXX", "ASM")),
+         f"-DCMAKE_ASM_FLAGS=--target={triple}", f"-DCMAKE_AR={ar}", f"-DCMAKE_RANLIB={ranlib}",
+         *(["-DCMAKE_EXE_LINKER_FLAGS=-static"] if FAMILIES[triple][0] == "Linux" else []),
+         *(["-DCMAKE_OSX_SYSROOT="] if FAMILIES[triple][0] == "Darwin" else []),
+         "-DLLVM_ENABLE_PROJECTS=clang", "-DLLVM_TARGETS_TO_BUILD=X86", f"-DLLVM_HOST_TRIPLE={triple}",
+         "-DLLVM_INCLUDE_TESTS=OFF", "-DLLVM_INCLUDE_EXAMPLES=OFF", "-DLLVM_INCLUDE_BENCHMARKS=OFF",
+         "-DLLVM_ENABLE_ZLIB=OFF", "-DLLVM_ENABLE_ZSTD=OFF", "-DLLVM_ENABLE_LIBXML2=OFF",
+         "-DLLVM_ENABLE_LIBEDIT=OFF", "-DLLVM_ENABLE_PLUGINS=OFF"], logfile=logf)
+    run(["ninja", "-C", bld, f"-j{jobs}", "llvm-tblgen", "clang-tblgen"], logfile=logf)
+    (work / "SOURCE").write_text(source_id(src))
+    return bld / "bin"
+
+
+def native_tools_dir(src: Path, native_bin: "Path | None", out_root: Path, kcc: Path, jobs: int) -> Path:
     """The host tool directory for building `src`. An explicit one must match the source
     version (a tblgen of another major reconfigures and wrecks the tree: dies). With none
-    given, NATIVE_TOOLS of this host's shipping tree, linked into <out_root>/.tools/native."""
+    given, NATIVE_TOOLS of this host's shipping tree, linked into <out_root>/.tools/native; where
+    there is no such tree, tablegens built here."""
     want = src_llvm_version(src)
     if native_bin is None:
         t = host_tree()
         have = SHIPPING_ROOT / t / "llvm" / "bin" if t else None
+        own = out_root / ".tools" / "tablegen"
+        # a tree that was built with these keeps them: ninja runs every tablegen step again for a newer binary
+        if (own / "SOURCE").is_file() and (own / "SOURCE").read_text() == source_id(src):
+            return own / "build" / "bin"
         if have is None or not (have / ("llvm-tblgen" + EXE)).exists() or tblgen_version(have) != want:
-            die(f"no host llvm-tblgen of LLVM {want} for {src}: "
-                + (f"{have} is missing or another version" if have else "no shipping tree runs on this host")
-                + "; pass --native-bin")
+            if t is None:
+                die(f"no host llvm-tblgen of LLVM {want} for {src}: no shipping tree runs on this host; "
+                    "pass --native-bin")
+            log(f"no llvm-tblgen of LLVM {want} for this host yet: building it with {kcc}")
+            return build_tablegens(src, t, kcc, out_root, jobs)
         # links, never the tree's own files: rebuilding the host tree relinks them (lld writes a
         # new file and renames it), and the links keep the inodes a running tablegen reads
         native_bin = out_root / ".tools" / "native"
@@ -357,7 +393,7 @@ def main() -> None:
     ap.add_argument("--native-bin", default=None,
                     help="host llvm-tblgen / clang-tblgen / clang of the SAME LLVM version as --src; refused "
                          "when the version differs (default: this host's shipping tree, "
-                         "build/cross-llvm/<triple>/llvm/bin)")
+                         "build/cross-llvm/<triple>/llvm/bin, else built first)")
     ap.add_argument("-j", "--jobs", type=int, default=os.cpu_count() or 8,
                     help="the TOTAL job budget; with --parallel N each build gets jobs/N")
     ap.add_argument("--link-jobs", type=int, default=None,
@@ -374,10 +410,17 @@ def main() -> None:
     a = ap.parse_args()
     out_root = Path(os.path.abspath(a.out_root))
     src = Path(os.path.abspath(a.src))
-    native_bin = native_tools_dir(src, Path(os.path.abspath(a.native_bin)) if a.native_bin else None, out_root)
+    missing = [t for t in ("cmake", "ninja") if not shutil.which(t)]
+    if missing:
+        die(f"{' and '.join(missing)} not found on PATH:\n{TOOL_HINTS.get(platform.system(), '')}")
+    empty = [d for d in ("Lib/llvm-runtimes", "Lib/third_party/zlib", "Lib/third_party/zstd")
+             if not any((ROOT / d).glob("*"))]
+    if empty and a.src == ap.get_default("src"):
+        die(f"not checked out: {', '.join(empty)}. Run python3 Scripts/ci.py submodules {' '.join(empty)}")
     if a.log_dir is None:
         a.log_dir = str(out_root / "logs")
-    real = Path(os.path.abspath(a.kcc)) if a.kcc else Path(os.path.abspath(find_kcc()))
+    # the real file, not a link on PATH: llvm-ar is beside it
+    real = Path(os.path.realpath(a.kcc or find_kcc()))
     if not real.exists():
         die(f"no kcc at {real}")
     # CMake bakes the compiler path into the configure (and cmake_build's stamp), so a
@@ -394,6 +437,8 @@ def main() -> None:
     point_link(out_root / ".tools" / "llvm-ar", ar)
     point_link(out_root / ".tools" / "llvm-ranlib", ar)
     log(f"kcc: {real}")
+    native_bin = native_tools_dir(src, Path(os.path.abspath(a.native_bin)) if a.native_bin else None, out_root, kcc,
+                                  a.jobs)
     triples = list(dict.fromkeys([a.triple] + a.triples))
     for t in triples:
         if t not in FAMILIES:

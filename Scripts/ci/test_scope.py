@@ -86,7 +86,7 @@ def select(files, strict=False):
     byid = {a["id"]: a for a in areas}
     rows = load_tags()
     quiet = no_tests()
-    hit, broad, tests, unmapped, why_full = set(), set(), set(), [], []
+    hit, broad, tests, unmapped, why_full, fixtures = set(), set(), set(), [], [], []
     for f in files:
         own = owners(f, areas)
         if f.startswith("Tests/"):
@@ -103,7 +103,7 @@ def select(files, strict=False):
             if f in TESTS_META:
                 continue
             if not own:
-                tests |= fixture_tests(rel, rows)
+                fixtures.append(rel)
                 continue
         elif not own:
             if not any(r.fullmatch(f) for r in quiet):
@@ -121,6 +121,9 @@ def select(files, strict=False):
     if full:
         tests = set(rows)
     else:
+        # each reads every test: only where the answer counts
+        for rel in fixtures:
+            tests |= fixture_tests(rel, rows)
         # a neighbour selects the tests it is primary for; a hit area also those it is secondary for
         tests |= {t for t, (_, primary, sec) in rows.items() if primary in selected or hit & set(sec)}
     return {"full": full, "why_full": why_full, "areas": sorted(hit), "selected": sorted(selected),

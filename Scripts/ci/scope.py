@@ -36,12 +36,14 @@ tests that failed in the last tested push run of the branch it goes to, which
 ci.py gate lists apart), DIR/scope.txt (lit's arguments, one per line: `Tests`, or each selected
 test), DIR/scope.md (what was picked and why), DIR/changed.txt (the changed
 files, one a line; empty for a run with no range: ci.yml's kfmt check reads it),
-and to $GITHUB_OUTPUT:
+DIR/times-TARGET.txt (each test's time in the last whole run on that target, in the form of
+lit's own .lit_test_times.txt: lit orders the tests by it, longest first, before it deals
+them out to the shards), and to $GITHUB_OUTPUT:
 
   scope    full, narrow or none; run: false for none
   count    the tests that run; total: the suite's
-  shards   {"TARGET": N, ...}, a narrow run's share of each target's shards
-           for the whole suite, at least one
+  shards   {"TARGET": N, ...}, by the measured time of the tests that run (split);
+           with no times, a narrow run's share of --shards, at least one
   targets  TARGET:N,... of the same; expect: their sum
   rebuild  true when a file outside Tests/ and no_tests changed (self-rebuild)
 
@@ -59,6 +61,18 @@ WORKFLOW = "ci.yml"
 FAILED_ARTIFACT = "ci-failed"
 # push runs searched for the last one that tested something
 RUNS = 30
+# the branch ci.py gate --badges ends up on, with the times of the last whole run
+TIMES_REF = "origin/badges"
+# GitHub runs this many jobs of the organization at once, and this many of them on macOS
+# (docs.github.com/en/actions/reference/limits, plan Team). More shards would wait in the queue
+JOBS = 60
+MAC_JOBS = 5
+# the self-rebuild runs beside the shards
+OTHER_JOBS = 1
+# lit runs one test per core of a runner
+CORES = {"mac-arm64": 3}
+# a shard shorter than this is mostly setup
+SHARD_MINUTES = 8
 
 
 # the `name:` of ci.yml's summary job, and of ci-target.yml's build and test jobs
@@ -199,6 +213,35 @@ def shares(spec, count, total, full):
     return out
 
 
+def last_times(targets):
+    """{target: text of its times file} of TIMES_REF, without the targets it has no file for."""
+    names = {t: f"times-{t}.txt" for t in targets}
+    if not git_ok("rev-parse", "--verify", "-q", TIMES_REF):
+        return {}
+    have = set(git("ls-tree", "--name-only", TIMES_REF).split())
+    return {t: git("show", f"{TIMES_REF}:{n}") for t, n in names.items() if n in have}
+
+
+def split(times, tests):
+    """{target: shards} for TESTS (None: every test) from TIMES, {target: times file text}. The next
+    shard always goes to the target whose shards run longest, until all are short or GitHub's limit
+    is reached. A test with no time counts as the mean of its target."""
+    minutes = {}
+    for t, text in times.items():
+        took = {n: float(s) for s, n in (l.split(maxsplit=1) for l in text.splitlines())}
+        mean = sum(took.values()) / max(len(took), 1)
+        minutes[t] = sum(took.values() if tests is None else (took.get(n, mean) for n in tests)) / 60 / CORES.get(t, 4)
+    out = {t: 1 for t in times}
+    for mac, room in ((True, MAC_JOBS), (False, JOBS - MAC_JOBS - OTHER_JOBS)):
+        group = [t for t in times if t.startswith("mac-") == mac]
+        while group and sum(out[t] for t in group) < room:
+            t = max(group, key=lambda t: minutes[t] / out[t])
+            if minutes[t] / out[t] <= SHARD_MINUTES:
+                break
+            out[t] += 1
+    return out
+
+
 def code(s):
     return f"`{s}`"
 
@@ -278,8 +321,14 @@ def main():
     scope = "full" if full else "narrow" if count else "none"
     rebuild = full or any(not f.startswith("Tests/") and not any(r.fullmatch(f) for r in quiet) for f in files or [])
     sh = shares(a.shards, count, s["total"], full)
+    times = last_times(sh)
+    if set(times) == set(sh):
+        sh = split(times, None if full else s["tests"])
 
     os.makedirs(a.out, exist_ok=True)
+    for t, text in times.items():
+        with open(os.path.join(a.out, f"times-{t}.txt"), "w", newline="\n") as f:
+            f.write(text)
     with open(os.path.join(a.out, "changed.txt"), "w", newline="\n") as f:
         f.write("".join(f"{x}\n" for x in files or []))
     known = None if a.base and a.event == "push" else base_failed(head, a.branch)

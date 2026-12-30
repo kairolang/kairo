@@ -27,7 +27,7 @@ Steps, in order:
               in <out>/RELEASE_NOTES.md (idempotent), and <out>/GITHUB_RELEASE.md
 
 Nothing is pushed, tagged or uploaded. The release date, the tag and "gh release create" stay manual.
-Once the archives are up as a pre-release, .github/workflows/archive-smoke.yml smokes the nine hosts
+Once the archives are up as a pre-release, .github/workflows/archive-smoke.yml tests the nine hosts
 no CI job runs: gh workflow run archive-smoke.yml -f version=<version>.
 Output: dist/<version> (--out), build trees and logs: build/dist-<version>.
 """
@@ -544,7 +544,7 @@ def build_tree(ctx: dict, t: str, lane: str) -> bool:
     start = time.time()
     log = work / "logs" / f"{t}.log"
     cmd = [sys.executable, "build.py", "--single", "--release", "--version-kind", "release", "--no-prebuild",
-           "--target", t, "--stale-llvm=use", "--kairo", seed_for(ctx, t), "--out", tree,
+           "--target", t, "--stale-llvm=use", "--no-fast-llvm", "--kairo", seed_for(ctx, t), "--out", tree,
            "--cache-dir", work / "cache" / t, *TOOLS]
     if run(cmd, lane, log):
         say(f"{t}: FAILED, see {rel(log)}")

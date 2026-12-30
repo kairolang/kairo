@@ -1,10 +1,11 @@
-# Smoke-tests the prebuilt host archives that ci.yml never runs: it tests
+# Tests the prebuilt host archives that ci.yml never runs: it tests
 # five hosts (x86_64 and aarch64 Linux, x86_64 and aarch64 Windows, arm64
 # macOS) and these nine ship kairo, kcc and kld all the same. Each job
 # downloads one archive, checks it against the release's SHA256SUMS, unpacks
 # it and runs Scripts/release.py smoke --tier archive on it: the header check
 # of every program in bin/, kairo --version, a Kairo hello with an f-string,
-# a C++ hello through kcc, and ksys validate on the host root.
+# a C++ hello through kcc, and ksys validate on the host root where the
+# archive ships one.
 #
 # Run it on a release's archives once they are uploaded, before the release
 # is published (a pre-release is readable with this workflow's read-only
@@ -34,7 +35,7 @@
 #           Arm programs; x86_64 macOS: no Intel macOS runner label is known
 #           to exist for certain, so none is named)
 
-name: Archive smoke
+name: Archive tests
 
 on:
   workflow_dispatch:
@@ -59,7 +60,7 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  smoke:
+  test:
     name: ${{ matrix.triple }} (${{ matrix.route }})
     runs-on: ${{ matrix.runner }}
     # armv7 and riscv64 under qemu-user took about 7 minutes locally;
@@ -85,6 +86,8 @@ jobs:
       VERSION: ${{ inputs.version }}
       BASE_URL: ${{ inputs.base_url }}
       TRIPLE: ${{ matrix.triple }}
+      # The output of a failed program is printed, and the Windows code page cannot spell all of it
+      PYTHONUTF8: '1'
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -114,7 +117,8 @@ jobs:
           echo "TREE=kairo-$VERSION-$TRIPLE" >> "$GITHUB_ENV"
 
       # zipfile keeps no symlinks: a link comes out as a file naming its
-      # target, which the header check knows and skips
+      # target, which the header check knows and skips. The archive stays:
+      # the installer step reads it
       - name: Unpack
         if: matrix.route != 'vm'
         run: |
@@ -123,7 +127,6 @@ jobs:
             *.zip) python3 -m zipfile -e "$ARCHIVE" . ;;
             *) tar -xJf "$ARCHIVE" ;;
           esac
-          rm -f "$ARCHIVE"
 
       - name: Install qemu-user
         if: matrix.route == 'qemu'
@@ -131,7 +134,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends qemu-user-static
 
-      - name: Smoke
+      - name: Test the archive
         if: matrix.route != 'vm'
         env:
           EMULATOR: ${{ matrix.emulator }}
@@ -142,7 +145,7 @@ jobs:
 
       # unverified: vmactions/freebsd-vm with arch aarch64 runs the VM under
       # emulation, and its python3 package name
-      - name: Smoke in a FreeBSD VM
+      - name: Test in a FreeBSD VM
         if: matrix.vm == 'freebsd'
         uses: vmactions/freebsd-vm@ce0e1b31d546d0c27ad43c9ec18f10bca2487915 # v1.6.1
         with:
@@ -159,7 +162,7 @@ jobs:
 
       # unverified: vmactions/netbsd-vm, pkg_add's python311 and its
       # python3.11 name
-      - name: Smoke in a NetBSD VM
+      - name: Test in a NetBSD VM
         if: matrix.vm == 'netbsd'
         uses: vmactions/netbsd-vm@5957cf330aef2e6ddc63c604364c99ce2e02b91d # v1.5.3
         with:

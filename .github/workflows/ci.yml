@@ -140,7 +140,9 @@ jobs:
           fetch-depth: 0
           filter: blob:none
 
-      # Shards per target for the whole suite; a narrow run takes a share.
+      # Shards per target by the times of the last whole run (split in Scripts/ci/scope.py),
+      # as many as GitHub runs at once. SHARDS names the targets, and is the whole suite's
+      # split when no times are published; a narrow run then takes a share
       - id: s
         if: steps.m.outputs.run == 'true'
         env:
@@ -244,16 +246,19 @@ jobs:
   # when a file outside Tests/ and the documentation changed.
   self-rebuild:
     name: Self-rebuild (fixed point)
-    needs: [trigger, linux-x64]
-    # linux-x64 fails when any of its lit shards does; this check needs only
-    # its build, so it runs regardless and fails at the download when the
-    # build failed.
-    if: ${{ !cancelled() && needs.trigger.outputs.run == 'true' && needs.trigger.outputs.rebuild == 'true' }}
+    needs: trigger
+    # It needs one build job of linux-x64. A `needs` can only name the whole target, tests
+    # included, so it starts with the run and waits for that job's artifact
+    if: needs.trigger.outputs.run == 'true' && needs.trigger.outputs.rebuild == 'true'
     runs-on: ubuntu-24.04
-    timeout-minutes: 90
+    timeout-minutes: 150
+    permissions:
+      contents: read
+      actions: read          # the wait for linux-x64's build
     env:
       GH_TOKEN: ${{ secrets.CI_DEPS_TOKEN }}
       TRIPLE: x86_64-linux-musl
+      LLVM_TAG: llvm-23.1.6-d8c5fb3d2479-fast-r1   # as in ci-target.yml
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -267,22 +272,40 @@ jobs:
       - name: Check out the sources the build reads
         run: python3 Scripts/ci.py submodules Lib/llvm-runtimes Lib/rt/mimalloc Lib/third_party
 
-      - name: Install zstd
-        run: sudo apt-get install -y --no-install-recommends zstd
+      - name: Fetch the cross LLVM
+        run: |
+          set -euo pipefail
+          llvm=$(python3 Scripts/ci.py fetch-seed --repo kairolang/ci-deps --tag "$LLVM_TAG" \
+                   --archive "kairo-cross-llvm-$TRIPLE.tar.zst" --sums ".github/ci/$LLVM_TAG.sha256" \
+                   --out "$RUNNER_TEMP/llvm" --raw)
+          python3 Scripts/ci.py llvm unpack "$llvm" --root "$PWD"
 
-      # Only A's kairo is needed: the build job's kairo output is the tree.
+      # Only A's kairo is needed: the build job's kairo output is the tree. An answer
+      # GitHub does not give counts as "not yet" (gh prints the error's text where the answer
+      # goes); a build job that ended without success ends the wait
+      - name: Wait for linux-x64's kairo
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          run="repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          for _ in $(seq 360); do
+            n=$(gh api "$run/artifacts?name=build-linux-x64-kairo" --jq .total_count) || n=0
+            if [ "$n" -gt 0 ]; then exit 0; fi
+            bad=$(gh api --paginate "$run/jobs?per_page=100" --jq '.jobs[]
+                    | select(.name == "Linux x64 / Build kairo" and .status == "completed" and .conclusion != "success")
+                    | .conclusion') || bad=
+            if [ -n "$bad" ]; then echo "::error::linux-x64's kairo build: $bad"; exit 1; fi
+            sleep 20
+          done
+          echo "::error::no build-linux-x64-kairo after two hours"
+          exit 1
+
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: build-linux-x64-kairo
 
-      - name: Fetch the cross LLVM
-        run: |
-          set -euo pipefail
-          llvm=$(python3 Scripts/ci.py fetch-seed --repo kairolang/ci-deps --tag llvm-23.1.6-d8c5fb3d2479-r1 \
-                   --archive "kairo-cross-llvm-$TRIPLE.tar.zst" --sums .github/ci/llvm-23.1.6-d8c5fb3d2479-r1.sha256 \
-                   --out "$RUNNER_TEMP/llvm" --raw)
-          python3 Scripts/ci.py llvm unpack "$llvm" --root "$PWD"
-          tar -xzf out-kairo.tar.gz
+      - name: Unpack linux-x64's kairo
+        run: tar -xzf out-kairo.tar.gz
 
       - name: Build B with A, then C with B
         run: |

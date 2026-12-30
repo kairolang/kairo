@@ -1,4 +1,4 @@
-"""Smoke-tests an UNPACKED release archive with a stripped environment.
+"""Tests an UNPACKED release archive with a stripped environment.
 
     python3 Scripts/release.py smoke build/ship/fresh [--scratch DIR]
     python3 Scripts/release.py smoke TREE --tier archive [--triple T] [--emulator CMD | --no-run]
@@ -12,7 +12,7 @@ kairo-<version>-<triple>), so a wrong-architecture archive fails without running
 
 --tier archive, the tier for an archive whose host is not this machine's: kairo --version,
 a Kairo hello with an f-string built and run, a program importing sys::env, a C++ hello through kcc built and run, and
-ksys validate on the host root. --emulator prefixes every program the tier starts (qemu-arm,
+ksys validate on the host root, where the archive ships one. --emulator prefixes every program the tier starts (qemu-arm,
 qemu-riscv64); --no-run stops after the header check.
 
 --tier full (default; the host archive in Scripts/release.py dist): the header check, Kairo hello,
@@ -20,8 +20,8 @@ a program importing sys::env, C and C++ hello through kcc, the README's mixed pa
 llvm-ar static library, the Apple refusal, and (with strace) a check that nothing execs clang
 or ld.lld.
 
-One line per step: PASS, FAIL or SKIP, the step, and on a failure the last line of its
-output. Exit 1 if any step fails (the Apple refusal is reported, never fatal).
+One line per step: PASS, FAIL or SKIP and the step; under a failed program its command, its
+exit code and the last 40 lines of its output. Exit 1 if any step fails (the Apple refusal is reported, never fatal).
 """
 import argparse
 import os
@@ -33,11 +33,12 @@ import subprocess
 from pathlib import Path
 
 from common import ROOT
+from release.host_roots import HOST_ROOTS
 
 HELLO_K = ('import std::io\n\nfn main() -> i32 {\n    var n = 2\n'
            '    io::println(f"Hello from Kairo, {n} + {n} = {n + n}")\n    return 0\n}\n')
 HELLO_OUT = "Hello from Kairo, 2 + 2 = 4"
-# reads PATH, which the smoke environment sets; lib/sys is found beside lib/std with no flag
+# reads PATH, which the environment of the tests sets; lib/sys is found beside lib/std with no flag
 SYSENV_K = ('import std::io\nimport sys::env\nimport sys::os_str::*\n\nfn main() -> i32 {\n'
             '    if env::get(OsStr::of("PATH")) == null { return 1 }\n'
             '    io::println("sys ok")\n    return 0\n}\n')
@@ -151,12 +152,14 @@ def main() -> int:
     failed = []
 
     def case(name, ok, detail="", fatal=True, show=False):
-        if isinstance(detail, subprocess.CompletedProcess):
-            detail = (detail.stderr + detail.stdout).strip() or f"exit {detail.returncode}, no output"
-        last = detail.strip().splitlines()[-1][:160] if detail.strip() else ""
-        print(f"{'PASS' if ok else 'FAIL'}  {name}" + (f"  ({last})" if last and (show or not ok or not fatal) else ""), flush=True)
+        ran = isinstance(detail, subprocess.CompletedProcess)
+        lines = ((detail.stdout + detail.stderr) if ran else detail).strip().splitlines()
+        print(f"{'PASS' if ok else 'FAIL'}  {name}" + (f"  ({lines[-1][:160]})" if lines and (show or not fatal or not (ok or ran)) else ""), flush=True)
         if fatal and not ok:
             failed.append(name)
+            if ran:
+                print(f"      exit {detail.returncode}: {shlex.join(detail.args)}")
+                print("".join(f"      | {l}\n" for l in lines[-40:] or ["no output"]), end="", flush=True)
 
     def skip(name, why):
         print(f"SKIP  {name}  ({why})", flush=True)
@@ -168,12 +171,13 @@ def main() -> int:
         elif cmd[0].startswith("./"):
             cmd = emu + [str(sc / cmd[0][2:])] + cmd[1:]
         try:
-            return subprocess.run(cmd, cwd=sc, env=env, capture_output=True, text=True, timeout=a.timeout, **kw)
+            return subprocess.run(cmd, cwd=sc, env=env, capture_output=True, encoding="utf-8",
+                                  errors="replace", timeout=a.timeout, **kw)
         except (OSError, subprocess.TimeoutExpired) as e:
             return subprocess.CompletedProcess(cmd, 127, "", f"{cmd[0]}: {e}")
 
     def ktextract_version():
-        # releases before 0.3.5 ship no ktextract, and their archives are smoked all the same
+        # releases before 0.3.5 ship no ktextract, and their archives are tested all the same
         older = bool(ver) and tuple(map(int, re.findall(r"\d+", ver)[:3])) < (0, 3, 5)
         if older and not (tree / "bin" / f"ktextract{exe}").is_file():
             skip("ktextract --version", "the tree has no bin/ktextract")
@@ -203,7 +207,7 @@ def main() -> int:
         skip("header check", "no --triple and the directory name names none")
     if a.no_run:
         for n in ("kairo --version", "ktextract --version", "kairo hello", "kcc C++ hello", "ksys validate"):
-            skip(n, "--no-run: the header check is this host's whole smoke")
+            skip(n, "--no-run: the header check is this host's whole test")
         return 1 if failed else 0
 
     if a.tier == "archive":
@@ -220,6 +224,8 @@ def main() -> int:
         if not root.is_dir():
             if "apple" in triple:
                 skip("ksys validate", "an Apple archive ships no host root: the SDK is the root")
+            elif HOST_ROOTS.get(triple) == []:
+                skip("ksys validate", "the archive ships no host root: ksys builds it on first use")
             else:
                 case("ksys validate", False, f"no host root {root}")
         else:
@@ -229,7 +235,7 @@ def main() -> int:
             # "structure: ok" is the most it can show
             share_missing = not ver and r.returncode == 2 and "P009E" in r.stdout + r.stderr
             case(f"ksys validate sysroot/{root.name}" + (" (structure; no share tree shipped)" if share_missing else ""),
-                 "structure:    ok" in r.stdout and (r.returncode == 0 or share_missing), r.stderr + r.stdout)
+                 "structure:    ok" in r.stdout and (r.returncode == 0 or share_missing), r)
         return 1 if failed else 0
 
     readme = (ROOT / "README.md").read_text()
@@ -252,12 +258,12 @@ def main() -> int:
                      ("wasm32-wasi", b"\0asm"), ("x86_64-unknown-freebsd", b"\x7fELF")):
         r = run(["kairo", "--target", t, "hello.k", "-o", f"x_{t}"])
         f = sc / f"x_{t}"
-        case(f"4 cross link {t}", r.returncode == 0 and f.is_file() and f.read_bytes()[:4].startswith(magic), r.stderr)
+        case(f"4 cross link {t}", r.returncode == 0 and f.is_file() and f.read_bytes()[:4].startswith(magic), r)
     r1 = run(["kcc", "-c", "lib.c", "-o", "lib.o"]); r2 = run(["llvm-ar", "rcs", "libadd.a", "lib.o"])
     r3 = run(["llvm-ranlib", "libadd.a"]); r4 = run(["kcc", "m.c", "-L.", "-ladd", "-o", "sl"])
     o = run(["./sl"]) if r4.returncode == 0 else r4
     case("5 llvm-ar static lib", all(x.returncode == 0 for x in (r1, r2, r3, r4)) and o.stdout.strip() == "5",
-         r1.stderr + r2.stderr + r3.stderr + r4.stderr)
+         next((x for x in (r1, r2, r3) if x.returncode), o))
     r = run(["kairo", "--target", "x86_64-apple-macosx", "hello.k", "-o", "ap"])
     names = "--sysroot" in r.stderr + r.stdout
     case("6 apple target (expect a refusal naming --sysroot)", r.returncode != 0 and names,

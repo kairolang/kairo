@@ -28,7 +28,9 @@ listed apart. It fails the gate all the same.
 With --badges DIR --targets T:N,..., it also writes the badges, each as NAME.svg
 and as a shields.io endpoint file NAME.json: one per target, "tests" for all of
 them, and "self-rebuild" from NEEDS. A target with fewer than N result files
-says so instead of showing a partial count as a result.
+says so instead of showing a partial count as a result. Beside them it writes
+times-TARGET.txt, the time of each test on that target: ci.py scope reads the
+published ones to split the next run.
 """
 import argparse, html, json, os, re, sys
 
@@ -123,16 +125,18 @@ def target_of(path):
 
 
 def load(files):
-    """{target: {"files": n, "counts": {code: n}, "tests": [(code, name, output)]}}"""
+    """{target: {"files": n, "counts": {code: n}, "tests": [(code, name, output)], "times": {name: seconds}}}"""
     per = {}
     for f in files:
-        t = per.setdefault(target_of(f), {"files": 0, "counts": {}, "tests": []})
+        t = per.setdefault(target_of(f), {"files": 0, "counts": {}, "tests": [], "times": {}})
         t["files"] += 1
         for test in json.load(open(f)).get("tests", []):
             c = test["code"]
             t["counts"][c] = t["counts"].get(c, 0) + 1
             name = test["name"].split(" :: ", 1)[-1]
             t["tests"].append((c, name, test.get("output") or ""))
+            if test.get("elapsed"):
+                t["times"][name] = test["elapsed"]
     return per
 
 
@@ -282,6 +286,9 @@ def write_badges(out, per, targets, needs):
             total[c] = total.get(c, 0) + n
         nfiles += d["files"]
         write_badge(out, t, badge(label(t), d["counts"], d["files"], want))
+        if d.get("times") and d["files"] == want:
+            with open(os.path.join(out, f"times-{t}.txt"), "w", newline="\n") as fh:
+                fh.writelines(f"{s:.2f} {n}\n" for n, s in sorted(d["times"].items()))
     write_badge(out, "tests", badge("tests", total, nfiles, sum(targets.values())))
     r = (needs or {}).get("self-rebuild", {}).get("result")
     if r:

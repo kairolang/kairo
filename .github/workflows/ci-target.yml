@@ -6,7 +6,9 @@
 # The build reads three things from the private kairolang/ci-deps repo:
 #   - the host seed compiler (HOST_SEED_*): the toolchain source uses only
 #     what it accepts, and only it builds the toolchain here,
-#   - this target's prebuilt cross LLVM (built from the Lib/llvm-runtimes pin),
+#   - this target's prebuilt cross LLVM (built from the Lib/llvm-runtimes pin), its
+#     archives compiled to machine code (Scripts/llvm.py fast): linking bitcode compiles
+#     LLVM again in the link of every tool,
 #   - this target's own roots (SYSROOTS_*), one archive per root, each built
 #     for the LLVM Lib/llvm-runtimes pins: the compiler refuses a root whose
 #     SYSROOT.toml records another LLVM major,
@@ -37,16 +39,16 @@ permissions:
 
 env:
   DEPS_REPO: kairolang/ci-deps
-  HOST_SEED_TAG: seed-0.3.3
-  HOST_SEED_ARCHIVE: kairo-0.3.3-x86_64-linux-musl.tar.xz
-  HOST_SEED_SUMS: .github/ci/seed-0.3.3.sha256
-  LLVM_TAG: llvm-23.1.6-d8c5fb3d2479-r1
-  LLVM_SUMS: .github/ci/llvm-23.1.6-d8c5fb3d2479-r1.sha256
+  HOST_SEED_TAG: seed-0.3.5
+  HOST_SEED_ARCHIVE: kairo-0.3.5-x86_64-linux-musl.tar.xz
+  HOST_SEED_SUMS: .github/ci/seed-0.3.5.sha256
+  LLVM_TAG: llvm-23.1.6-d8c5fb3d2479-fast-r1
+  LLVM_SUMS: .github/ci/llvm-23.1.6-d8c5fb3d2479-fast-r1.sha256
   SYSROOTS_TAG: sysroots-llvm23-d8c5fb3d2479-r1
   SYSROOTS_SUMS: .github/ci/sysroots-llvm23-d8c5fb3d2479-r1.sha256
-  LIT_SYSROOTS_TAG: lit-sysroots-v4-llvm23
-  LIT_SYSROOTS_ARCHIVE: lit-sysroots-v4-llvm23.tar.zst
-  LIT_SYSROOTS_SUMS: .github/ci/lit-sysroots-v4.sha256
+  LIT_SYSROOTS_TAG: lit-sysroots-v5-llvm23
+  LIT_SYSROOTS_ARCHIVE: lit-sysroots-v5-llvm23.tar.zst
+  LIT_SYSROOTS_SUMS: .github/ci/lit-sysroots-v5.sha256
   SHARE_TAG: share-llvm23-d8c5fb3d2479-r2
   SHARE_ARCHIVE: kairo-share-llvm23.tar.zst
   SHARE_SUMS: .github/ci/share-llvm23-d8c5fb3d2479-r2.sha256
@@ -56,6 +58,7 @@ jobs:
   # with it), built by cargo at the version Scripts/llvm/component_ld.py
   # pins. Linux and Windows trees cross-build here (rust-lld, llvm-mingw);
   # a Darwin tree needs Apple's linker, so it builds on the target's runner.
+  # Only the tests run it, so it goes into the tree there and no build waits for it
   component-ld:
     name: Build wasm-component-ld
     runs-on: ${{ contains(inputs.triple, 'apple') && inputs.runner || 'ubuntu-24.04' }}
@@ -98,7 +101,6 @@ jobs:
   # their binary to it.
   build:
     name: Build ${{ matrix.tool }}
-    needs: component-ld
     runs-on: ubuntu-24.04
     timeout-minutes: 180
     strategy:
@@ -119,14 +121,6 @@ jobs:
         with:
           python-version: '3.12'
 
-      # The build reads the LLVM fork's headers and a few of its sources, the
-      # runtime's mimalloc and the vendored zlib / zstd.
-      - name: Check out the sources the build reads
-        run: python3 Scripts/ci.py submodules Lib/llvm-runtimes Lib/rt/mimalloc Lib/third_party
-
-      - name: Install zstd and unzip
-        run: sudo apt-get install -y --no-install-recommends zstd unzip
-
       # build.py's object caches carry over from this target and tool's last
       # run, so a change recompiles only what it touches: a rebuild with the
       # caches kept took kairo 47 s instead of 164 s (4 threads, locally).
@@ -144,9 +138,14 @@ jobs:
           key: objs-v2-${{ inputs.target }}-${{ matrix.tool }}-${{ env.HOST_SEED_TAG }}-${{ env.LLVM_TAG }}-${{ env.SYSROOTS_TAG }}-${{ github.sha }}
           restore-keys: objs-v2-${{ inputs.target }}-${{ matrix.tool }}-${{ env.HOST_SEED_TAG }}-${{ env.LLVM_TAG }}-${{ env.SYSROOTS_TAG }}-
 
-      - name: Fetch the seed compilers, the cross LLVM and the sysroot
+      # The build reads the LLVM fork's headers and a few of its sources, the
+      # runtime's mimalloc and the vendored zlib / zstd: they are checked out while
+      # the archives download
+      - name: Fetch the sources, the seed compiler, the cross LLVM and the sysroot
         run: |
           set -euo pipefail
+          python3 Scripts/ci.py submodules Lib/llvm-runtimes Lib/rt/mimalloc Lib/third_party &
+          sources=$!
           fetch() { python3 Scripts/ci.py fetch-seed --repo "$DEPS_REPO" "$@"; }
           host=$(fetch --tag "$HOST_SEED_TAG" --archive "$HOST_SEED_ARCHIVE" --sums "$HOST_SEED_SUMS" --out "$RUNNER_TEMP/seed-host")
           echo "HOST_SEED=$host" >> "$GITHUB_ENV"
@@ -165,6 +164,7 @@ jobs:
             rm -rf "$host/sysroot/$root"
             cp -a "build/rel/sysroot/$root" "$host/sysroot/"
           done
+          wait "$sources"
 
       - name: Check the LLVM matches the pinned fork
         run: |
@@ -173,18 +173,9 @@ jobs:
           have=$(awk '$1=="llvm"{print $2}' "build/cross-llvm/${{ inputs.triple }}/PREBUILT")
           test "$want" = "$have" || { echo "::error::cross LLVM is $have, Lib/llvm-runtimes is $want: rebuild the ci-deps LLVM release"; exit 1; }
 
-      # llvm.py stage copies it into the tree's bin/ from here
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
-        if: matrix.tool == 'kairo'
-        with:
-          name: component-ld-${{ inputs.target }}
-          path: build/wasm-component-ld/${{ inputs.triple }}/bin
-
       - name: Build ${{ matrix.tool }} with the seed
         run: |
           set -euo pipefail
-          # an artifact keeps no mode bits
-          chmod +x build/wasm-component-ld/*/bin/* 2>/dev/null || true
           # build.py prints the end of a failed step's log, and a compile's
           # cause is at its start.
           python3 build.py --release --target "${{ inputs.triple }}" ${{ matrix.tool }} \
@@ -246,7 +237,7 @@ jobs:
 
   lit:
     name: Test (shard ${{ matrix.shard }} of ${{ inputs.shards }})
-    needs: build
+    needs: [component-ld, build]
     runs-on: ${{ inputs.runner }}
     # lit's own limits (below) end a shard first and still write its results;
     # this one only catches lit itself hanging.
@@ -296,7 +287,13 @@ jobs:
           pattern: build-${{ inputs.target }}-*
           merge-multiple: true
 
-      # lit's arguments from ci.yml's trigger: `Tests`, or the tests the change selects
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: component-ld-${{ inputs.target }}
+          path: component-ld
+
+      # lit's arguments from ci.yml's trigger: `Tests`, or the tests the change selects,
+      # and the times of the last whole run
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: ci-scope
@@ -310,6 +307,8 @@ jobs:
           for f in out-*.tar.gz; do
             if [ "$f" != out-kairo.tar.gz ]; then tar -xzf "$f"; fi
           done
+          cp component-ld/wasm-component-ld* rel/bin/
+          chmod +x rel/bin/wasm-component-ld*   # an artifact keeps no mode bits
           ls rel/bin
           python3 -m pip install --quiet lit psutil
 
@@ -317,12 +316,25 @@ jobs:
       # compiles for Linux, wasi, windows-gnu and Darwin targets everywhere;
       # with no root the compiler builds one through ksys, which on Windows
       # ran past lit's per-test limit.
-      - name: Add the cross-target sysroots
+      # A release tree carries share/kairo/{runtimes,sdk-overlays,sysroot} beside
+      # its templates; the build stages only the templates. Without them ksys has
+      # no inputs for UEFI, wasip2 or the BSDs, nor runtimes recipes for the
+      # on-demand roots. Unpacked beside the templates, kept where already there.
+      # The two archives go to different directories, so they unpack side by side
+      - name: Add the cross-target sysroots and the share inputs
         env:
           GH_TOKEN: ${{ secrets.CI_DEPS_TOKEN }}
         run: |
+          set -euo pipefail
+          python3 Scripts/ci.py lit-sysroots --repo "$DEPS_REPO" --tag "$SHARE_TAG" \
+            --archive "$SHARE_ARCHIVE" --sums "$SHARE_SUMS" --into rel/share/kairo &
+          share=$!
           python3 Scripts/ci.py lit-sysroots --repo "$DEPS_REPO" --tag "$LIT_SYSROOTS_TAG" \
             --archive "$LIT_SYSROOTS_ARCHIVE" --sums "$LIT_SYSROOTS_SUMS" --into rel/sysroot
+          # A bundled root wins over --sysroot, and Tests/cli/linker/no_libc_static.k
+          # names an empty one for this target
+          rm -rf rel/sysroot/mips-linux-musl
+          wait "$share"
 
       # The build's artifact leaves out a Darwin root (private); fetch it here
       # from the same archives the build uses.
@@ -337,17 +349,6 @@ jobs:
                   --archive "sysroot-$root-llvm23.tar.zst" --sums "$SYSROOTS_SUMS" --into rel/sysroot ;;
             esac
           done
-
-      # A release tree carries share/kairo/{runtimes,sdk-overlays,sysroot} beside
-      # its templates; the build stages only the templates. Without them ksys has
-      # no inputs for UEFI, wasip2 or the BSDs, nor runtimes recipes for the
-      # on-demand roots. Unpacked beside the templates, kept where already there.
-      - name: Add the share inputs
-        env:
-          GH_TOKEN: ${{ secrets.CI_DEPS_TOKEN }}
-        run: |
-          python3 Scripts/ci.py lit-sysroots --repo "$DEPS_REPO" --tag "$SHARE_TAG" \
-            --archive "$SHARE_ARCHIVE" --sums "$SHARE_SUMS" --into rel/share/kairo
 
       # sys/lib_watch_unmount_run enters a user and mount namespace (unshare -rm); the
       # Ubuntu 24.04 image blocks that for unprivileged users through AppArmor.
@@ -442,17 +443,23 @@ jobs:
       # job keeps in its ci-report artifact. The tests come from a file (lit
       # reads `@file` as one argument per line): a narrow run's list is longer
       # than a Windows command line.
-      # The per-test limit covers one test that builds every Linux sysroot through
-      # ksys on first use (Tests/os/linux/layout.k), which takes 27 to 30 minutes
-      # on the slowest hosts.
+      # The per-test limit covers the longest test on the slowest host: 33 minutes for
+      # Tests/codegen/emit_headers_cycle_bridge_modes.k on Windows x64.
       # --timeout (needs psutil) turns a hung test into TIMEOUT; --max-time
       # stops the shard before the job limit, so its results are written.
+      # lit deals the tests out one by one, longest first, by the times in its own file:
+      # every shard then has the same share of the long ones. All shards need the same
+      # file, or a test runs twice and another not at all.
       # A shard cut by --max-time lists only the tests it ran; lit's "Skipped: N"
       # line is the only trace of the rest, so it becomes a TIMEOUT row the summary
       # fails on.
       - name: Run shard
         run: |
           mkdir -p results
+          rm -f Tests/.lit_test_times.txt
+          if [ -f "scope/times-${{ inputs.target }}.txt" ]; then
+            cp "scope/times-${{ inputs.target }}.txt" Tests/.lit_test_times.txt
+          fi
           out="results/${{ inputs.target }}-${{ matrix.shard }}.json"
           log="results/${{ inputs.target }}-${{ matrix.shard }}.log"
           export KAIRO_BIN="$PWD/rel/bin/kairo${{ inputs.exe }}"

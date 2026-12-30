@@ -1,46 +1,31 @@
 #!/usr/bin/env python3
-"""The build of the Kairo toolchain.
+"""Builds the Kairo toolchain from this tree.
 
-The repo is self-hosted: the toolchain under Compiler/, Analyzer/, Linker/ and Extras/ is
-Kairo source, and a released compiler (the seed) builds it.
+  python3 build.py                                every tool, optimized, and put on PATH
+  python3 build.py --debug kairo                  one tool with debug info: the edit loop
+  python3 build.py --debug --fast-llvm kairo      the same, with LLVM compiled ahead: short links
+  python3 build.py --target aarch64-linux-musl    a toolchain that runs on another platform
 
-    python3 build.py --release kairo kcc   # seed -> staging -> release (the gate)
-    python3 build.py --debug kairo kcc     # debug profile (the edit/test loop)
-
-    Source              Output                                Diagnostic registry
-    the repo            build/<triple>/<mode>                 <out>/gen/registry_data.c, which
-                                                              gen.py diag writes on every build
-
-    python3 build.py --print-jobs          # show the clang jobs and the link, build nothing
-
-kbld (Extras/BuildTool) does not build this tree.
-
-DEBUGGING a dev build: the sources are named from the tree's root (./Compiler/...), so
-start the debugger there. From another directory, name the root first:
-    gdb  : set substitute-path . <root>
-    lldb : settings set target.source-map . <root>
-
-TOOLCHAIN LINKAGE INVARIANT, do not violate:
-  Linux/macOS : shared (libLLVM.so / .dylib), one copy in lib/, thin bins.
-  Windows     : static (.lib), forced; libLLVM.dll is unsupported there.
-  No system-LLVM fallback on any platform: we link the patched fork (custom Clang
-  PP-token injection); system LLVM lacks the patch. Absence is a hard error.
-
-What a build flag reaches (--explain-gaps lists the clang flags with no spelling yet):
-  - --cxx-flags reach only C/C++ inputs (here, the generated *_meta.cpp); Kairo's own
-    codegen never sees them. So -fvisibility=hidden, the deterministic-FP set
-    (-fno-fast-math, -ffp-contract=off, ...), -Xclang -vectorize-* and
-    -gline-tables-only have no spelling yet.
-  - -D defines a KAIRO macro only; a C++ macro (NDEBUG, NOMINMAX) is
-    --cxx-define. Release builds pass NDEBUG to both, as Compiler/Spec/BuildSystem.md#compile-line does.
-  - The compiler always links with its bundled lld (-fuse-ld=lld is implied), has no -w
-    (warnings stay on), and --lto is unimplemented (objects are not bitcode).
-  - Include roots: module identity depends on the -I set, so every tool gets the SAME
-    roots (Compiler/Spec/SelfHosting.md#pre-migration-audits).
-
-Portable: Linux, macOS, Windows. No shell; subprocess with argument lists only.
+A released Kairo, the seed, compiles the tree. The first build also builds LLVM, once, which takes long.
+The tools are written to build/<triple>/release/bin or build/<triple>/debug/bin.
 """
-import argparse, datetime, hashlib, json, os, platform, re, shlex, shutil, subprocess, sys, threading, time
+# No shell and no POSIX-only call without a fallback: this file runs on Linux, macOS and Windows.
+#
+# LLVM is the patched fork in Lib/llvm-runtimes, never the system's, which lacks the fork's token injection. A
+# tree for a target links that target's archives from build/cross-llvm/<triple> (Scripts/llvm.py cross). Where a
+# host LLVM exists in build/llvm (Scripts/llvm.py host), a build without --target links it: a shared libLLVM on
+# Linux and macOS, static libraries on Windows.
+#
+# A dev build names its sources from the root of the tree (./Compiler/...): start the debugger there, or name the
+# root first (gdb: set substitute-path . <root>; lldb: settings set target.source-map . <root>)
+#
+# Every tool gets the same include roots, since a module's identity depends on the -I set
+# (Compiler/Spec/SelfHosting.md#pre-migration-audits)
+import sys
+
+if sys.version_info < (3, 11):  # tomllib
+    sys.exit("build.py: error: Python 3.11 or newer is needed, this is " + sys.version.split()[0])
+import argparse, datetime, hashlib, json, os, platform, re, shlex, shutil, subprocess, textwrap, threading, time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -52,24 +37,15 @@ except ImportError:
 
 ROOT = Path(__file__).resolve().parent
 EXE = ".exe" if os.name == "nt" else ""
-# Compiler/ and Linker/ are Kairo source that a released compiler builds; kbld does not
-# build them.
-REPO_SELFHOSTED = True
-
 # Clang flags the compiler cannot pass to its own codegen yet, printed with --explain-gaps.
-STAGE1_GAPS = [
-    ("-fvisibility=hidden / -fvisibility-inlines-hidden", "no flag reaches Kairo codegen; --cxx-flags is C/C++ inputs only"),
-    ("-fno-fast-math -fno-approx-func -ffp-contract=off -fno-associative-math -fno-rounding-math",
-     "same: Kairo's own FP semantics apply; check they match before relying on bit-identical FP"),
-    ("-Xclang -vectorize-loops / -vectorize-slp", "same"),
-    ("-gline-tables-only (release)", "Stage 1 has -g (full DWARF) only"),
-    ("-flto, --lto-partitions, /opt:lldlto*", "--lto is unimplemented in Stage 1"),
-    ("-Wl,--no-export-dynamic", "Stage 1 does not pass -rdynamic, so there is nothing to undo"),
+CLANG_GAPS = [
+    ("-gline-tables-only (release)", "-g is full DWARF; there is no form for line tables alone"),
     ("--reproducible: the clang jobs' own -frandom-seed",
-     "kairo has no -frandom-seed spelling, so anonymous-namespace/local-symbol naming relies on clang's default (content-derived)"),
-    ("-w", "dropped on purpose (Compiler/Spec/BuildSystem.md#compile-line): warnings stay on"),
-    ("-fsanitize=undefined,bounds,function (debug)", "-fsanitize-ub is accepted but unimplemented (U005W); opt in with --sanitize-ub"),
+     "no spelling, so the names of local symbols rely on clang's default, which comes from the content"),
+    ("-fsanitize=undefined,bounds,function (debug)", "-fsanitize-ub is accepted but not implemented; opt in with --sanitize-ub"),
 ]
+# What a build reads from the submodules: folder -> a file that is there once it is checked out
+SUBMODULES = {"Lib/llvm-runtimes": "llvm/CMakeLists.txt", "Lib/rt/mimalloc": "src/static.c"}
 
 
 def die(msg: str) -> "NoReturn":
@@ -119,8 +95,7 @@ def host_triple() -> str:
 
 # --- version / metadata ------------------------------------------------------
 
-# The toolchain's version, one number for every binary (Stage 1.5 is
-# v0.2.0). Builds carry +dev.<date>; --version-kind rc gives +rc.<date>, and
+# The toolchain's version, one number for every binary. Builds carry +dev.<date>; --version-kind rc gives +rc.<date>, and
 # release drops the suffix, so a shipped compiler reports the bare version.
 KAIRO_VERSION = "0.3.5"
 DEV = f"-{KAIRO_VERSION}+dev"
@@ -222,9 +197,30 @@ def build_id(roots: list, builder: Path, llvm_lib: Path, words: list, places: li
     return h.hexdigest()[:32]
 
 
-def write_meta(gen_dir: Path, name: str, os_: str, epoch=None, ver: str = None, bid: str = "") -> Path:
-    """The generated *_meta.cpp: one string in a named section, read back by
-    tooling. Section syntax is per object format (ELF / Mach-O / COFF).
+# Keeps a string no code reads in the linked program: `used` holds against the compiler, `retain` against
+# the linker's section collection on ELF (Mach-O honors `used` itself), an -include directive on COFF
+KEEP_CPP = r'''#ifdef __ELF__
+#define KAIRO_KEEP __attribute__((used, retain))
+#else
+#define KAIRO_KEEP __attribute__((used))
+#endif
+#define KAIRO_STR_(x) #x
+#define KAIRO_STR(x) KAIRO_STR_(x)
+#if defined(__MINGW32__)
+#define KAIRO_KEEP_LINKED(name) \
+    __asm__(".section .drectve,\"yn\"\n.ascii \" -include:" KAIRO_STR(__USER_LABEL_PREFIX__) #name "\"\n.text\n");
+#elif defined(_MSC_VER)
+#define KAIRO_KEEP_LINKED(name) __pragma(comment(linker, "/include:" #name))
+#else
+#define KAIRO_KEEP_LINKED(name)
+#endif
+'''
+
+
+def write_meta(gen_dir: Path, name: str, epoch=None, ver: str = None, bid: str = "", llvm: str = "") -> Path:
+    """The generated *_meta.cpp: strings that stay in the program and are read from its
+    bytes. `llvm` says which LLVM archives it was linked from (Scripts/llvm/fast.py
+    linked_from reads it; packaging refuses the ready ones).
 
     With `ver` it also defines kairo_version_cstr(), the tool's version string, which
     Native/Shims.hh's version_string() returns under -D KAIRO_VERSION_EXTERN. It is not a
@@ -239,18 +235,11 @@ def write_meta(gen_dir: Path, name: str, os_: str, epoch=None, ver: str = None, 
     built = when.strftime("%Y-%m-%dT%H:%M:%SZ")
     meta = "|".join(f"{k}={v}" for k, v in PROJECT.items()) + f"|built={built}"
     meta = meta.replace("\\", "\\\\").replace('"', '\\"')
-    if os_ == "macos":
-        attr = '__attribute__((section("__DATA,__build_meta"), used))'
-    elif os_ == "windows":
-        attr = '#pragma section(".build_meta", read)\n__declspec(allocate(".build_meta"))'
-    else:
-        attr = '__attribute__((section(".build_meta"), used))'
     gen_dir.mkdir(parents=True, exist_ok=True)
     p = gen_dir / f"{name}_meta.cpp"
-    body = f'{attr}\nstatic const char kBuildMeta[] = "{meta}";\n'
-    if os_ == "windows":
-        # MSVC/clang-cl drops an unreferenced static; keep it like `used` does.
-        body += "extern \"C\" const char* kairo_build_meta() { return kBuildMeta; }\n"
+    body = KEEP_CPP
+    for var, text in (("kairo_build_meta", meta), ("kairo_llvm_link", fast_llvm.LINKED_FROM.decode() + llvm)):
+        body += f'extern "C" KAIRO_KEEP const char {var}[] = "{text}";\nKAIRO_KEEP_LINKED({var})\n'
     if ver is not None:
         lit = ver.replace("\\", "\\\\").replace('"', '\\"')
         body += f'extern "C" const char *kairo_version_cstr() noexcept {{ return "{lit}"; }}\n'
@@ -267,9 +256,8 @@ def write_meta(gen_dir: Path, name: str, os_: str, epoch=None, ver: str = None, 
 
 # name -> (entry, version string target, version suffix, extra include roots).
 # Every tool gets the same roots: Compiler and Linker. KaTAR and kfmt add their own
-# root. Tools whose sources are not migrated yet (Extras/BuildTool, PackageManager) are
-# listed but refused.
-STAGE1_ROOTS = ["Compiler", "Linker"]
+# root
+ROOTS = ["Compiler", "Linker"]
 TARGETS = {
     "kairo":               ("Compiler/Driver/Kairo.k",                "kairo",  DEV, []),
     "kcc":                 ("Compiler/Driver/Kcc.k",                  "kcc",    DEV, []),
@@ -286,10 +274,7 @@ TARGETS = {
     # kals formats through kfmt's own Formatter, so it takes that root too.
     "kals":                ("Analyzer/Driver/kals.k",                 "kairo",  DEV, ["Analyzer", "Extras/Formatter"]),
 }
-NOT_MIGRATED = {
-    "kbld": "Extras/BuildTool",
-    "kpkg": "Extras/PackageManager",
-}
+NOT_BUILT = {"kbld": "Extras/BuildTool", "kpkg": "Extras/PackageManager"}  # known names this file does not build
 # The tree is staged after these. kld, kfmt, ksys, kals and ktextract ship in the
 # staged tree beside kairo and kcc, so a build of it alone stages too.
 STAGED = {"kairo", "kcc", "kld", "kfmt", "ksys", "kals", "ktextract"}
@@ -314,14 +299,14 @@ def write_compile_json(src: Path, common: list) -> Path:
     for t in sorted(TARGETS):
         entry, _vname, _vsuffix, extra_roots = TARGETS[t]
         args = []
-        for r in STAGE1_ROOTS + extra_roots:
+        for r in ROOTS + extra_roots:
             args += ["-I", r]
         args += ["--cxx-define", "KAIRO_VERSION_EXTERN=1", *[rel(c) for c in common]]
         entries.append({"entry": entry, "args": args, "directory": "."})
     doc = {"version": 1, "entries": entries,
            # A file no target reaches yet (a new tool, a scratch file under the roots).
            # It takes the tree's strict C++ moves opt-out, as every target does.
-           "default_args": [x for r in STAGE1_ROOTS for x in ("-I", r)] + ["-fno-strict-cxx-moves"]}
+           "default_args": [x for r in ROOTS for x in ("-I", r)] + ["-fno-strict-cxx-moves"]}
     path = src / "kairo_compile.json"
     text = json.dumps(doc, indent=2) + "\n"
     if not path.exists() or path.read_text() != text:
@@ -359,13 +344,12 @@ ToolingSyntax Transformer Tooling DependencyScanning DirectoryWatcher Support
 """.split()
 
 
-def clang_static_libs(llvm_build: Path) -> list:
-    """CLANG_STATIC, adjusted to the libraries the LLVM release at llvm_build has.
+def clang_static_libs(lib: Path) -> list:
+    """CLANG_STATIC, adjusted to the libraries the LLVM release in lib has.
     From LLVM 23 clangIndex links clangUnifiedSymbolResolution (USR generation), so it
     follows Index, and clangAnalysisScalable is split into the
     clangScalableStaticAnalysis* libraries that Driver and FrontendTool link. A link
     that named an archive the release does not have would fail."""
-    lib = llvm_build / "lib"
 
     def has(name: str) -> bool:
         return any((lib / n).is_file() for n in (f"libclang{name}.a", f"clang{name}.lib"))
@@ -388,18 +372,17 @@ def clang_static_libs(llvm_build: Path) -> list:
 TARGET_COMPONENTS = ["CodeGen", "AsmParser", "Desc", "Disassembler", "Info", "Utils", "TargetMCA", "Analysis"]
 
 
-def llvm_static_libs(llvm_build: Path) -> list:
-    """The LLVM archives a static link names: the core, each built backend's components,
+def llvm_static_libs(llvm_build: Path, lib: Path) -> list:
+    """The LLVM archives in lib a static link names: the core, each built backend's components,
     then the rest. The backends are read from the build's own Targets.def, the list
     InitializeAllTargets() and friends expand at compile time, so a link names exactly the
     backends its headers register (Scripts/llvm/host.py TARGETS, or LLVM_TARGETS for a
     narrower build): a hardcoded list left every backend added to the build an undefined
     LLVMInitialize<T>* on the static (Windows, cross) links. A component the backend does
-    not have is skipped by its absence from lib/."""
+    not have is skipped by its absence from lib."""
     defs = llvm_build / "include" / "llvm" / "Config" / "Targets.def"
     if not defs.is_file():
         die(f"{defs} is missing; is {llvm_build} a configured LLVM build?")
-    lib = llvm_build / "lib"
     targets = re.findall(r"^LLVM_TARGET\((\w+)\)", defs.read_text(), re.M)
     have = {f.name for f in lib.iterdir()} if lib.is_dir() else set()
     out = []
@@ -442,9 +425,9 @@ def llvm_args(llvm_src: Path, llvm_build: Path, out_lib: Path, os_: str) -> list
         # STATIC: libLLVM.dll is unsupported on Windows (invariant).
         for d in ("NOMINMAX", "CLANG_BUILD_STATIC", "LLVM_BUILD_STATIC"):
             a += ["--cxx-define", d]
-        for l in clang_static_libs(llvm_build):
+        for l in clang_static_libs(llvm_build / "lib"):
             a += ["-l", f"static:clang{l}"]
-        for l in llvm_static_libs(llvm_build):
+        for l in llvm_static_libs(llvm_build, llvm_build / "lib"):
             a += ["-l", f"static:LLVM{l}"]
         for l in WINDOWS_SYSTEM_LIBS:
             a += ["-l", l]
@@ -463,7 +446,7 @@ def llvm_args(llvm_src: Path, llvm_build: Path, out_lib: Path, os_: str) -> list
 # Every cross target, with its CPU floor, is Scripts/llvm/cross.py's FAMILIES: one table,
 # so the LLVM a tree links and the tree itself always agree on the floor.
 sys.path.insert(0, str(ROOT / "Scripts"))
-from llvm import cross as cross_llvm  # noqa: E402
+from llvm import cross as cross_llvm, fast as fast_llvm  # noqa: E402
 
 CROSS = {t: ({"Linux": "linux", "Windows": "windows", "Darwin": "macos", "FreeBSD": "freebsd", "NetBSD": "netbsd"}[f[0]], f[2])
          for t, f in cross_llvm.FAMILIES.items()}
@@ -502,6 +485,41 @@ def cross_dir(target: str) -> Path:
     return ROOT / "build" / "cross-llvm" / target
 
 
+def llvm_lib_dir(target: str, kind: str) -> Path:
+    """The archives of `target`'s cross LLVM: kind "bitcode" (llvm/lib) or "fast" (Scripts/llvm.py fast)."""
+    return cross_dir(target) / (fast_llvm.FOLDER if kind == "fast" else "llvm/lib")
+
+
+def has_cross_llvm(target: str) -> bool:
+    """Whether `target`'s cross LLVM is there. A CI archive may hold the ready archives alone."""
+    return any((llvm_lib_dir(target, k) / "libLLVMCore.a").exists() for k in ("bitcode", "fast"))
+
+
+def choose_llvm(target: str, want, printing: bool, jobs: int = 0) -> str:
+    """Which archives a build for `target` links, "fast" or "bitcode". want is --fast-llvm (True: make them when
+    they do not fit), --no-fast-llvm (False) or neither (None: take them when they fit). `printing`: a run whose
+    stdout is commands makes nothing and says nothing."""
+    tree, bitcode = cross_dir(target), (llvm_lib_dir(target, "bitcode") / "libLLVMCore.a").exists()
+    get = f"python3 Scripts/llvm.py cross {target}"
+    if want is False:
+        if not bitcode and has_cross_llvm(target):
+            die(f"--no-fast-llvm: {tree} holds the ready archives alone; build the LLVM: {get}")
+        return "bitcode"
+    why = fast_llvm.problem(tree, target, cross_llvm_built_commit(target))
+    if why and want and bitcode and not printing:
+        fast_llvm.make(tree, target, cross_llvm_built_commit(target), jobs)
+        why = fast_llvm.problem(tree, target, cross_llvm_built_commit(target))
+    if not why:
+        return "fast"
+    if (tree / fast_llvm.FOLDER).is_dir():
+        if not bitcode and has_cross_llvm(target):
+            die(f"the ready LLVM for {target} {why}, and {tree} holds no other; build the LLVM: {get}")
+        if not printing:
+            say(f"warning: the ready LLVM for {target} {why}; linking the bitcode instead "
+                "(--fast-llvm makes it again)")
+    return "bitcode"
+
+
 def bitcode_producer_major(archive: Path) -> int:
     """The major version of the clang that wrote the bitcode in archive (its first
     llvm.ident), or 0 when it holds none (native objects, or no archive)."""
@@ -527,7 +545,7 @@ def fork_major(llvm_src: Path) -> int:
 def derive_ship_target(a) -> None:
     """No --target and no host LLVM: build for this host's shipping target against its cross LLVM,
     as --target <ship> --stale-llvm=use would. A host with no shipping tree is left to main()'s guard."""
-    if a.target or a.print_jobs or a.print_command or a.emit_compile_json:
+    if a.target:
         return
     ship = cross_llvm.host_tree()
     if ship and ship in CROSS and llvm_major(ROOT / "build" / "llvm") == 0 and (cross_dir(ship) / "llvm" / "lib").is_dir():
@@ -544,10 +562,10 @@ def llvm_major(llvm_build: Path) -> int:
     return int(m.group(1)) if m else 0
 
 
-def cross_llvm_args(llvm_src: Path, target: str) -> list:
-    llvm_build = cross_dir(target) / "llvm"
+def cross_llvm_args(llvm_src: Path, target: str, kind: str = "bitcode") -> list:
+    llvm_build, lib = cross_dir(target) / "llvm", llvm_lib_dir(target, kind)
     deps = cross_dir(target) / "deps" / "prefix"
-    if not (llvm_build / "lib" / "libLLVMCore.a").exists():
+    if not (lib / "libLLVMCore.a").exists():
         die(f"no cross LLVM for {target} at {llvm_build}; run python3 Scripts/llvm.py cross {target} "
             "(in a worktree: link build/cross-llvm to the main checkout's)")
     tos, floor = CROSS[target]
@@ -555,15 +573,15 @@ def cross_llvm_args(llvm_src: Path, target: str) -> list:
     for inc in (llvm_build / "include", llvm_src / "llvm" / "include", llvm_src / "lld" / "include",
                 llvm_src / "clang" / "include", llvm_build / "tools" / "clang" / "include"):
         a += ["--cxx-include", str(inc)]
-    a += ["-L", str(llvm_build / "lib"), "-L", str(deps / "lib")]
+    a += ["-L", str(lib), "-L", str(deps / "lib")]
     a += CLANG_WORDS
     for d in ("CLANG_BUILD_STATIC", "LLVM_BUILD_STATIC"):
         a += ["--cxx-define", d]
     for l in LLD_LIBS:
         a += ["-l", f"static:{l}"]
-    for l in clang_static_libs(llvm_build):
+    for l in clang_static_libs(lib):
         a += ["-l", f"static:clang{l}"]
-    for l in llvm_static_libs(llvm_build):
+    for l in llvm_static_libs(llvm_build, lib):
         a += ["-l", f"static:LLVM{l}"]
     a += ["-l", "static:zstd", "-l", "static:z"]
     if tos == "linux":
@@ -588,7 +606,7 @@ def cross_llvm_args(llvm_src: Path, target: str) -> list:
     # the dead-symbol analysis nothing is dropped before the backends and every
     # reference resolves; section GC then removes what nothing reaches. Only an
     # archive written by a clang older than the LLVM it is linked with needs it.
-    if 0 < bitcode_producer_major(llvm_build / "lib" / "libLLVMSupport.a") < llvm_major(llvm_build):
+    if kind == "bitcode" and 0 < bitcode_producer_major(lib / "libLLVMSupport.a") < llvm_major(llvm_build):
         # In a response file the linker expands itself, so the link stays in the
         # seed's process. An argv that names -mllvm is linked out of process
         # through kld, and past the command-line limit a seed may hand lld's
@@ -1247,6 +1265,23 @@ def tree_library_args(src: Path, kairo: Path, lib_dir=None) -> list:
     return args
 
 
+def seed_version() -> str:
+    """The release CI builds this tree with, the oldest one its source has to suit. "" when the workflow does not say."""
+    try:
+        text = (ROOT / ".github" / "workflows" / "ci-target.yml").read_text()
+    except OSError:
+        return ""
+    m = re.search(r"^\s*HOST_SEED_TAG: seed-(\S+)", text, re.M)
+    return m.group(1) if m else ""
+
+
+def check_submodules() -> None:
+    empty = [d for d, f in SUBMODULES.items() if not (ROOT / d / f).is_file()]
+    if empty:
+        die(f"{' and '.join(empty)} {'is' if len(empty) == 1 else 'are'} not checked out: "
+            f"python3 Scripts/ci.py submodules {' '.join(empty)}")
+
+
 def find_kairo(arg, triple: str) -> Path:
     """The compiler a build uses: --kairo, else $KAIRO_SEED, else
     build/<host>/release/bin/kairo (the last good release), else build/<host>/N-1/bin/kairo
@@ -1269,7 +1304,12 @@ def find_kairo(arg, triple: str) -> Path:
     onpath = shutil.which("kairo")
     if onpath:
         return Path(onpath)
-    die(f"no compiler: no build/<host>/{{release,N-1}}/bin/kairo and no kairo on PATH; pass --kairo or set KAIRO_SEED")
+    ver = seed_version()
+    die("no Kairo compiler to build with. Install the last release so that `kairo` is on PATH:\n"
+        + ("    irm https://www.kairolang.org/install.ps1 | iex\n" if os.name == "nt" else
+           "    curl -fsSL https://www.kairolang.org/install.sh | sh\n")
+        + "or name one with --kairo <dir>/bin/kairo or $KAIRO_SEED"
+        + (f". CI builds this tree with Kairo {ver}" if ver else ""))
 
 
 def main_checkout(root: Path):
@@ -1286,9 +1326,9 @@ def main_checkout(root: Path):
 
 
 def link_sysroot(out: Path, triple: str, prog, compiler: Path = None) -> None:
-    """A tree outside build/<triple>/{release,debug} (stage1/, stage1.5/, any --out) has no
+    """A tree outside build/<triple>/{release,debug} (stage1.5/, any --out) has no
     bundled sysroot, so its compiler finds no C++ headers (P001W, then 'new' file not found).
-    Point it at the release tree's, as kbld's debug tree does (sysroot -> ../release/sysroot).
+    Point it at the release tree's (sysroot -> ../release/sysroot).
 
     The sysroot must carry every target the tests cross-compile for, which the seed's does not
     (x86_64 only), so the order is: this checkout's release tree; in a git worktree (build/wt/<name>,
@@ -1433,9 +1473,9 @@ def output_args(kind: str, repro: bool, os_: str, epoch, src: Path, out: Path, t
 # codegen and clang. The debug cache is permanent; the release pipeline clears its caches
 # per run, so a release never reuses a staging compiler's objects.
 #
-# Any --out / --src / --print-jobs, or --single builds exactly one tree, as before.
+# Any --out / --src / --print-jobs, or --single builds exactly one tree
 
-TOOLCHAIN = ["kairo", "kcc", "kld", "kfmt", "ksys", "kals", "ktextract"]   # grows as NOT_MIGRATED tools (kbld, kpkg) migrate
+TOOLCHAIN = ["kairo", "kcc", "kld", "kfmt", "ksys", "kals", "ktextract"]
 
 
 class PipelineError(Exception):
@@ -1451,6 +1491,11 @@ def _single(a, mode: str, out: Path, cache: Path, kairo: Path, targets: list, ta
     if a.no_warnings:   argv.append("--no-warnings")
     if a.jobs:          argv += ["-j", str(a.jobs)]
     if a.no_native:     argv.append("--no-native")
+    if a.version_kind != "dev":
+        argv += ["--version-kind", a.version_kind]
+    if a.lib_dir:       argv += ["--lib-dir", a.lib_dir]
+    if a.fast_llvm is not None:
+        argv.append("--fast-llvm" if a.fast_llvm else "--no-fast-llvm")
     if a.mcpu:          argv += ["--mcpu", a.mcpu]
     if a.sanitize_ub:   argv.append("--sanitize-ub")
     if a.no_prebuild:   argv.append("--no-prebuild")
@@ -1524,7 +1569,7 @@ def _cross_llvm_prebuilt(target: str) -> bool:
     and a PREBUILT file naming the fork commit they were built from. Good while the
     checked-out fork is that commit."""
     stamp = cross_dir(target) / "PREBUILT"
-    if not stamp.exists() or not (cross_dir(target) / "llvm" / "lib" / "libLLVMCore.a").exists():
+    if not stamp.exists() or not has_cross_llvm(target):
         return False
     built = next((l.split()[1] for l in stamp.read_text().splitlines() if l.startswith("llvm ")), "")
     r = subprocess.run(["git", "-C", str(ROOT / "Lib" / "llvm-runtimes"), "rev-parse", "HEAD"],
@@ -1635,11 +1680,11 @@ def _cross_llvm_ready(a, host: str, target: str, interactive: bool = None, ask=i
     why = _cross_llvm_staleness(target)
     if not why:
         return True
-    if (cross_dir(target) / "llvm" / "lib" / "libLLVMCore.a").exists():
+    if has_cross_llvm(target):
         tty = sys.stdin.isatty() if interactive is None else interactive
         if stale_llvm_decide(target, why, a.stale_llvm, tty, "rebuild", ask) == "use":
             return True
-    seed = find_kairo(None, host)
+    seed = find_kairo(getattr(a, "kairo", None), host)
     kcc = seed.parent / f"kcc{EXE}"
     if not kcc.exists():
         stg = ROOT / "build" / host / "staging"
@@ -1663,10 +1708,9 @@ def pipeline(a, host: str) -> int:
     target = a.target
     if not a.debug and not target and release_triple(host) != host:
         target = release_triple(host)
-    # A target this machine runs (the host's own static musl tree) still stages: N-1
-    # builds staging, staging builds the release. One it cannot run is built by the
-    # host's release compiler directly.
-    runnable = target is None or target == release_triple(host)
+    # A target this machine runs still stages: N-1 builds staging, staging builds the
+    # release. One it cannot run is built by the host's release compiler directly
+    runnable = target in (None, release_triple(host), cross_llvm.host_tree())
     tt = target or host
     base = ROOT / "build" / tt
     cache = base / "cache"
@@ -1692,7 +1736,7 @@ def pipeline(a, host: str) -> int:
         say(f"pipeline: backing up {rel} -> {n1}")
         _copy_tree(rel, n1)
     elif not host_rel.exists():
-        die(f"no release compiler to start from at {rel}; pass --kairo <a Stage 1.5 kairo> for the first run")
+        die(f"no compiler at {host_rel}")
     touched = False
     try:
         if not runnable:
@@ -1700,7 +1744,8 @@ def pipeline(a, host: str) -> int:
             touched = True
             _single(a, "release", rel, cache / "release", seed, targets, target)
         else:
-            seed = Path(a.kairo) if a.kairo else (n1 / "bin" / f"kairo{EXE}" if have_rel else host_rel)
+            named = a.kairo or os.environ.get("KAIRO_SEED")
+            seed = n1 / "bin" / f"kairo{EXE}" if have_rel and not named else host_rel
             _single(a, "release", stg, cache / "staging", seed, ["kairo"], target)
             shutil.rmtree(cache / "release", ignore_errors=True)
             touched = True
@@ -1717,88 +1762,121 @@ def pipeline(a, host: str) -> int:
     return 0
 
 
+def parse_args() -> argparse.Namespace:
+    """The command line. --help shows the options that build the toolchain, --help-dev every group."""
+    dev = "--help-dev" in sys.argv[1:]
+    ap = argparse.ArgumentParser(
+        prog="build.py", usage="python3 build.py [options] [tool ...]", add_help=False, description=__doc__,
+        formatter_class=lambda prog: argparse.RawDescriptionHelpFormatter(prog, max_help_position=30, width=110),
+        epilog=("targets:\n" + textwrap.fill(", ".join(sorted(CROSS)), 106, initial_indent="  ", subsequent_indent="  ",
+                                             break_on_hyphens=False) + "\n\n" if dev else "")
+               + "BUILD.md is the guide to a first build."
+               + ("" if dev else " --help-dev lists every option."))
+    ap.add_argument_group("tools").add_argument(
+        "targets", nargs="*", metavar="tool",
+        help=f"{', '.join(TOOLCHAIN)} (default: all; kairo with --out)"
+             + (f". Not part of a release: {', '.join(t for t in TARGETS if t not in TOOLCHAIN)}" if dev else ""))
+    public = ap.add_argument_group("options")
+    mode = public.add_mutually_exclusive_group()
+    mode.add_argument("--release", action="store_true",
+                      help="optimized (the default): the seed builds a compiler, and that one builds the tools")
+    mode.add_argument("--debug", action="store_true", help="not optimized, with debug info and assertions")
+    public.add_argument("--target", choices=sorted(CROSS), metavar="TRIPLE",
+                        help="build tools that run on another platform, such as x86_64-windows-gnu (--help-dev lists them)")
+    public.add_argument("--fast-llvm", action=argparse.BooleanOptionalAction, default=None,
+                        help="link LLVM from archives of machine code (Scripts/llvm.py fast), made first when they are "
+                             "missing or old. Links are much shorter; the compiler behaves the same and is somewhat "
+                             "slower (about 5 %%, measured once). Without the flag a build takes them when they fit. "
+                             "--no-fast-llvm links the bitcode archives, which a package needs")
+    public.add_argument("--kairo", metavar="PATH",
+                        help="the compiler that builds the tree (default: $KAIRO_SEED, else the last release build here, "
+                             "else kairo on PATH)")
+    public.add_argument("--out", metavar="DIR", help="build one tree into DIR, straight with the seed")
+    public.add_argument("-j", "--jobs", type=int, default=0, metavar="N", help="threads (default: every CPU)")
+    public.add_argument("--no-path", action="store_true", help="leave the tools on PATH as they are after a release build")
+    public.add_argument("-h", "--help", action="help", help="show this help")
+    public.add_argument("--help-dev", action="help", help="show every option")
+
+    def group(title: str):
+        g = ap.add_argument_group(title)
+        return lambda *names, help, **kw: g.add_argument(*names, help=help if dev else argparse.SUPPRESS, **kw)
+
+    add = group("show, build nothing")
+    add("--print-command", action="store_true", help="print each tool's kairo command line")
+    add("--print-jobs", action="store_true", help="print the clang jobs and the link of each tool")
+    add("--emit-compile-json", action="store_true",
+        help="write kairo_compile.json, the project file the language server (kals) reads, for every tool")
+    add("--explain-gaps", action="store_true", help="list the clang flags the compiler cannot pass to its own codegen yet")
+
+    add = group("steps and folders")
+    add("--single", action="store_true",
+        help="build one tree straight with the seed: no staging compiler, no backup, no PATH entries "
+             "(default folder: build/<triple>/stage1.5/<mode>; --out, --src and the show options imply it)")
+    add("--no-prebuild", action="store_true",
+        help="with a host LLVM in build/llvm: do not check it first (Scripts/llvm.py host)")
+    add("--no-postbuild", action="store_true",
+        help="leave out Scripts/llvm.py stage, which puts clang, lld and the library beside the tools")
+    add("--cache-dir", metavar="DIR",
+        help="the object cache every tool of the build shares (default: <out>/obj, build/<triple>/cache without --single)")
+    add("--stale-llvm", choices=("rebuild", "use"), default=None,
+        help="an LLVM older than the tree's fork commit or sources: rebuild it, or link it, without asking. By default a "
+             "terminal is asked; with no terminal it is rebuilt, and with --single linked")
+
+    add = group("other inputs")
+    add("--src", default=None, metavar="DIR", help="build the source tree in DIR in place of this one")
+    add("--lib-dir", metavar="DIR",
+        help="compile against the library in DIR (builtin/ and rt/, std/ if it has one) in place of Lib/")
+    add("--compiler-flag", action="append", default=[], metavar="FLAG",
+        help="pass FLAG to every kairo run (repeatable): --compiler-flag=--type-check-only checks and builds nothing")
+
+    add = group("code")
+    add("--mcpu", metavar="CPU", help="compile for this CPU (kairo --mcpu, e.g. znver4); the tools run on it or newer only")
+    add("--no-native", action="store_true",
+        help="with a host LLVM in build/llvm on Linux: use the bundled sysroot, not this machine's C library")
+    add("--sanitize-ub", action="store_true", help="debug: pass -fsanitize-ub, which the compiler accepts and does not implement")
+    add("--no-warnings", action="store_true", help="pass -w: no Kairo warnings and no lists in build/warnings")
+
+    add = group("releases")
+    add("--reproducible", action=argparse.BooleanOptionalAction, default=None,
+        help="the same source, compiler and flags give the same bytes: a fixed date, mapped paths, no build id. Off by "
+             "default, so a debugger finds the sources")
+    add("--source-date-epoch", type=int, default=None, metavar="SECONDS",
+        help="the date of --reproducible (default: $SOURCE_DATE_EPOCH, else the commit's)")
+    add("--version-kind", choices=sorted(VERSION_KINDS), default="dev",
+        help="what --version adds to the number: +dev.<date> (dev, the default), +rc.<date> (rc) or nothing (release)")
+    return ap.parse_args()
+
+
 def main() -> int:
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("targets", nargs="*", help=f"targets (default kairo): {', '.join(TARGETS)}")
-    mode = ap.add_mutually_exclusive_group()
-    mode.add_argument("--debug", action="store_true", help="debug profile (default: release, as kbld)")
-    mode.add_argument("--release", action="store_true")
-    ap.add_argument("--kairo", help="Stage 1 compiler to build with (default: $KAIRO_SEED, else the newest staged one)")
-    ap.add_argument("--src", default=None, help="source root holding Compiler/ Linker/ Extras/KaTAR (default: the repo)")
-    ap.add_argument("--out", help="tree to build into (default: build/<triple>/stage1.5/<mode> for a self-host tree, "
-                                  "build/<triple>/stage1/<mode> for the repo; never over the compiler doing the build)")
-    ap.add_argument("--no-warnings", action="store_true",
-                    help="self-host tree: compile with -w (no Kairo warnings and no build/warnings/ files)")
-    ap.add_argument("-j", "--jobs", type=int, default=0, help="--threads for the compiler (0 = all CPUs)")
-    ap.add_argument("--no-native", action="store_true",
-                    help="build against the bundled sysroot instead of the host's C library (default is --native for "
-                         "now: the vendored libLLVM / libclang-cpp are built against the host glibc, newer than the "
-                         "bundled sysroot's 2.31 floor; see KAIRO_HOST_SYSROOT)")
-    ap.add_argument("--target", choices=sorted(CROSS), metavar="TRIPLE",
-                    help="build a static shipping tree for another target into build/<TRIPLE>/<stage>/<mode>, "
-                         "against the LLVM Scripts/llvm.py cross built for it (known: " + ", ".join(sorted(CROSS)) + ")")
-    ap.add_argument("--mcpu", metavar="CPU",
-                    help="tune and target this CPU (kairo --mcpu, e.g. znver4); the binary then only runs on that "
-                         "CPU or newer, so never for a tree you ship")
-    ap.add_argument("--sanitize-ub", action="store_true", help="debug: pass -fsanitize-ub (accepted but unimplemented today, U005W)")
-    ap.add_argument("--print-jobs", action="store_true", help="print the planned clang jobs and link, build nothing")
-    ap.add_argument("--emit-compile-json", action="store_true",
-                    help="write kairo_compile.json (the project file kals, the language server, reads) for every "
-                         "target, with the flags this build would compile it with, and exit; nothing is built")
-    ap.add_argument("--print-command", action="store_true",
-                    help="print each tool's exact kairo command line (shell-quoted, after any pre-build steps it "
-                         "depends on) and stop before compiling it")
-    ap.add_argument("--no-prebuild", action="store_true", help="skip llvm.py host (gen.py diag always runs: ~0.3 s, writes only on change)")
-    ap.add_argument("--no-postbuild", action="store_true", help="skip llvm.py stage")
-    ap.add_argument("--reproducible", action=argparse.BooleanOptionalAction, default=None,
-                    help="output depends only on (source tree, compiler, flags): fixed epoch and version date, "
-                         "path prefix maps, no build-id/timestamps, per-out generated files. OFF unless asked for: a plain release "
-                         "build keeps real paths and the real build date")
-    ap.add_argument("--version-kind", choices=sorted(VERSION_KINDS), default="dev",
-                    help="what --version reports after the number: dev (+dev.<date>, the default), "
-                         "rc (+rc.<date>) or release (the bare version, for a build that ships)")
-    ap.add_argument("--source-date-epoch", type=int, default=None,
-                    help="--reproducible: the epoch to embed (default $SOURCE_DATE_EPOCH, else the source tree's HEAD commit time)")
-    ap.add_argument("--explain-gaps", action="store_true", help="list the clang flags the compiler cannot pass to its own codegen yet, and exit")
-    ap.add_argument("--cache-dir", metavar="DIR",
-                    help="the build's PERMANENT object cache (tu/, shared by every target); default "
-                         "<out>/obj. The pipeline passes build/<triple>/cache/<stage>; kairo reuses the objects "
-                         "of unchanged TUs from it (incremental compilation, phase 1)")
-    ap.add_argument("--no-path", action="store_true", help="release pipeline: leave the toolchain on PATH alone")
-    ap.add_argument("--lib-dir", metavar="DIR",
-                    help="compile the tree against the library root DIR (builtin/ and rt/, "
-                         "std/ if it has one) instead of the tree's own Lib/; for a scratch "
-                         "copy of the library, e.g. one whose copy constructors are deprecated")
-    ap.add_argument("--compiler-flag", action="append", default=[], metavar="FLAG",
-                    help="pass FLAG to every kairo invocation of the build (repeatable), e.g. "
-                         "--compiler-flag=--type-check-only --compiler-flag=--error-format=basic")
-    ap.add_argument("--stale-llvm", choices=("rebuild", "use"), default=None,
-                    help="with --target: when the cross LLVM was built from another fork commit than the tree "
-                         "pins, or (without --single) is out of date with its sources, rebuild it "
-                         "(Scripts/llvm.py cross) or link with the built one, without asking (default: ask on a "
-                         "terminal; with no terminal --single links with the built one and the pipeline rebuilds)")
-    ap.add_argument("--single", action="store_true", help=argparse.SUPPRESS)   # one tree; the pipeline's step
-    a = ap.parse_args()
+    a = parse_args()
     # With no target named the pipeline builds the whole toolchain; a named list is built as given.
     a.named_targets = bool(a.targets)
     a.targets = a.targets or ["kairo"]
 
     if a.explain_gaps:
-        for flag, why in STAGE1_GAPS:
+        for flag, why in CLANG_GAPS:
             print(f"{flag}\n    {why}")
         return 0
 
+    for t in a.targets:
+        if t in NOT_BUILT:
+            die(f"{t} is not built by this file yet; its sources are in {NOT_BUILT[t]}")
+        if t not in TARGETS:
+            die(f"unknown tool '{t}' (known: {', '.join(TARGETS)})")
     derive_ship_target(a)
     os_, triple = host_os(), host_triple()
-    if not (a.single or a.out or a.print_jobs or a.src or a.emit_compile_json) and REPO_SELFHOSTED:
+    if not a.target and os_ != "windows" and llvm_major(ROOT / "build" / "llvm") == 0:
+        a.target = cross_llvm.host_tree()  # no LLVM at all yet: the pipeline builds this one, --single says how
+    printing = a.print_jobs or a.print_command or a.emit_compile_json
+    if not printing:
+        check_submodules()
+    if not (a.single or a.out or a.src or printing):
         return pipeline(a, triple)
     debug = a.debug
     mode_name = "debug" if debug else "release"
     src = Path(a.src).resolve() if a.src else ROOT
-    selfhost = (src != ROOT) or REPO_SELFHOSTED
-    stage = "stage1.5" if selfhost else "stage1"
     tree_triple = a.target or triple
-    out = Path(a.out).resolve() if a.out else ROOT / "build" / tree_triple / stage / mode_name
+    out = Path(a.out).resolve() if a.out else ROOT / "build" / tree_triple / "stage1.5" / mode_name
     cache_root = Path(a.cache_dir).resolve() if a.cache_dir else out / "obj"
     # ONE incremental object cache for every tool of this (mode, triple) build: kairo's
     # --cache-dir is both the content-addressed store (kairo-cache-v<N>/<F>/objects, which
@@ -1820,12 +1898,6 @@ def main() -> int:
     if out / "bin" in kairo.parents:
         die(f"--out {out} would overwrite the compiler doing the build ({kairo})")
     toolchain = kairo.parent.parent   # <toolchain>/bin/kairo, its library and sysroot beside bin/
-
-    for t in a.targets:
-        if t in NOT_MIGRATED:
-            die(f"{t}: its sources ({NOT_MIGRATED[t]}) are not migrated to Stage 1 yet; build it with kbld")
-        if t not in TARGETS:
-            die(f"unknown target '{t}' (known: {', '.join(TARGETS)})")
 
     llvm_build = ROOT / "build" / "llvm"
     llvm_src = ROOT / "Lib" / "llvm-runtimes"
@@ -1863,35 +1935,36 @@ def main() -> int:
     # pipeline checks it against its sources first (_cross_llvm_ready); a --single build
     # checks only which commit it is. A run that prints commands never asks or warns: its
     # stdout is the commands.
-    printing = a.print_jobs or a.print_command or a.emit_compile_json
     if a.target and not printing:
         choice = stale_llvm_choice(a.target, cross_llvm_built_commit(a.target), pinned_llvm_commit(),
                                    a.stale_llvm, sys.stdin.isatty())
         if choice == "rebuild" and not _rebuild_cross_llvm(a.target, kairo):
             return 1
+    # after the check above, which may build the LLVM again
+    llvm_kind = choose_llvm(a.target, a.fast_llvm, printing, a.jobs) if a.target else "shared"
+    llvm_lib = llvm_lib_dir(a.target, llvm_kind) if a.target else llvm_build / "lib"
     prog = Progress(2 + len(a.targets) + (1 if staged else 0))
-    prog.log(f"{stage} {mode_name}, host {triple}" + (f", target {a.target} (static, cross LLVM)" if a.target else ""))
+    prog.log(f"{mode_name}, host {triple}" + (f", target {a.target} (static, cross LLVM)" if a.target else ""))
     prog.log(f"  compiler {kairo}")
-    prog.log(f"  source   {src}" + ("  (self-hosted repo)" if (selfhost and src == ROOT) else ""))
+    prog.log(f"  source   {src}")
     prog.log(f"  out      {out}")
+    prog.log("  llvm     " + {"fast": f"the ready archives, {llvm_lib}",
+                              "bitcode": "bitcode, compiled in each link (--fast-llvm makes archives that link faster)",
+                              "shared": f"{llvm_build}" + (", which --fast-llvm does not change" if a.fast_llvm else "")
+                              }[llvm_kind])
     prog.next("prebuild")
-    if selfhost:
-        # Never gen.py diag into build/.kbld here (that object is Stage 0's, and the
-        # repo's kbld build links it); only the LLVM stamp check.
-        if not a.no_prebuild and not (a.print_jobs or a.print_command or a.emit_compile_json) and not a.target:
-            # macOS stages shared dylibs: into the tree being built, never the seed's.
-            run_streaming([sys.executable, str(ROOT / "Scripts" / "llvm.py"), "host"],
-                          env=dict(os.environ, KBLD_OUT_LIB=str(out_lib), KBLD_SEED=str(kairo))
-                          if host_os() == "macos" else None)
-        prog.next("registry (gen.py diag -> Diagnostic::Registry and its tables)")
-        # Beside the sys library's generation (tree_library_args)
-        registry = ThreadPoolExecutor(1).submit(gen_registry, src, gen_dir)
-    else:
-        die("this tree is not self-hosted (no .selfhosted marker): Stage 0 sources need kbld")
+    if not a.no_prebuild and not printing and not a.target:
+        # macOS stages shared dylibs: into the tree being built, never the seed's
+        run_streaming([sys.executable, str(ROOT / "Scripts" / "llvm.py"), "host"],
+                      env=dict(os.environ, KBLD_OUT_LIB=str(out_lib), KBLD_SEED=str(kairo))
+                      if host_os() == "macos" else None)
+    prog.next("registry (gen.py diag -> Diagnostic::Registry and its tables)")
+    # Beside the sys library's generation (tree_library_args)
+    registry = ThreadPoolExecutor(1).submit(gen_registry, src, gen_dir)
 
     tool_os = CROSS[a.target][0] if a.target else os_
     if a.target:
-        common = cross_llvm_args(llvm_src, a.target)
+        common = cross_llvm_args(llvm_src, a.target, llvm_kind)
     else:
         common = llvm_args(llvm_src, llvm_build, out_lib, os_) + platform_args(os_)
     common += profile_args(debug, a.sanitize_ub, tool_os)
@@ -1912,49 +1985,47 @@ def main() -> int:
         common += host_cpu_args(kairo)
     if a.mcpu:
         common += ["--mcpu", a.mcpu]
-    if selfhost and a.no_warnings:
+    if a.no_warnings:
         common.append("-w")
-    if selfhost:
-        # The AST node modules import each other by design (a node names the
-        # kinds that name it back), so the compiler's own tree carries ~35
-        # genuine import cycles; the warning is for user code, not for this.
-        common += ["-A", "R058W"]
+    # The AST node modules import each other by design (a node names the
+    # kinds that name it back), so the compiler's own tree carries ~35
+    # genuine import cycles; the warning is for user code, not for this
+    common += ["-A", "R058W"]
     common += a.compiler_flag
     # The cached native objects' flags: the build's, without the output tree's path
     # map (native_object says why it is left out of the key).
     native_common = list(common)
-    if selfhost:
-        # The compiler's own source still has `<T: type>` sites (TODO(DUCK-GENERIC)).
-        # -fduck-generics is off by default (everyone else gets real
-        # bounds) and internal; only this tree's targets turn it on. After the
-        # native_common copy: the C++ native objects have no generics, and their
-        # cache key should not move with a Kairo-only flag.
-        common.append("-fduck-generics")
-        # The tree passes MOVE values by `T&` and as `this` to clang and LLVM
-        # functions defined in their libraries, whose bodies no header holds
-        # (CompilerInstance::ExecuteAction, BumpPtrAllocator::Allocate,
-        # StringMapImpl::LookupBucketFor). Strict C++ moves take each such
-        # call to move its argument; the tree relies on them borrowing, which
-        # only -fno-strict-cxx-moves assumes. After the native_common copy, as
-        # a Kairo-only flag; kairo_compile.json carries it, so the language
-        # server checks the tree as the build does.
-        common.append("-fno-strict-cxx-moves")
-        # The tree's visibility rule (see tree_visibility_args); a Kairo-only
-        # flag, after native_common as above.
-        common += tree_visibility_args(kairo)
-        # The tree's own library, not the seed's staged copy (tree_library_args).
-        common += tree_library_args(src, kairo, a.lib_dir)
-        # libc++ sizes its algorithm vectors by __AVX__, so the keyed companion of a
-        # line file at an AVX level (sys::text's v3 and v4 on x86-64) instantiates
-        # bodies no baseline object does, and a 0.3.3 compiler leaves the ones whose
-        # signature has no key undefined there (a link error on COFF). With the macro
-        # off for clang, the header set's instances are the same at every level; the
-        # line files' own code, which reads defined! in Kairo, is unchanged.
-        if kairo_has_flag(kairo, "--cxx-undefine"):
-            common += ["--cxx-undefine", "__AVX__"]
+    # The compiler's own source still has `<T: type>` sites (TODO(DUCK-GENERIC)).
+    # -fduck-generics is off by default (everyone else gets real
+    # bounds) and internal; only this tree's targets turn it on. After the
+    # native_common copy: the C++ native objects have no generics, and their
+    # cache key should not move with a Kairo-only flag
+    common.append("-fduck-generics")
+    # The tree passes MOVE values by `T&` and as `this` to clang and LLVM
+    # functions defined in their libraries, whose bodies no header holds
+    # (CompilerInstance::ExecuteAction, BumpPtrAllocator::Allocate,
+    # StringMapImpl::LookupBucketFor). Strict C++ moves take each such
+    # call to move its argument; the tree relies on them borrowing, which
+    # only -fno-strict-cxx-moves assumes. After the native_common copy, as
+    # a Kairo-only flag; kairo_compile.json carries it, so the language
+    # server checks the tree as the build does
+    common.append("-fno-strict-cxx-moves")
+    # The tree's visibility rule (see tree_visibility_args); a Kairo-only
+    # flag, after native_common as above
+    common += tree_visibility_args(kairo)
+    # The tree's own library, not the seed's staged copy (tree_library_args)
+    common += tree_library_args(src, kairo, a.lib_dir)
+    # libc++ sizes its algorithm vectors by __AVX__, so the keyed companion of a
+    # line file at an AVX level (sys::text's v3 and v4 on x86-64) instantiates
+    # bodies no baseline object does, and a 0.3.3 compiler leaves the ones whose
+    # signature has no key undefined there (a link error on COFF). With the macro
+    # off for clang, the header set's instances are the same at every level; the
+    # line files' own code, which reads defined! in Kairo, is unchanged
+    if kairo_has_flag(kairo, "--cxx-undefine"):
+        common += ["--cxx-undefine", "__AVX__"]
     # The Sema agreement pass's count for this build (agree_summary): asked of a
     # compiler that has the flag. A Kairo-only flag, after native_common as above.
-    agree_flag = selfhost and not check_only and kairo_knows(kairo, "sema-agreement-summary")
+    agree_flag = not check_only and kairo_knows(kairo, "sema-agreement-summary")
     agree = {}
     if agree_flag:
         common.append("--sema-agreement-summary")
@@ -1969,13 +2040,13 @@ def main() -> int:
         return 0
     # One id for every tool of this build (build_id): the union of the tools' roots, and
     # the library the tree compiles against (the words tree_library_args added).
-    id_roots = [(r, src / r) for r in sorted(set(STAGE1_ROOTS).union(*(TARGETS[t][3] for t in TARGETS)))]
+    id_roots = [(r, src / r) for r in sorted(set(ROOTS).union(*(TARGETS[t][3] for t in TARGETS)))]
     for i, w in enumerate(common[:-1]):
         if w in ("--builtins-dir", "--std-dir", "--os-dir", "--sys-dir"):
             id_roots.append((w, Path(common[i + 1])))
             if w == "--builtins-dir":
                 id_roots.append(("rt", Path(common[i + 1]).parent / "rt"))
-    bid = build_id(id_roots, kairo, (cross_dir(a.target) / "llvm" / "lib") if a.target else llvm_build / "lib",
+    bid = build_id(id_roots, kairo, llvm_lib,
                    [mode_name, tree_triple, *common], [out, toolchain, src, ROOT], repro)
     # Emptied before the first link and again after the last: it is never read by another build
     own_lto = cache_root / "lto"
@@ -1984,12 +2055,10 @@ def main() -> int:
     for t in sorted(a.targets):
         entry, vname, vsuffix, extra_roots = TARGETS[t]
         roots = []
-        for r in STAGE1_ROOTS + extra_roots:
+        for r in ROOTS + extra_roots:
             roots += ["-I", str(src / r)]
-        # The TARGET's object format picks the section syntax: Mach-O wants
-        # "segment,section"; MinGW takes the GNU form like ELF does.
-        meta_os = os_ if not a.target else ("macos" if CROSS[a.target][0] == "macos" else "linux")
-        meta = write_meta(gen_dir, t, meta_os, epoch, version(vname, vsuffix, epoch, a.version_kind), bid)
+        meta = write_meta(gen_dir, t, epoch, version(vname, vsuffix, epoch, a.version_kind), bid,
+                          llvm_kind)
         # clang's integrated assembler (clang/tools/driver/cc1as_main.cpp) is in no
         # clang library: compiled in from the fork so ClangJobs can run -cc1as jobs
         # in-process (Native/Cc1As.hh). Every target links the clang libs it needs.
@@ -2004,7 +2073,6 @@ def main() -> int:
             # No version define: cc1as_main.cpp does not read it, and it would key this
             # object per tool and per day.
             nargs = [*roots, "--threads", str(a.jobs), *native_common]
-            llvm_lib = (cross_dir(a.target) / "llvm" / "lib") if a.target else llvm_build / "lib"
             cc1as = native_object(kairo, cc1as, nargs, nargs, llvm_lib,
                                   ROOT / "build" / ".native-objs" / tree_triple, prog,
                                   cache_root / "native")
@@ -2034,7 +2102,7 @@ def main() -> int:
         # Expected objects (only for a compiler without --progress): one per .k file
         # of the target's roots. The cache is shared, so what it holds is every
         # tool's objects, not this one's.
-        expect = sum(1 for r in STAGE1_ROOTS + extra_roots for _ in (src / r).rglob("*.k"))
+        expect = sum(1 for r in ROOTS + extra_roots for _ in (src / r).rglob("*.k"))
         binary = out / "bin" / f"{t}{target_exe(a.target)}"
         log_path = out / "logs" / f"{t}.log"
         rc, secs = prog.run(t, argv, log_path, expect=expect, obj_dir=obj_dir, binary=binary)

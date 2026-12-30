@@ -674,6 +674,8 @@ cli/driver/bare_flags_no_runtime.k	target.freestanding	mod.prelude,link.core,os.
 cli/driver/bare_helpers_missing.k	drv.target	os.raw,link.elf
 cli/driver/binary_chain_depth.k	ops.builtin	parse.expr,ast.printer
 cli/driver/binary_chain_depth_reject.k	ops.builtin	cg.core,parse.expr
+cli/driver/build_fast_llvm.k	build.infra	drv.target
+cli/driver/build_help.k	build.infra	-
 cli/driver/build_llvm_major.k	build.infra	drv.target
 cli/driver/build_llvm_seed_tree.k	build.infra	drv.target
 cli/driver/build_native_host.k	build.infra	drv.target
@@ -688,6 +690,7 @@ cli/driver/case_dir_beside_file.k	mod.paths	drv.target,drv.caches
 cli/driver/case_pair_files.k	mod.paths	drv.target
 cli/driver/ci_comment_base_failures.k	build.infra	-
 cli/driver/ci_lit_sysroots_close.k	build.infra	-
+cli/driver/ci_split_by_time.k	build.infra	-
 cli/driver/clean_run_stderr_empty.k	drv.pipeline	drv.info,alloc.heap
 cli/driver/cmax_threads.k	drv.pipeline	drv.info,cg.backend
 cli/driver/compile_only_leaves_named_objects.k	drv.pipeline	drv.link
@@ -1341,10 +1344,12 @@ cli/preprocessor/token_count_library_once.k	lang.gates	pp.options,diag.rendering
 cli/preprocessor/token_count_names_file.k	lang.gates	pp.options,diag.rendering
 cli/stage_tree/action_pins.k	build.infra	-
 cli/stage_tree/archive_name_length.k	build.infra	ksys.providers
+cli/stage_tree/archive_test_output.k	build.infra	-
 cli/stage_tree/build_link_cache.k	build.infra	link.core
 cli/stage_tree/debug_links.k	build.infra	link.core
 cli/stage_tree/debug_llvm_links.k	build.infra	link.core
 cli/stage_tree/package_modes.k	build.infra	
+cli/stage_tree/package_refuses_fast_llvm.k	build.infra	-
 cli/stage_tree/package_share_targets.k	build.infra	ksys.providers
 cli/stage_tree/package_sys_complete.k	build.infra	sys.gen
 cli/stage_tree/qemu_limit.k	build.infra	
