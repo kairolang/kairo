@@ -26,7 +26,6 @@ extend Ipv4 {
     }
 
     /// `0.0.0.0`: every address the host has, for a listener that should answer on all of them
-    /// answer on all of them.
     pub static fn unspecified() -> Ipv4 {
         return Ipv4 { bits: 0 }
     }
