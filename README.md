@@ -48,7 +48,7 @@ The **Stage 1 compiler**, written in Kairo, is fully self hosted (since 2026-11-
 What does not work yet is listed on the [Implementation Status](https://www.kairolang.org/docs/status/) page.
 
 > [!WARNING]
-> The compiler is not *yet* ready for production use. If you want to help with anything, please reach out to us on [Discord](https://discord.gg/VHCnPccDc) or Github Discussions.
+> The compiler is not *yet* ready for production use. If you want to help with anything, please reach out to us on [Discord](https://discord.gg/ZqJZdgujgS) or Github Discussions.
 
 <!--
 ##### Think of programming languages like making coffee
