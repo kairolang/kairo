@@ -1,4 +1,4 @@
-///// --- The Kairo Project ----------------------------- Lib/std/net/dns.k --- ///
+/// --- The Kairo Project ---------------------------- Lib/std/net/dns.k --- ///
 ///
 ///   The `std::net::dns` module: the DNS API for domain name resolution.
 ///
