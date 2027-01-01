@@ -29,8 +29,8 @@ fn run() panic(NetError!) -> i32 {
     client.set_nodelay(true)
     if !client.nodelay() { return 12 }
 
-    const (server, peer) = l.accept()
-    var srv = move server
+    var (server, peer) = l.accept()
+    var srv = move(server)
     if peer.to_string() != client.local_addr().to_string() { return 13 }
     if srv.peer_addr().to_string() != client.local_addr().to_string() { return 14 }
     if !client.peer_addr().is_loopback() { return 15 }
@@ -89,7 +89,7 @@ fn main() -> i32 {
 // --- lit wiring -----------------------------------------------------------
 // REQUIRES: shell, host-linux
 // RUN: rm -rf %t.sys %t.exe
-// RUN: python3 %S/../../Scripts/sys_gen.py gen --out %t.sys
+// RUN: python3 %S/../../Scripts/gen.py sys gen --out %t.sys
 // RUN: %kairo --sys-dir %t.sys %s -o %t.exe
 // RUN: %t.exe | %FileCheck %s
 // CHECK: ok
