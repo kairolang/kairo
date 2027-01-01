@@ -39,11 +39,11 @@ priv fn family_of(const a: SocketAddr) -> net::Family {
 /// for; that is not a caller's bug and not a crash, so it raises.
 priv fn ip_of(const o: OsAddr) panic(NetError!) -> SocketAddr {
     const a? = net::ip(o)
-    if a == null {
+    if !a? {
         raise_io(IoError { kind: ErrorKind::InvalidInput })
     }
 
-    return a
+    return unwrap!(a)
 }
 
 /// --------------------------- TCP LISTENER ------------------------------ ///
@@ -119,7 +119,7 @@ extend TcpListener {
     /// leaves 
     pub fn op in (self) panic(NetError!) -> yield TcpStream {
         while true {
-            const (s, a) = self.accept()
+            var (s, a) = self.accept()
             yield s
         }
     }
